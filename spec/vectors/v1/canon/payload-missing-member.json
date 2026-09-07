@@ -1,0 +1,64 @@
+{
+  "id": "canon/payload-missing-member",
+  "spec": "canon-v1",
+  "clauses": [
+    "6.1.1",
+    "4.1.6"
+  ],
+  "description": "a payload missing a specified member is rejected; absence is not null",
+  "kind": "payload",
+  "input": {
+    "payload": {
+      "template": {
+        "slug": "intake",
+        "version": 3
+      },
+      "assurance": "sealed",
+      "subject_ref": "s_41c9",
+      "operator_ref": "op_7",
+      "device_ref": "kiosk-2",
+      "identity_method": "session",
+      "signer_role": null,
+      "canon": "canon-v1",
+      "flow": "flow-v1",
+      "questions": {
+        "weight": {
+          "type": "number",
+          "label": "Weight in kg",
+          "hint": null,
+          "gate": "required",
+          "options": null
+        },
+        "allergy": {
+          "type": "boolean",
+          "label": "Any drug allergies?",
+          "hint": null,
+          "gate": "required",
+          "options": null
+        }
+      },
+      "answers": {
+        "weight": 72.5,
+        "allergy": true
+      },
+      "path": [
+        {
+          "question": "allergy",
+          "edge": 0,
+          "outcome": "answered"
+        },
+        {
+          "question": "weight",
+          "edge": 0,
+          "outcome": "answered"
+        }
+      ],
+      "ink": {},
+      "submitted_at": "2026-09-07T11:02:04.318Z"
+    }
+  },
+  "expect": {
+    "error": true,
+    "reason": "the payload shape is total: every specified member is always present"
+  }
+}

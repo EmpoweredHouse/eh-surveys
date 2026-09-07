@@ -1,0 +1,17 @@
+{
+  "id": "canon/dec-two-places",
+  "spec": "canon-v1",
+  "clauses": [
+    "3.3.6",
+    "3.3.11"
+  ],
+  "description": "an integer part of more than one digit encodes normally",
+  "kind": "value",
+  "input": {
+    "value": 120.05
+  },
+  "expect": {
+    "bytes": "120.05",
+    "sha256": "5460e3f6b3314fe0cf3435a197309904a0ae1f7e08c58b663eea5a9336bb47a8"
+  }
+}

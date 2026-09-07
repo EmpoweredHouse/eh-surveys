@@ -1,0 +1,16 @@
+{
+  "id": "canon/str-quote",
+  "spec": "canon-v1",
+  "clauses": [
+    "3.4.4"
+  ],
+  "description": "a quotation mark is escaped",
+  "kind": "value",
+  "input": {
+    "value": "a\"b"
+  },
+  "expect": {
+    "bytes": "\"a\\\"b\"",
+    "sha256": "8bbcb681750af483258c5ca72e83c5c397bf66aa01e7c7787c0d212fc1f6fa1d"
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "id": "flow/all-empty-is-true",
+  "spec": "flow-v1",
+  "clauses": [
+    "5.2.4"
+  ],
+  "description": "all of an empty list is true",
+  "kind": "flow",
+  "input": {
+    "definition": {
+      "entry": "a",
+      "nodes": {
+        "a": [
+          {
+            "guard": [
+              "all",
+              []
+            ],
+            "target": {
+              "node": "b"
+            }
+          },
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ],
+        "b": [
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ]
+      }
+    },
+    "answers": {
+      "a": 1,
+      "b": 2
+    },
+    "outcomes": {}
+  },
+  "expect": {
+    "path": [
+      {
+        "question": "a",
+        "edge": 0,
+        "outcome": "answered"
+      },
+      {
+        "question": "b",
+        "edge": 0,
+        "outcome": "answered"
+      }
+    ],
+    "terminal": "done"
+  }
+}

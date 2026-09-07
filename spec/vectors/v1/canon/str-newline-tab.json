@@ -1,0 +1,16 @@
+{
+  "id": "canon/str-newline-tab",
+  "spec": "canon-v1",
+  "clauses": [
+    "3.4.4"
+  ],
+  "description": "line feed and tab use their short escapes",
+  "kind": "value",
+  "input": {
+    "value": "a\nb\tc"
+  },
+  "expect": {
+    "bytes": "\"a\\nb\\tc\"",
+    "sha256": "2dcdb3101eb07207f88c5a2e7f209c4219ef6aa4c06632517ceab98f52397a0a"
+  }
+}

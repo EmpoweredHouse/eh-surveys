@@ -1,0 +1,16 @@
+{
+  "id": "canon/str-control-u0001",
+  "spec": "canon-v1",
+  "clauses": [
+    "3.4.5"
+  ],
+  "description": "a C0 control with no short escape uses backslash-u with lowercase hex",
+  "kind": "value",
+  "input": {
+    "value": "\u0001"
+  },
+  "expect": {
+    "bytes": "\"\\u0001\"",
+    "sha256": "b81cfb0a6715e53b373345b49e8ad94eb55fd777519dc539373d0634973c186e"
+  }
+}

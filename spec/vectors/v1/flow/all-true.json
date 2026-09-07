@@ -1,0 +1,86 @@
+{
+  "id": "flow/all-true",
+  "spec": "flow-v1",
+  "clauses": [
+    "5.2.2"
+  ],
+  "description": "all is true only when every operand is true",
+  "kind": "flow",
+  "input": {
+    "definition": {
+      "entry": "a",
+      "nodes": {
+        "a": [
+          {
+            "guard": null,
+            "target": {
+              "node": "b"
+            }
+          }
+        ],
+        "b": [
+          {
+            "guard": [
+              "all",
+              [
+                [
+                  "eq",
+                  "a",
+                  true
+                ],
+                [
+                  "eq",
+                  "b",
+                  true
+                ]
+              ]
+            ],
+            "target": {
+              "node": "c"
+            }
+          },
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ],
+        "c": [
+          {
+            "guard": null,
+            "target": {
+              "terminal": "urgent"
+            }
+          }
+        ]
+      }
+    },
+    "answers": {
+      "a": true,
+      "b": true,
+      "c": 1
+    },
+    "outcomes": {}
+  },
+  "expect": {
+    "path": [
+      {
+        "question": "a",
+        "edge": 0,
+        "outcome": "answered"
+      },
+      {
+        "question": "b",
+        "edge": 0,
+        "outcome": "answered"
+      },
+      {
+        "question": "c",
+        "edge": 0,
+        "outcome": "answered"
+      }
+    ],
+    "terminal": "urgent"
+  }
+}

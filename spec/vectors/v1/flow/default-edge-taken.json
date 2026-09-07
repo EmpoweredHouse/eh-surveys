@@ -1,0 +1,57 @@
+{
+  "id": "flow/default-edge-taken",
+  "spec": "flow-v1",
+  "clauses": [
+    "3.2.3",
+    "3.2.4"
+  ],
+  "description": "a false guard falls through to the mandatory unguarded last edge",
+  "kind": "flow",
+  "input": {
+    "definition": {
+      "entry": "a",
+      "nodes": {
+        "a": [
+          {
+            "guard": [
+              "eq",
+              "a",
+              true
+            ],
+            "target": {
+              "node": "b"
+            }
+          },
+          {
+            "guard": null,
+            "target": {
+              "terminal": "bypassed"
+            }
+          }
+        ],
+        "b": [
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ]
+      }
+    },
+    "answers": {
+      "a": false
+    },
+    "outcomes": {}
+  },
+  "expect": {
+    "path": [
+      {
+        "question": "a",
+        "edge": 1,
+        "outcome": "answered"
+      }
+    ],
+    "terminal": "bypassed"
+  }
+}

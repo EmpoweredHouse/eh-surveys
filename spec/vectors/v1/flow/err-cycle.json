@@ -1,0 +1,40 @@
+{
+  "id": "flow/err-cycle",
+  "spec": "flow-v1",
+  "clauses": [
+    "3.4.1",
+    "3.4.3",
+    "9.1"
+  ],
+  "description": "a cycle in the edges is rejected at publish",
+  "kind": "flow",
+  "input": {
+    "definition": {
+      "entry": "a",
+      "nodes": {
+        "a": [
+          {
+            "guard": null,
+            "target": {
+              "node": "b"
+            }
+          }
+        ],
+        "b": [
+          {
+            "guard": null,
+            "target": {
+              "node": "a"
+            }
+          }
+        ]
+      }
+    },
+    "answers": {},
+    "outcomes": {}
+  },
+  "expect": {
+    "error": true,
+    "reason": "this version cannot represent a node presented twice"
+  }
+}

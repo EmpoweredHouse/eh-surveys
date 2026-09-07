@@ -1,0 +1,87 @@
+{
+  "id": "flow/any-true-beats-unknown",
+  "spec": "flow-v1",
+  "clauses": [
+    "5.2.3"
+  ],
+  "description": "any is true when one operand is true, even with an unknown present",
+  "kind": "flow",
+  "input": {
+    "definition": {
+      "entry": "a",
+      "nodes": {
+        "a": [
+          {
+            "guard": null,
+            "target": {
+              "node": "b"
+            }
+          }
+        ],
+        "b": [
+          {
+            "guard": [
+              "any",
+              [
+                [
+                  "eq",
+                  "a",
+                  true
+                ],
+                [
+                  "eq",
+                  "b",
+                  true
+                ]
+              ]
+            ],
+            "target": {
+              "node": "c"
+            }
+          },
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ],
+        "c": [
+          {
+            "guard": null,
+            "target": {
+              "terminal": "urgent"
+            }
+          }
+        ]
+      }
+    },
+    "answers": {
+      "a": true,
+      "c": 1
+    },
+    "outcomes": {
+      "b": "skipped"
+    }
+  },
+  "expect": {
+    "path": [
+      {
+        "question": "a",
+        "edge": 0,
+        "outcome": "answered"
+      },
+      {
+        "question": "b",
+        "edge": 0,
+        "outcome": "skipped"
+      },
+      {
+        "question": "c",
+        "edge": 0,
+        "outcome": "answered"
+      }
+    ],
+    "terminal": "urgent"
+  }
+}

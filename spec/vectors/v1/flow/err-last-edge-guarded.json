@@ -1,0 +1,37 @@
+{
+  "id": "flow/err-last-edge-guarded",
+  "spec": "flow-v1",
+  "clauses": [
+    "3.2.4",
+    "9.1"
+  ],
+  "description": "a node whose last edge carries a guard is not total and is rejected at publish",
+  "kind": "flow",
+  "input": {
+    "definition": {
+      "entry": "a",
+      "nodes": {
+        "a": [
+          {
+            "guard": [
+              "eq",
+              "a",
+              true
+            ],
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ]
+      }
+    },
+    "answers": {
+      "a": true
+    },
+    "outcomes": {}
+  },
+  "expect": {
+    "error": true,
+    "reason": "the last edge must be unguarded so every node is total"
+  }
+}

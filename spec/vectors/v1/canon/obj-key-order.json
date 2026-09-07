@@ -1,0 +1,19 @@
+{
+  "id": "canon/obj-key-order",
+  "spec": "canon-v1",
+  "clauses": [
+    "4.1.3"
+  ],
+  "description": "members are ordered by their keys' UTF-8 bytes",
+  "kind": "value",
+  "input": {
+    "value": {
+      "b": 1,
+      "a": 2
+    }
+  },
+  "expect": {
+    "bytes": "{\"a\":2,\"b\":1}",
+    "sha256": "d3626ac30a87e6f7a6428233b3c68299976865fa5508e4267c5415c76af7a772"
+  }
+}

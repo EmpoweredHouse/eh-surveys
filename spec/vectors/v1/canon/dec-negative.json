@@ -1,0 +1,17 @@
+{
+  "id": "canon/dec-negative",
+  "spec": "canon-v1",
+  "clauses": [
+    "3.3.9",
+    "3.3.11"
+  ],
+  "description": "a negative decimal keeps its sign",
+  "kind": "value",
+  "input": {
+    "value": -7.5
+  },
+  "expect": {
+    "bytes": "-7.5",
+    "sha256": "cef6f3d1c64c0ace3826c602df09b00d4e7fd812fc2bec44c9da272602eb1184"
+  }
+}

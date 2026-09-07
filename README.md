@@ -35,6 +35,11 @@ a product is built on: everyone using it builds their own frontend, so the
 contract is a serialisable render descriptor plus a JSON API, and the LiveView
 components are a deliberately basic reference implementation.
 
+**It is an Elixir library**, and the payload is produced server-side. The
+specifications and the conformance corpus in `spec/` are deliberately
+language-neutral, so an implementation in another language can conform and prove
+it — but this project does not ship one. See `docs/adr/0006`.
+
 **If you need to collect a few answers and read them in a spreadsheet, use a
 hosted form product.** It is free and finished. Use this when a form has to be
 versioned, branched, offline-capable, self-hosted or provable — ideally more than

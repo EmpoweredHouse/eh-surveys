@@ -1,0 +1,16 @@
+{
+  "id": "canon/str-empty",
+  "spec": "canon-v1",
+  "clauses": [
+    "3.4.1"
+  ],
+  "description": "the empty string is two quotation marks",
+  "kind": "value",
+  "input": {
+    "value": ""
+  },
+  "expect": {
+    "bytes": "\"\"",
+    "sha256": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126"
+  }
+}

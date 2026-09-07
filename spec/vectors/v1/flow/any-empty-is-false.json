@@ -1,0 +1,55 @@
+{
+  "id": "flow/any-empty-is-false",
+  "spec": "flow-v1",
+  "clauses": [
+    "5.2.4"
+  ],
+  "description": "any of an empty list is false",
+  "kind": "flow",
+  "input": {
+    "definition": {
+      "entry": "a",
+      "nodes": {
+        "a": [
+          {
+            "guard": [
+              "any",
+              []
+            ],
+            "target": {
+              "node": "b"
+            }
+          },
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ],
+        "b": [
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ]
+      }
+    },
+    "answers": {
+      "a": 1
+    },
+    "outcomes": {}
+  },
+  "expect": {
+    "path": [
+      {
+        "question": "a",
+        "edge": 1,
+        "outcome": "answered"
+      }
+    ],
+    "terminal": "done"
+  }
+}

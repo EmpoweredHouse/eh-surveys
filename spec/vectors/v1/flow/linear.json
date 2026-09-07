@@ -1,0 +1,54 @@
+{
+  "id": "flow/linear",
+  "spec": "flow-v1",
+  "clauses": [
+    "3.1.1",
+    "6.1.1",
+    "6.1.3"
+  ],
+  "description": "a two-node linear flow yields one path whatever the answers are",
+  "kind": "flow",
+  "input": {
+    "definition": {
+      "entry": "a",
+      "nodes": {
+        "a": [
+          {
+            "guard": null,
+            "target": {
+              "node": "b"
+            }
+          }
+        ],
+        "b": [
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ]
+      }
+    },
+    "answers": {
+      "a": 1,
+      "b": 2
+    },
+    "outcomes": {}
+  },
+  "expect": {
+    "path": [
+      {
+        "question": "a",
+        "edge": 0,
+        "outcome": "answered"
+      },
+      {
+        "question": "b",
+        "edge": 0,
+        "outcome": "answered"
+      }
+    ],
+    "terminal": "done"
+  }
+}

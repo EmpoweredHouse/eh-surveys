@@ -1,0 +1,57 @@
+{
+  "id": "flow/unreached-node-absent",
+  "spec": "flow-v1",
+  "clauses": [
+    "6.3.1",
+    "6.3.2"
+  ],
+  "description": "a node never reached has no path entry at all, which is distinct from skipped",
+  "kind": "flow",
+  "input": {
+    "definition": {
+      "entry": "a",
+      "nodes": {
+        "a": [
+          {
+            "guard": [
+              "eq",
+              "a",
+              true
+            ],
+            "target": {
+              "node": "b"
+            }
+          },
+          {
+            "guard": null,
+            "target": {
+              "terminal": "bypassed"
+            }
+          }
+        ],
+        "b": [
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ]
+      }
+    },
+    "answers": {
+      "a": false
+    },
+    "outcomes": {}
+  },
+  "expect": {
+    "path": [
+      {
+        "question": "a",
+        "edge": 1,
+        "outcome": "answered"
+      }
+    ],
+    "terminal": "bypassed"
+  }
+}

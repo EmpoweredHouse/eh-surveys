@@ -1,0 +1,59 @@
+{
+  "id": "flow/unknown-falls-through",
+  "spec": "flow-v1",
+  "clauses": [
+    "3.2.6",
+    "5.1.2",
+    "5.5.2",
+    "5.5.3"
+  ],
+  "description": "an unknown guard does not select its edge; evaluation continues to the default",
+  "kind": "flow",
+  "input": {
+    "definition": {
+      "entry": "a",
+      "nodes": {
+        "a": [
+          {
+            "guard": [
+              "eq",
+              "a",
+              true
+            ],
+            "target": {
+              "node": "b"
+            }
+          },
+          {
+            "guard": null,
+            "target": {
+              "terminal": "bypassed"
+            }
+          }
+        ],
+        "b": [
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ]
+      }
+    },
+    "answers": {},
+    "outcomes": {
+      "a": "skipped"
+    }
+  },
+  "expect": {
+    "path": [
+      {
+        "question": "a",
+        "edge": 1,
+        "outcome": "skipped"
+      }
+    ],
+    "terminal": "bypassed"
+  }
+}

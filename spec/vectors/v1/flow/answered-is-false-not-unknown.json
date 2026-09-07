@@ -1,0 +1,55 @@
+{
+  "id": "flow/answered-is-false-not-unknown",
+  "spec": "flow-v1",
+  "clauses": [
+    "5.4.2"
+  ],
+  "description": "answered on a refused question is false, never unknown",
+  "kind": "flow",
+  "input": {
+    "definition": {
+      "entry": "a",
+      "nodes": {
+        "a": [
+          {
+            "guard": [
+              "answered",
+              "a"
+            ],
+            "target": {
+              "node": "b"
+            }
+          },
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ],
+        "b": [
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ]
+      }
+    },
+    "answers": {},
+    "outcomes": {
+      "a": "refused"
+    }
+  },
+  "expect": {
+    "path": [
+      {
+        "question": "a",
+        "edge": 1,
+        "outcome": "refused"
+      }
+    ],
+    "terminal": "done"
+  }
+}

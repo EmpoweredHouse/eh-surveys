@@ -57,14 +57,23 @@ service catalogues, no contract figures, and none of the engagement's identifier
 schemes (`EK-`, `S-`, `AGG-`, `CTX-`, `H-`, `DEC-`, `U-` followed by a number).
 The `neutrality` gate enforces this.
 
+**The library is Elixir, and one deployment's conditions are not a library
+requirement.** Bytes are produced server-side. Before accepting any
+architectural cost, apply the test from `docs/adr/0006`: *would this still be the
+right shape for the third consumer, who has a good network and no tablet?* The
+drift that test exists to catch is not a stray client name — it is measured
+evidence, honestly cited, applied at the wrong scope.
+
 **Identifiers are English.** Module, function, field-type and column names.
 Localised text is content and belongs in example data or locale files.
 
 ## Commands
 
-    mix gates                 # format, compile, credo, coverage, dialyzer
-    ./scripts/neutrality.sh   # client-neutrality gate over the whole tree
-    ./scripts/core-only.sh    # prove the core builds with no optional deps
+    mix gates                              # format, compile, credo, coverage, dialyzer
+    ./scripts/neutrality.sh                # client-neutrality over the whole tree
+    ./scripts/core-only.sh                 # the core builds with no runtime deps
+    ./scripts/conformance-expected-red.sh  # the corpus runs, and is red for the right reason
+    python3 scripts/vector-coverage.py     # regenerate spec/vectors/coverage.md
 
 ## Definition of done
 

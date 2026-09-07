@@ -1,0 +1,46 @@
+{
+  "id": "flow/err-empty-membership",
+  "spec": "flow-v1",
+  "clauses": [
+    "4.1.3",
+    "9.1"
+  ],
+  "description": "an empty membership list is an authoring error, not a meaningful condition",
+  "kind": "flow",
+  "input": {
+    "definition": {
+      "entry": "a",
+      "types": {
+        "a": "select_one"
+      },
+      "nodes": {
+        "a": [
+          {
+            "guard": [
+              "in",
+              "a",
+              []
+            ],
+            "target": {
+              "terminal": "x"
+            }
+          },
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ]
+      }
+    },
+    "answers": {
+      "a": "cats"
+    },
+    "outcomes": {}
+  },
+  "expect": {
+    "error": true,
+    "reason": "a membership list must be non-empty"
+  }
+}

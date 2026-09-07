@@ -1,0 +1,62 @@
+{
+  "id": "flow/guarded-edge-taken",
+  "spec": "flow-v1",
+  "clauses": [
+    "3.2.3"
+  ],
+  "description": "the first edge whose guard is true is selected",
+  "kind": "flow",
+  "input": {
+    "definition": {
+      "entry": "a",
+      "nodes": {
+        "a": [
+          {
+            "guard": [
+              "eq",
+              "a",
+              true
+            ],
+            "target": {
+              "node": "b"
+            }
+          },
+          {
+            "guard": null,
+            "target": {
+              "terminal": "bypassed"
+            }
+          }
+        ],
+        "b": [
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ]
+      }
+    },
+    "answers": {
+      "a": true,
+      "b": 1
+    },
+    "outcomes": {}
+  },
+  "expect": {
+    "path": [
+      {
+        "question": "a",
+        "edge": 0,
+        "outcome": "answered"
+      },
+      {
+        "question": "b",
+        "edge": 0,
+        "outcome": "answered"
+      }
+    ],
+    "terminal": "done"
+  }
+}

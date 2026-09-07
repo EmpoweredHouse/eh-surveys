@@ -1,0 +1,17 @@
+{
+  "id": "canon/dec-simple",
+  "spec": "canon-v1",
+  "clauses": [
+    "3.3.7",
+    "3.3.11"
+  ],
+  "description": "trailing zeros of the four-digit fraction are removed",
+  "kind": "value",
+  "input": {
+    "value": 0.42
+  },
+  "expect": {
+    "bytes": "0.42",
+    "sha256": "16ad1c0bd6e26646912d571c740893247f61468655d52878989e9d858710655b"
+  }
+}

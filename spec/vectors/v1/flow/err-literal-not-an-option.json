@@ -1,0 +1,52 @@
+{
+  "id": "flow/err-literal-not-an-option",
+  "spec": "flow-v1",
+  "clauses": [
+    "4.3.2",
+    "9.1"
+  ],
+  "description": "a guard comparing against a value the question does not offer can never hold, and is rejected",
+  "kind": "flow",
+  "input": {
+    "definition": {
+      "entry": "a",
+      "types": {
+        "a": "select_one"
+      },
+      "options": {
+        "a": [
+          "cats",
+          "dogs"
+        ]
+      },
+      "nodes": {
+        "a": [
+          {
+            "guard": [
+              "eq",
+              "a",
+              "fish"
+            ],
+            "target": {
+              "terminal": "x"
+            }
+          },
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ]
+      }
+    },
+    "answers": {
+      "a": "cats"
+    },
+    "outcomes": {}
+  },
+  "expect": {
+    "error": true,
+    "reason": "the literal is not among the question's declared option values"
+  }
+}

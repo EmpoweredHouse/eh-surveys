@@ -1,0 +1,50 @@
+{
+  "id": "flow/err-operator-outside-grammar",
+  "spec": "flow-v1",
+  "clauses": [
+    "4.1.2",
+    "4.4.1"
+  ],
+  "description": "an operator outside the grammar, here an arithmetic one, is rejected",
+  "kind": "flow",
+  "input": {
+    "definition": {
+      "entry": "a",
+      "types": {
+        "a": "number"
+      },
+      "nodes": {
+        "a": [
+          {
+            "guard": [
+              "gt",
+              [
+                "add",
+                "a",
+                1
+              ],
+              5
+            ],
+            "target": {
+              "terminal": "x"
+            }
+          },
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ]
+      }
+    },
+    "answers": {
+      "a": 5
+    },
+    "outcomes": {}
+  },
+  "expect": {
+    "error": true,
+    "reason": "there is no arithmetic in the guard grammar"
+  }
+}

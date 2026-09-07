@@ -1,0 +1,17 @@
+{
+  "id": "canon/dec-rounded",
+  "spec": "canon-v1",
+  "clauses": [
+    "3.3.3",
+    "3.3.11"
+  ],
+  "description": "a value beyond scale 4 is rounded to scale 4",
+  "kind": "value",
+  "input": {
+    "value": -3.14159
+  },
+  "expect": {
+    "bytes": "-3.1416",
+    "sha256": "4d50cce762323fcdc1e72a296256e83665fbaff1b936f5b904da9cf56a7de0be"
+  }
+}

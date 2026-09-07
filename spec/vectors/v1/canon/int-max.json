@@ -1,0 +1,16 @@
+{
+  "id": "canon/int-max",
+  "spec": "canon-v1",
+  "clauses": [
+    "3.2.5"
+  ],
+  "description": "the largest permitted magnitude encodes exactly",
+  "kind": "value",
+  "input": {
+    "value": 9007199254740991
+  },
+  "expect": {
+    "bytes": "9007199254740991",
+    "sha256": "f40b423c2dd95ff2b2f027e22208f438cf7242862e5e746860e697308c9add26"
+  }
+}

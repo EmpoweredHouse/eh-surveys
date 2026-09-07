@@ -1,0 +1,16 @@
+{
+  "id": "canon/str-emoji-literal",
+  "spec": "canon-v1",
+  "clauses": [
+    "3.4.6"
+  ],
+  "description": "a character above U+FFFF is emitted as literal UTF-8",
+  "kind": "value",
+  "input": {
+    "value": "\ud83d\ude00"
+  },
+  "expect": {
+    "bytes": "\"\ud83d\ude00\"",
+    "sha256": "7a0c50b92434b015545fe93ab723db2d4b2cdd14a441405624a9ce8be29f1d5a"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "id": "canon/arr-order-preserved",
+  "spec": "canon-v1",
+  "clauses": [
+    "4.2.2"
+  ],
+  "description": "array order is significant and is preserved",
+  "kind": "value",
+  "input": {
+    "value": [
+      3,
+      1,
+      2
+    ]
+  },
+  "expect": {
+    "bytes": "[3,1,2]",
+    "sha256": "51bda7ab4e44726cde71fcb6e4b515357059bb6b6dd5146d1fc50f73f11678c6"
+  }
+}

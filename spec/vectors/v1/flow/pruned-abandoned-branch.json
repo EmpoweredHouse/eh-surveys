@@ -1,0 +1,62 @@
+{
+  "id": "flow/pruned-abandoned-branch",
+  "spec": "flow-v1",
+  "clauses": [
+    "6.4.1",
+    "6.4.2",
+    "6.4.3"
+  ],
+  "description": "a draft answer on a branch not taken does not survive completion",
+  "kind": "flow",
+  "input": {
+    "definition": {
+      "entry": "a",
+      "nodes": {
+        "a": [
+          {
+            "guard": [
+              "eq",
+              "a",
+              true
+            ],
+            "target": {
+              "node": "b"
+            }
+          },
+          {
+            "guard": null,
+            "target": {
+              "terminal": "bypassed"
+            }
+          }
+        ],
+        "b": [
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ]
+      }
+    },
+    "answers": {
+      "a": false,
+      "b": "left over from an earlier attempt"
+    },
+    "outcomes": {}
+  },
+  "expect": {
+    "path": [
+      {
+        "question": "a",
+        "edge": 1,
+        "outcome": "answered"
+      }
+    ],
+    "terminal": "bypassed",
+    "answers": {
+      "a": false
+    }
+  }
+}

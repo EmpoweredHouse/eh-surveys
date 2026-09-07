@@ -12,6 +12,7 @@ defmodule EhSurveys.MixProject do
       elixirc_options: [warnings_as_errors: true],
       start_permanent: Mix.env() == :prod,
       deps: deps(),
+      elixirc_paths: elixirc_paths(Mix.env()),
       aliases: aliases(),
       test_coverage: [tool: ExCoveralls],
       preferred_cli_env: [coveralls: :test, "coveralls.html": :test, gates: :test],
@@ -33,9 +34,15 @@ defmodule EhSurveys.MixProject do
   # RUNTIME DEPENDENCIES MUST STAY EMPTY. See the plan's zero-cost claim: the
   # core builds and its full suite passes with no optional package present.
   # Everything below is dev/test only and is asserted by the ci-core-only job.
+  defp elixirc_paths(:test), do: ["lib", "test/support"]
+  defp elixirc_paths(_), do: ["lib"]
+
   defp deps do
     [
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
+      # test-only: reading the shared conformance corpus. Not a runtime dependency;
+      # the core-only gate asserts the runtime list stays empty.
+      {:jason, "~> 1.4", only: [:dev, :test]},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:ex_doc, "~> 0.34", only: :dev, runtime: false},
       {:excoveralls, "~> 0.18", only: :test, runtime: false},

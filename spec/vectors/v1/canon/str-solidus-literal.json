@@ -1,0 +1,16 @@
+{
+  "id": "canon/str-solidus-literal",
+  "spec": "canon-v1",
+  "clauses": [
+    "3.4.6"
+  ],
+  "description": "the solidus is not escaped",
+  "kind": "value",
+  "input": {
+    "value": "a/b"
+  },
+  "expect": {
+    "bytes": "\"a/b\"",
+    "sha256": "f5effa31772a3689cb116700c569f4b72d765290968f099016a899ab6c1e4ee3"
+  }
+}

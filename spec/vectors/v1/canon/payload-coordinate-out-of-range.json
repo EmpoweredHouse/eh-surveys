@@ -1,0 +1,62 @@
+{
+  "id": "canon/payload-coordinate-out-of-range",
+  "spec": "canon-v1",
+  "clauses": [
+    "6.7.1"
+  ],
+  "description": "an ink coordinate outside 0..1 is rejected",
+  "kind": "payload",
+  "input": {
+    "payload": {
+      "template": {
+        "slug": "intake",
+        "version": 3
+      },
+      "assurance": "sealed",
+      "channel": "kiosk",
+      "subject_ref": "s_41c9",
+      "operator_ref": "op_7",
+      "device_ref": "kiosk-2",
+      "identity_method": "session",
+      "signer_role": null,
+      "canon": "canon-v1",
+      "flow": "flow-v1",
+      "questions": {
+        "sig": {
+          "type": "signature",
+          "label": "Sign here",
+          "hint": null,
+          "gate": "required",
+          "options": null
+        }
+      },
+      "answers": {},
+      "path": [
+        {
+          "question": "sig",
+          "edge": 0,
+          "outcome": "answered"
+        }
+      ],
+      "ink": {
+        "sig": {
+          "strokes": [
+            [
+              [
+                1.5,
+                0.2
+              ]
+            ]
+          ],
+          "w": 400,
+          "h": 200
+        }
+      },
+      "submitted_at": "2026-09-07T11:02:04.318Z"
+    }
+  },
+  "expect": {
+    "error": true,
+    "reason": "coordinates are normalised to 0..1 so the geometry is not bound to one device"
+  }
+}

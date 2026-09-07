@@ -1,0 +1,17 @@
+{
+  "id": "canon/dec-over-range",
+  "spec": "canon-v1",
+  "clauses": [
+    "3.3.10",
+    "3.2.5"
+  ],
+  "description": "a decimal whose scaled numerator exceeds the permitted magnitude is rejected",
+  "kind": "value",
+  "input": {
+    "value": 1000000000000000.0
+  },
+  "expect": {
+    "error": true,
+    "reason": "the scaled numerator would exceed 2^53-1"
+  }
+}

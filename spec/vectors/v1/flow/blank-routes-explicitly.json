@@ -1,0 +1,73 @@
+{
+  "id": "flow/blank-routes-explicitly",
+  "spec": "flow-v1",
+  "clauses": [
+    "5.4.1",
+    "5.4.3"
+  ],
+  "description": "blank is total, so an author can route a skipped question deliberately",
+  "kind": "flow",
+  "input": {
+    "definition": {
+      "entry": "a",
+      "nodes": {
+        "a": [
+          {
+            "guard": [
+              "any",
+              [
+                [
+                  "eq",
+                  "a",
+                  false
+                ],
+                [
+                  "blank",
+                  "a"
+                ]
+              ]
+            ],
+            "target": {
+              "node": "b"
+            }
+          },
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ],
+        "b": [
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ]
+      }
+    },
+    "answers": {
+      "b": 1
+    },
+    "outcomes": {
+      "a": "skipped"
+    }
+  },
+  "expect": {
+    "path": [
+      {
+        "question": "a",
+        "edge": 0,
+        "outcome": "skipped"
+      },
+      {
+        "question": "b",
+        "edge": 0,
+        "outcome": "answered"
+      }
+    ],
+    "terminal": "done"
+  }
+}

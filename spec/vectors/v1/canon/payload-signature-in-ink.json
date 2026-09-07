@@ -1,0 +1,75 @@
+{
+  "id": "canon/payload-signature-in-ink",
+  "spec": "canon-v1",
+  "clauses": [
+    "6.4.2",
+    "6.6.4",
+    "6.7",
+    "6.7.3"
+  ],
+  "description": "a signature is absent from answers and present in ink, with two strokes",
+  "kind": "payload",
+  "input": {
+    "payload": {
+      "template": {
+        "slug": "intake",
+        "version": 3
+      },
+      "assurance": "sealed",
+      "channel": "kiosk",
+      "subject_ref": "s_41c9",
+      "operator_ref": "op_7",
+      "device_ref": "kiosk-2",
+      "identity_method": "session",
+      "signer_role": null,
+      "canon": "canon-v1",
+      "flow": "flow-v1",
+      "questions": {
+        "sig": {
+          "type": "signature",
+          "label": "Sign here",
+          "hint": null,
+          "gate": "required",
+          "options": null
+        }
+      },
+      "answers": {},
+      "path": [
+        {
+          "question": "sig",
+          "edge": 0,
+          "outcome": "answered"
+        }
+      ],
+      "ink": {
+        "sig": {
+          "strokes": [
+            [
+              [
+                0.1,
+                0.2
+              ],
+              [
+                0.3,
+                0.4
+              ]
+            ],
+            [
+              [
+                0.5,
+                0.5
+              ]
+            ]
+          ],
+          "w": 400,
+          "h": 200
+        }
+      },
+      "submitted_at": "2026-09-07T11:02:04.318Z"
+    }
+  },
+  "expect": {
+    "bytes": "{\"answers\":{},\"assurance\":\"sealed\",\"canon\":\"canon-v1\",\"channel\":\"kiosk\",\"device_ref\":\"kiosk-2\",\"flow\":\"flow-v1\",\"identity_method\":\"session\",\"ink\":{\"sig\":{\"h\":200,\"strokes\":[[[0.1,0.2],[0.3,0.4]],[[0.5,0.5]]],\"w\":400}},\"operator_ref\":\"op_7\",\"path\":[{\"edge\":0,\"outcome\":\"answered\",\"question\":\"sig\"}],\"questions\":{\"sig\":{\"gate\":\"required\",\"hint\":null,\"label\":\"Sign here\",\"options\":null,\"type\":\"signature\"}},\"signer_role\":null,\"subject_ref\":\"s_41c9\",\"submitted_at\":\"2026-09-07T11:02:04.318Z\",\"template\":{\"slug\":\"intake\",\"version\":3}}",
+    "sha256": "443eef6ca143978dd6055ab7bc8f3b4695076eb270faed8486636d3b4ee40b78"
+  }
+}

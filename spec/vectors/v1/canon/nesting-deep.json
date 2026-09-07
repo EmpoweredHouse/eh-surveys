@@ -1,0 +1,29 @@
+{
+  "id": "canon/nesting-deep",
+  "spec": "canon-v1",
+  "clauses": [
+    "4.1.1",
+    "4.2.1"
+  ],
+  "description": "nesting introduces no whitespace at any depth",
+  "kind": "value",
+  "input": {
+    "value": {
+      "a": {
+        "b": {
+          "c": [
+            {
+              "d": [
+                []
+              ]
+            }
+          ]
+        }
+      }
+    }
+  },
+  "expect": {
+    "bytes": "{\"a\":{\"b\":{\"c\":[{\"d\":[[]]}]}}}",
+    "sha256": "addfa9b674483a78be8d436dfc72dadc9e65d95574ffb094ffc0bf5b9cb6ed48"
+  }
+}

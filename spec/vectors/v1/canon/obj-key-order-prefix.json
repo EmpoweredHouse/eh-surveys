@@ -1,0 +1,19 @@
+{
+  "id": "canon/obj-key-order-prefix",
+  "spec": "canon-v1",
+  "clauses": [
+    "4.1.3"
+  ],
+  "description": "a key that is a prefix of another sorts first",
+  "kind": "value",
+  "input": {
+    "value": {
+      "ab": 2,
+      "a": 1
+    }
+  },
+  "expect": {
+    "bytes": "{\"a\":1,\"ab\":2}",
+    "sha256": "cbeababd6e8bdb395ace48e1f220a5a08291bc7ad9548c04ca58a4d92b02662a"
+  }
+}

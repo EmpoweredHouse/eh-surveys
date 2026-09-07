@@ -1,0 +1,64 @@
+{
+  "id": "canon/payload-timestamp-precision",
+  "spec": "canon-v1",
+  "clauses": [
+    "6.8"
+  ],
+  "description": "a timestamp with other than three fractional digits is rejected",
+  "kind": "payload",
+  "input": {
+    "payload": {
+      "template": {
+        "slug": "intake",
+        "version": 3
+      },
+      "assurance": "sealed",
+      "channel": "kiosk",
+      "subject_ref": "s_41c9",
+      "operator_ref": "op_7",
+      "device_ref": "kiosk-2",
+      "identity_method": "session",
+      "signer_role": null,
+      "canon": "canon-v1",
+      "flow": "flow-v1",
+      "questions": {
+        "weight": {
+          "type": "number",
+          "label": "Weight in kg",
+          "hint": null,
+          "gate": "required",
+          "options": null
+        },
+        "allergy": {
+          "type": "boolean",
+          "label": "Any drug allergies?",
+          "hint": null,
+          "gate": "required",
+          "options": null
+        }
+      },
+      "answers": {
+        "weight": 72.5,
+        "allergy": true
+      },
+      "path": [
+        {
+          "question": "allergy",
+          "edge": 0,
+          "outcome": "answered"
+        },
+        {
+          "question": "weight",
+          "edge": 0,
+          "outcome": "answered"
+        }
+      ],
+      "ink": {},
+      "submitted_at": "2026-09-07T11:02:04.318912Z"
+    }
+  },
+  "expect": {
+    "error": true,
+    "reason": "exactly three fractional digits; finer precision is truncated by the producer"
+  }
+}

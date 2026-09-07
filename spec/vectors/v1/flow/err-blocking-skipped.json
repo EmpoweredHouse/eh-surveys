@@ -1,0 +1,36 @@
+{
+  "id": "flow/err-blocking-skipped",
+  "spec": "flow-v1",
+  "clauses": [
+    "6.2.3",
+    "9.1"
+  ],
+  "description": "a blocking node may not carry outcome skipped; the fill cannot advance past it unanswered",
+  "kind": "flow",
+  "input": {
+    "definition": {
+      "entry": "a",
+      "gates": {
+        "a": "blocking"
+      },
+      "nodes": {
+        "a": [
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ]
+      }
+    },
+    "answers": {},
+    "outcomes": {
+      "a": "skipped"
+    }
+  },
+  "expect": {
+    "error": true,
+    "reason": "a blocking node cannot be recorded as skipped"
+  }
+}

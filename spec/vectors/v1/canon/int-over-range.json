@@ -1,0 +1,16 @@
+{
+  "id": "canon/int-over-range",
+  "spec": "canon-v1",
+  "clauses": [
+    "3.2.5"
+  ],
+  "description": "one above the permitted magnitude is rejected",
+  "kind": "value",
+  "input": {
+    "value": 9007199254740992
+  },
+  "expect": {
+    "error": true,
+    "reason": "magnitude exceeds 2^53-1 and is not exactly representable everywhere"
+  }
+}

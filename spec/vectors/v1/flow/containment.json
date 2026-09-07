@@ -1,0 +1,65 @@
+{
+  "id": "flow/containment",
+  "spec": "flow-v1",
+  "clauses": [
+    "5.3.3"
+  ],
+  "description": "contains is true when a multi-valued answer includes the literal",
+  "kind": "flow",
+  "input": {
+    "definition": {
+      "entry": "a",
+      "nodes": {
+        "a": [
+          {
+            "guard": [
+              "contains",
+              "a",
+              "cats"
+            ],
+            "target": {
+              "node": "b"
+            }
+          },
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ],
+        "b": [
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ]
+      }
+    },
+    "answers": {
+      "a": [
+        "dogs",
+        "cats"
+      ],
+      "b": 1
+    },
+    "outcomes": {}
+  },
+  "expect": {
+    "path": [
+      {
+        "question": "a",
+        "edge": 0,
+        "outcome": "answered"
+      },
+      {
+        "question": "b",
+        "edge": 0,
+        "outcome": "answered"
+      }
+    ],
+    "terminal": "done"
+  }
+}

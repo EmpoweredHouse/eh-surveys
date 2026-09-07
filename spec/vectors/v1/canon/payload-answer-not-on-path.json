@@ -1,0 +1,66 @@
+{
+  "id": "canon/payload-answer-not-on-path",
+  "spec": "canon-v1",
+  "clauses": [
+    "6.4.2",
+    "6.6.3"
+  ],
+  "description": "an answer whose key is not on the path with outcome answered is rejected",
+  "kind": "payload",
+  "input": {
+    "payload": {
+      "template": {
+        "slug": "intake",
+        "version": 3
+      },
+      "assurance": "sealed",
+      "channel": "kiosk",
+      "subject_ref": "s_41c9",
+      "operator_ref": "op_7",
+      "device_ref": "kiosk-2",
+      "identity_method": "session",
+      "signer_role": null,
+      "canon": "canon-v1",
+      "flow": "flow-v1",
+      "questions": {
+        "weight": {
+          "type": "number",
+          "label": "Weight in kg",
+          "hint": null,
+          "gate": "required",
+          "options": null
+        },
+        "allergy": {
+          "type": "boolean",
+          "label": "Any drug allergies?",
+          "hint": null,
+          "gate": "required",
+          "options": null
+        }
+      },
+      "answers": {
+        "weight": 72.5,
+        "allergy": true,
+        "ghost": 1
+      },
+      "path": [
+        {
+          "question": "allergy",
+          "edge": 0,
+          "outcome": "answered"
+        },
+        {
+          "question": "weight",
+          "edge": 0,
+          "outcome": "answered"
+        }
+      ],
+      "ink": {},
+      "submitted_at": "2026-09-07T11:02:04.318Z"
+    }
+  },
+  "expect": {
+    "error": true,
+    "reason": "answers and the answered path steps are a biconditional"
+  }
+}

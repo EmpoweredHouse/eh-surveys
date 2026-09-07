@@ -1,0 +1,16 @@
+{
+  "id": "canon/null",
+  "spec": "canon-v1",
+  "clauses": [
+    "3.1.1"
+  ],
+  "description": "null encodes as the literal null",
+  "kind": "value",
+  "input": {
+    "value": null
+  },
+  "expect": {
+    "bytes": "null",
+    "sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+  }
+}

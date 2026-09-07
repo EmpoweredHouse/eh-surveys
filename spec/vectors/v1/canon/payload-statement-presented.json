@@ -1,0 +1,51 @@
+{
+  "id": "canon/payload-statement-presented",
+  "spec": "canon-v1",
+  "clauses": [
+    "6.4.2",
+    "6.4.3",
+    "6.6.0"
+  ],
+  "description": "a statement carries outcome presented and does not appear in answers",
+  "kind": "payload",
+  "input": {
+    "payload": {
+      "template": {
+        "slug": "intake",
+        "version": 3
+      },
+      "assurance": "sealed",
+      "channel": "kiosk",
+      "subject_ref": "s_41c9",
+      "operator_ref": "op_7",
+      "device_ref": "kiosk-2",
+      "identity_method": "session",
+      "signer_role": null,
+      "canon": "canon-v1",
+      "flow": "flow-v1",
+      "questions": {
+        "terms": {
+          "type": "statement",
+          "label": "You may withdraw at any time.",
+          "hint": null,
+          "gate": "optional",
+          "options": null
+        }
+      },
+      "answers": {},
+      "path": [
+        {
+          "question": "terms",
+          "edge": 0,
+          "outcome": "presented"
+        }
+      ],
+      "ink": {},
+      "submitted_at": "2026-09-07T11:02:04.318Z"
+    }
+  },
+  "expect": {
+    "bytes": "{\"answers\":{},\"assurance\":\"sealed\",\"canon\":\"canon-v1\",\"channel\":\"kiosk\",\"device_ref\":\"kiosk-2\",\"flow\":\"flow-v1\",\"identity_method\":\"session\",\"ink\":{},\"operator_ref\":\"op_7\",\"path\":[{\"edge\":0,\"outcome\":\"presented\",\"question\":\"terms\"}],\"questions\":{\"terms\":{\"gate\":\"optional\",\"hint\":null,\"label\":\"You may withdraw at any time.\",\"options\":null,\"type\":\"statement\"}},\"signer_role\":null,\"subject_ref\":\"s_41c9\",\"submitted_at\":\"2026-09-07T11:02:04.318Z\",\"template\":{\"slug\":\"intake\",\"version\":3}}",
+    "sha256": "848eb2ff90110d3deaf7ce7321c01f16cf9986b99eabc6526f3542eea20b87c4"
+  }
+}

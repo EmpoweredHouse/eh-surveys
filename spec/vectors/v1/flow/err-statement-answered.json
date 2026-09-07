@@ -1,0 +1,36 @@
+{
+  "id": "flow/err-statement-answered",
+  "spec": "flow-v1",
+  "clauses": [
+    "6.2.2",
+    "9.1"
+  ],
+  "description": "a statement node may carry no outcome other than presented",
+  "kind": "flow",
+  "input": {
+    "definition": {
+      "entry": "a",
+      "types": {
+        "a": "statement"
+      },
+      "nodes": {
+        "a": [
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ]
+      }
+    },
+    "answers": {
+      "a": true
+    },
+    "outcomes": {}
+  },
+  "expect": {
+    "error": true,
+    "reason": "a statement solicits nothing, so it can only be presented"
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "id": "flow/err-guard-type-mismatch",
+  "spec": "flow-v1",
+  "clauses": [
+    "4.3.1",
+    "9.1"
+  ],
+  "description": "an ordering comparison against a boolean question is rejected at publish",
+  "kind": "flow",
+  "input": {
+    "definition": {
+      "entry": "a",
+      "types": {
+        "a": "boolean"
+      },
+      "nodes": {
+        "a": [
+          {
+            "guard": [
+              "gte",
+              "a",
+              8
+            ],
+            "target": {
+              "terminal": "x"
+            }
+          },
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ]
+      }
+    },
+    "answers": {
+      "a": true
+    },
+    "outcomes": {}
+  },
+  "expect": {
+    "error": true,
+    "reason": "ordering comparisons are undefined for a boolean question"
+  }
+}

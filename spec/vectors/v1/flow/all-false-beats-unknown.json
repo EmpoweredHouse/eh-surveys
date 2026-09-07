@@ -1,0 +1,82 @@
+{
+  "id": "flow/all-false-beats-unknown",
+  "spec": "flow-v1",
+  "clauses": [
+    "5.2.2",
+    "5.2.5"
+  ],
+  "description": "all is false when any operand is false, even with an unknown present",
+  "kind": "flow",
+  "input": {
+    "definition": {
+      "entry": "a",
+      "nodes": {
+        "a": [
+          {
+            "guard": null,
+            "target": {
+              "node": "b"
+            }
+          }
+        ],
+        "b": [
+          {
+            "guard": [
+              "all",
+              [
+                [
+                  "eq",
+                  "a",
+                  true
+                ],
+                [
+                  "eq",
+                  "b",
+                  true
+                ]
+              ]
+            ],
+            "target": {
+              "node": "c"
+            }
+          },
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ],
+        "c": [
+          {
+            "guard": null,
+            "target": {
+              "terminal": "urgent"
+            }
+          }
+        ]
+      }
+    },
+    "answers": {
+      "a": false
+    },
+    "outcomes": {
+      "b": "skipped"
+    }
+  },
+  "expect": {
+    "path": [
+      {
+        "question": "a",
+        "edge": 0,
+        "outcome": "answered"
+      },
+      {
+        "question": "b",
+        "edge": 1,
+        "outcome": "skipped"
+      }
+    ],
+    "terminal": "done"
+  }
+}

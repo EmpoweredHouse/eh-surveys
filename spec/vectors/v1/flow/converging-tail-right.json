@@ -1,0 +1,84 @@
+{
+  "id": "flow/converging-tail-right",
+  "spec": "flow-v1",
+  "clauses": [
+    "3.4.2"
+  ],
+  "description": "the other branch reaches the same tail",
+  "kind": "flow",
+  "input": {
+    "definition": {
+      "entry": "a",
+      "nodes": {
+        "a": [
+          {
+            "guard": [
+              "eq",
+              "a",
+              true
+            ],
+            "target": {
+              "node": "b"
+            }
+          },
+          {
+            "guard": null,
+            "target": {
+              "node": "c"
+            }
+          }
+        ],
+        "b": [
+          {
+            "guard": null,
+            "target": {
+              "node": "d"
+            }
+          }
+        ],
+        "c": [
+          {
+            "guard": null,
+            "target": {
+              "node": "d"
+            }
+          }
+        ],
+        "d": [
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ]
+      }
+    },
+    "answers": {
+      "a": false,
+      "c": 1,
+      "d": 2
+    },
+    "outcomes": {}
+  },
+  "expect": {
+    "path": [
+      {
+        "question": "a",
+        "edge": 1,
+        "outcome": "answered"
+      },
+      {
+        "question": "c",
+        "edge": 0,
+        "outcome": "answered"
+      },
+      {
+        "question": "d",
+        "edge": 0,
+        "outcome": "answered"
+      }
+    ],
+    "terminal": "done"
+  }
+}

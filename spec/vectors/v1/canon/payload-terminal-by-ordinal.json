@@ -1,0 +1,52 @@
+{
+  "id": "canon/payload-terminal-by-ordinal",
+  "spec": "canon-v1",
+  "clauses": [
+    "6.6.1",
+    "6.6.1.1"
+  ],
+  "description": "the last step carries the ordinal of the edge that reached the terminal, not null",
+  "kind": "payload",
+  "input": {
+    "payload": {
+      "template": {
+        "slug": "intake",
+        "version": 3
+      },
+      "assurance": "sealed",
+      "channel": "kiosk",
+      "subject_ref": "s_41c9",
+      "operator_ref": "op_7",
+      "device_ref": "kiosk-2",
+      "identity_method": "session",
+      "signer_role": null,
+      "canon": "canon-v1",
+      "flow": "flow-v1",
+      "questions": {
+        "allergy": {
+          "type": "boolean",
+          "label": "Any drug allergies?",
+          "hint": null,
+          "gate": "required",
+          "options": null
+        }
+      },
+      "answers": {
+        "allergy": false
+      },
+      "path": [
+        {
+          "question": "allergy",
+          "edge": 1,
+          "outcome": "answered"
+        }
+      ],
+      "ink": {},
+      "submitted_at": "2026-09-07T11:02:04.318Z"
+    }
+  },
+  "expect": {
+    "bytes": "{\"answers\":{\"allergy\":false},\"assurance\":\"sealed\",\"canon\":\"canon-v1\",\"channel\":\"kiosk\",\"device_ref\":\"kiosk-2\",\"flow\":\"flow-v1\",\"identity_method\":\"session\",\"ink\":{},\"operator_ref\":\"op_7\",\"path\":[{\"edge\":1,\"outcome\":\"answered\",\"question\":\"allergy\"}],\"questions\":{\"allergy\":{\"gate\":\"required\",\"hint\":null,\"label\":\"Any drug allergies?\",\"options\":null,\"type\":\"boolean\"}},\"signer_role\":null,\"subject_ref\":\"s_41c9\",\"submitted_at\":\"2026-09-07T11:02:04.318Z\",\"template\":{\"slug\":\"intake\",\"version\":3}}",
+    "sha256": "f86be9d777ba3857935c16e5b4b0ae9ec0b9f52dd58e8d70918897d96d2d47f4"
+  }
+}

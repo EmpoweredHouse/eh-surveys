@@ -1,0 +1,17 @@
+{
+  "id": "canon/dec-half-away-negative",
+  "spec": "canon-v1",
+  "clauses": [
+    "3.3.4",
+    "3.3.11"
+  ],
+  "description": "a NEGATIVE half rounds away from zero: the rule two runtimes disagree on",
+  "kind": "value",
+  "input": {
+    "value": -5e-05
+  },
+  "expect": {
+    "bytes": "-0.0001",
+    "sha256": "222a078a380d8532bb6bc925fb6370a707675b6aeb10fb139893049534656886"
+  }
+}

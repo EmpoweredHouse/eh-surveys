@@ -1,0 +1,38 @@
+{
+  "id": "flow/err-unreachable-node",
+  "spec": "flow-v1",
+  "clauses": [
+    "9.1"
+  ],
+  "description": "a node not reachable from the entry by graph edges is rejected at publish",
+  "kind": "flow",
+  "input": {
+    "definition": {
+      "entry": "a",
+      "nodes": {
+        "a": [
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ],
+        "orphan": [
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ]
+      }
+    },
+    "answers": {},
+    "outcomes": {}
+  },
+  "expect": {
+    "error": true,
+    "reason": "an unreachable node can never be presented"
+  }
+}

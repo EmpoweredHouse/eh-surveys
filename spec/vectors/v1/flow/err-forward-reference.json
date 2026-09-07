@@ -1,0 +1,49 @@
+{
+  "id": "flow/err-forward-reference",
+  "spec": "flow-v1",
+  "clauses": [
+    "4.2.2",
+    "9.1"
+  ],
+  "description": "a guard referencing a node that comes later can only ever be unknown, and is rejected",
+  "kind": "flow",
+  "input": {
+    "definition": {
+      "entry": "a",
+      "nodes": {
+        "a": [
+          {
+            "guard": [
+              "eq",
+              "b",
+              true
+            ],
+            "target": {
+              "terminal": "done"
+            }
+          },
+          {
+            "guard": null,
+            "target": {
+              "node": "b"
+            }
+          }
+        ],
+        "b": [
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ]
+      }
+    },
+    "answers": {},
+    "outcomes": {}
+  },
+  "expect": {
+    "error": true,
+    "reason": "a forward reference consults an answer that has not been given"
+  }
+}

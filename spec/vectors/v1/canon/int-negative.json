@@ -1,0 +1,16 @@
+{
+  "id": "canon/int-negative",
+  "spec": "canon-v1",
+  "clauses": [
+    "3.2.2"
+  ],
+  "description": "a negative integer is prefixed with a hyphen",
+  "kind": "value",
+  "input": {
+    "value": -42
+  },
+  "expect": {
+    "bytes": "-42",
+    "sha256": "fec80006df0542549b4cbaafb8987eee00bb49bca396eefe9ac8be5b5928e8f6"
+  }
+}

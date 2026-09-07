@@ -1,0 +1,16 @@
+{
+  "id": "canon/str-nfc-e-acute",
+  "spec": "canon-v1",
+  "clauses": [
+    "3.4.2"
+  ],
+  "description": "a decomposed e-acute is normalised to NFC before encoding",
+  "kind": "value",
+  "input": {
+    "value": "e\u0301"
+  },
+  "expect": {
+    "bytes": "\"\u00e9\"",
+    "sha256": "f2886017e9c7abacf804b54d64787dce2b611c9544ba21f3affdd126a6e50086"
+  }
+}

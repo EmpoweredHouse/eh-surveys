@@ -1,0 +1,69 @@
+{
+  "id": "canon/payload-select-many-sorted",
+  "spec": "canon-v1",
+  "clauses": [
+    "6.4.1",
+    "6.5.3"
+  ],
+  "description": "select_many values are sorted by byte order; the options array keeps presentation order",
+  "kind": "payload",
+  "input": {
+    "payload": {
+      "template": {
+        "slug": "intake",
+        "version": 3
+      },
+      "assurance": "sealed",
+      "channel": "kiosk",
+      "subject_ref": "s_41c9",
+      "operator_ref": "op_7",
+      "device_ref": "kiosk-2",
+      "identity_method": "session",
+      "signer_role": null,
+      "canon": "canon-v1",
+      "flow": "flow-v1",
+      "questions": {
+        "pets": {
+          "type": "select_many",
+          "label": "Which pets?",
+          "hint": null,
+          "gate": "optional",
+          "options": [
+            {
+              "label": "Cats",
+              "value": "cats"
+            },
+            {
+              "label": "Dogs",
+              "value": "dogs"
+            },
+            {
+              "label": "Birds",
+              "value": "birds"
+            }
+          ]
+        }
+      },
+      "answers": {
+        "pets": [
+          "dogs",
+          "birds",
+          "cats"
+        ]
+      },
+      "path": [
+        {
+          "question": "pets",
+          "edge": 0,
+          "outcome": "answered"
+        }
+      ],
+      "ink": {},
+      "submitted_at": "2026-09-07T11:02:04.318Z"
+    }
+  },
+  "expect": {
+    "bytes": "{\"answers\":{\"pets\":[\"birds\",\"cats\",\"dogs\"]},\"assurance\":\"sealed\",\"canon\":\"canon-v1\",\"channel\":\"kiosk\",\"device_ref\":\"kiosk-2\",\"flow\":\"flow-v1\",\"identity_method\":\"session\",\"ink\":{},\"operator_ref\":\"op_7\",\"path\":[{\"edge\":0,\"outcome\":\"answered\",\"question\":\"pets\"}],\"questions\":{\"pets\":{\"gate\":\"optional\",\"hint\":null,\"label\":\"Which pets?\",\"options\":[{\"label\":\"Cats\",\"value\":\"cats\"},{\"label\":\"Dogs\",\"value\":\"dogs\"},{\"label\":\"Birds\",\"value\":\"birds\"}],\"type\":\"select_many\"}},\"signer_role\":null,\"subject_ref\":\"s_41c9\",\"submitted_at\":\"2026-09-07T11:02:04.318Z\",\"template\":{\"slug\":\"intake\",\"version\":3}}",
+    "sha256": "2d9d29b791c94968ac572ceadec6e75db58da07832cb15c0559ce16744a1bfec"
+  }
+}

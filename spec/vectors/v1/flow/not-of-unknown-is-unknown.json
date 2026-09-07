@@ -1,0 +1,59 @@
+{
+  "id": "flow/not-of-unknown-is-unknown",
+  "spec": "flow-v1",
+  "clauses": [
+    "5.2.1"
+  ],
+  "description": "not of unknown is unknown, so it does not select",
+  "kind": "flow",
+  "input": {
+    "definition": {
+      "entry": "a",
+      "nodes": {
+        "a": [
+          {
+            "guard": [
+              "not",
+              [
+                "eq",
+                "a",
+                true
+              ]
+            ],
+            "target": {
+              "node": "b"
+            }
+          },
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ],
+        "b": [
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ]
+      }
+    },
+    "answers": {},
+    "outcomes": {
+      "a": "skipped"
+    }
+  },
+  "expect": {
+    "path": [
+      {
+        "question": "a",
+        "edge": 1,
+        "outcome": "skipped"
+      }
+    ],
+    "terminal": "done"
+  }
+}

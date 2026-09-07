@@ -1,0 +1,16 @@
+{
+  "id": "canon/bool-true",
+  "spec": "canon-v1",
+  "clauses": [
+    "3.1.2"
+  ],
+  "description": "true encodes as the literal true",
+  "kind": "value",
+  "input": {
+    "value": true
+  },
+  "expect": {
+    "bytes": "true",
+    "sha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
+  }
+}

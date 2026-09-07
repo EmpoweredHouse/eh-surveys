@@ -1,0 +1,52 @@
+{
+  "id": "canon/payload-bad-key",
+  "spec": "canon-v1",
+  "clauses": [
+    "5.1",
+    "5.3"
+  ],
+  "description": "a question key outside the permitted alphabet is rejected",
+  "kind": "payload",
+  "input": {
+    "payload": {
+      "template": {
+        "slug": "intake",
+        "version": 3
+      },
+      "assurance": "sealed",
+      "channel": "kiosk",
+      "subject_ref": "s_41c9",
+      "operator_ref": "op_7",
+      "device_ref": "kiosk-2",
+      "identity_method": "session",
+      "signer_role": null,
+      "canon": "canon-v1",
+      "flow": "flow-v1",
+      "questions": {
+        "Weight": {
+          "type": "number",
+          "label": "Weight in kg",
+          "hint": null,
+          "gate": "required",
+          "options": null
+        }
+      },
+      "answers": {
+        "Weight": 72.5
+      },
+      "path": [
+        {
+          "question": "Weight",
+          "edge": 0,
+          "outcome": "answered"
+        }
+      ],
+      "ink": {},
+      "submitted_at": "2026-09-07T11:02:04.318Z"
+    }
+  },
+  "expect": {
+    "error": true,
+    "reason": "keys match a lowercase alphabet so they cannot diverge by normalisation or ordering"
+  }
+}

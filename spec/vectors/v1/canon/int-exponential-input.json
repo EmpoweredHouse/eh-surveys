@@ -1,0 +1,17 @@
+{
+  "id": "canon/int-exponential-input",
+  "spec": "canon-v1",
+  "clauses": [
+    "3.2.4",
+    "3.2.5"
+  ],
+  "description": "a large power of ten is rejected rather than rendered in exponential notation",
+  "kind": "value",
+  "input": {
+    "value": 1000000000000000000000
+  },
+  "expect": {
+    "error": true,
+    "reason": "exponential notation is not canonical, and the magnitude is out of range"
+  }
+}

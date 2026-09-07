@@ -1,0 +1,56 @@
+{
+  "id": "canon/payload-repeated-path-key",
+  "spec": "canon-v1",
+  "clauses": [
+    "6.6.5"
+  ],
+  "description": "a key appearing twice on the path is rejected; this version cannot represent a loop",
+  "kind": "payload",
+  "input": {
+    "payload": {
+      "template": {
+        "slug": "intake",
+        "version": 3
+      },
+      "assurance": "sealed",
+      "channel": "kiosk",
+      "subject_ref": "s_41c9",
+      "operator_ref": "op_7",
+      "device_ref": "kiosk-2",
+      "identity_method": "session",
+      "signer_role": null,
+      "canon": "canon-v1",
+      "flow": "flow-v1",
+      "questions": {
+        "allergy": {
+          "type": "boolean",
+          "label": "Any drug allergies?",
+          "hint": null,
+          "gate": "required",
+          "options": null
+        }
+      },
+      "answers": {
+        "allergy": true
+      },
+      "path": [
+        {
+          "question": "allergy",
+          "edge": 0,
+          "outcome": "answered"
+        },
+        {
+          "question": "allergy",
+          "edge": 0,
+          "outcome": "answered"
+        }
+      ],
+      "ink": {},
+      "submitted_at": "2026-09-07T11:02:04.318Z"
+    }
+  },
+  "expect": {
+    "error": true,
+    "reason": "loops are excluded, so a node is presented at most once"
+  }
+}

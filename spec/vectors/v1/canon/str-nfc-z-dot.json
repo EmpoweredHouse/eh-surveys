@@ -1,0 +1,16 @@
+{
+  "id": "canon/str-nfc-z-dot",
+  "spec": "canon-v1",
+  "clauses": [
+    "3.4.2"
+  ],
+  "description": "a decomposed z-with-dot-above is normalised to NFC",
+  "kind": "value",
+  "input": {
+    "value": "z\u0307"
+  },
+  "expect": {
+    "bytes": "\"\u017c\"",
+    "sha256": "01c01c15df15c6df90c4fab42caa12ec8a68145af41d4f0cc77e3e5beee4199d"
+  }
+}

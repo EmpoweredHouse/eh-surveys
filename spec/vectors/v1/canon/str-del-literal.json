@@ -1,0 +1,16 @@
+{
+  "id": "canon/str-del-literal",
+  "spec": "canon-v1",
+  "clauses": [
+    "3.4.6"
+  ],
+  "description": "U+007F is not escaped",
+  "kind": "value",
+  "input": {
+    "value": "\u007f"
+  },
+  "expect": {
+    "bytes": "\"\u007f\"",
+    "sha256": "6fe76740e12a93d5598fe685cb6ad3d3c94e44609065a56866b69647772026ec"
+  }
+}
