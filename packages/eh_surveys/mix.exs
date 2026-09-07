@@ -1,0 +1,81 @@
+defmodule EhSurveys.MixProject do
+  use Mix.Project
+
+  @version "0.1.0-dev"
+  @source_url "https://github.com/eh-surveys/eh-surveys"
+
+  def project do
+    [
+      app: :eh_surveys,
+      version: @version,
+      elixir: "~> 1.16",
+      elixirc_options: [warnings_as_errors: true],
+      start_permanent: Mix.env() == :prod,
+      deps: deps(),
+      aliases: aliases(),
+      test_coverage: [tool: ExCoveralls],
+      preferred_cli_env: [coveralls: :test, "coveralls.html": :test, gates: :test],
+      dialyzer: dialyzer(),
+      description: description(),
+      package: package(),
+      docs: docs(),
+      name: "eh_surveys",
+      source_url: @source_url
+    ]
+  end
+
+  # A library, not an application. Nothing is started on our behalf; a host adds
+  # what it needs to its own supervision tree.
+  def application do
+    [extra_applications: [:logger]]
+  end
+
+  # RUNTIME DEPENDENCIES MUST STAY EMPTY. See the plan's zero-cost claim: the
+  # core builds and its full suite passes with no optional package present.
+  # Everything below is dev/test only and is asserted by the ci-core-only job.
+  defp deps do
+    [
+      {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
+      {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
+      {:ex_doc, "~> 0.34", only: :dev, runtime: false},
+      {:excoveralls, "~> 0.18", only: :test, runtime: false},
+      {:stream_data, "~> 1.1", only: [:dev, :test], runtime: false}
+    ]
+  end
+
+  defp aliases do
+    [
+      gates: [
+        "format --check-formatted",
+        "compile --warnings-as-errors",
+        "credo --strict",
+        "coveralls",
+        "dialyzer"
+      ]
+    ]
+  end
+
+  defp dialyzer do
+    [
+      plt_local_path: "priv/plts",
+      plt_core_path: "priv/plts",
+      flags: [:error_handling, :extra_return, :missing_return, :unmatched_returns]
+    ]
+  end
+
+  defp description do
+    "Surveys and forms with branching, immutable versioning and an optional evidence tier."
+  end
+
+  defp package do
+    [
+      licenses: ["Apache-2.0"],
+      links: %{"GitHub" => @source_url},
+      files: ~w(lib mix.exs README.md LICENSE CHANGELOG.md)
+    ]
+  end
+
+  defp docs do
+    [main: "readme", extras: ["README.md"]]
+  end
+end

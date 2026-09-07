@@ -1,0 +1,18 @@
+# Elixir
+_build/
+deps/
+cover/
+doc/
+priv/plts/
+*.ez
+erl_crash.dump
+.elixir_ls/
+
+# JS
+node_modules/
+dist/
+coverage/
+
+# Editors / OS
+.DS_Store
+*.swp

@@ -1,0 +1,81 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  MIX_ENV: test
+
+jobs:
+  gates:
+    name: gates (elixir ${{ matrix.elixir }} / otp ${{ matrix.otp }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { elixir: "1.18", otp: "27" }
+          - { elixir: "1.17", otp: "26" }
+          - { elixir: "1.16", otp: "26" }
+    defaults:
+      run:
+        working-directory: packages/eh_surveys
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with:
+          elixir-version: ${{ matrix.elixir }}
+          otp-version: ${{ matrix.otp }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            packages/eh_surveys/deps
+            packages/eh_surveys/_build
+          key: mix-${{ matrix.otp }}-${{ matrix.elixir }}-${{ hashFiles('packages/eh_surveys/mix.lock') }}
+          restore-keys: mix-${{ matrix.otp }}-${{ matrix.elixir }}-
+      - run: mix deps.get
+      - run: mix format --check-formatted
+      - run: mix compile --warnings-as-errors
+      - run: mix credo --strict
+      - run: mix coveralls
+
+  dialyzer:
+    name: dialyzer
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/eh_surveys
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with: { elixir-version: "1.18", otp-version: "27" }
+      - uses: actions/cache@v4
+        with:
+          path: packages/eh_surveys/priv/plts
+          key: plt-1.18-27-${{ hashFiles('packages/eh_surveys/mix.lock') }}
+          restore-keys: plt-1.18-27-
+      - run: mix deps.get
+      - run: mix dialyzer --plt
+      - run: mix dialyzer --format short
+
+  # The zero-cost claim, enforced. A break here is a layering defect: an optional
+  # module leaked into a core code path.
+  core-only:
+    name: core-only
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with: { elixir-version: "1.18", otp-version: "27" }
+      - run: ./scripts/core-only.sh
+
+  neutrality:
+    name: neutrality
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/neutrality.sh
+        env:
+          NEUTRALITY_DENYLIST: ${{ vars.NEUTRALITY_DENYLIST_PATH }}

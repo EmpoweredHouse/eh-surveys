@@ -1,0 +1,74 @@
+# eh-surveys — invariants
+
+Read this before touching anything. It is short on purpose. The full design lives
+in `docs/` and the milestone you are working on; this file is only the set of
+rules that must never be broken, because breaking them is expensive or
+irreversible rather than merely wrong.
+
+## Where to start
+
+1. This file.
+2. `IMPLEMENTATION.md` — find the milestone marked `→ current`.
+3. That milestone's file in `docs/milestones/`.
+
+Those three reads must be enough to begin work. If they are not, the milestone
+file is wrong and fixing it is the first task.
+
+## Invariants
+
+**The specs are frozen.** `spec/canon-v1.md` and `spec/flow-v1.md` are normative
+and are never edited after publication. A change is a new version — `canon-v2` —
+with its own module and its own vector set. Old records must keep verifying under
+the version they were written with, forever.
+
+**A vector is never edited.** `spec/vectors/` is a frozen corpus. If a vector
+disagrees with the implementation, the implementation is wrong until someone
+proves otherwise in an ADR.
+
+**`eh_surveys` has zero runtime dependencies, at every assurance level.** The
+`core-only` CI job builds it and runs its whole suite with no optional package
+present. A break there is a design defect, not a build error: something leaked an
+optional module into a core code path.
+
+**Sealed rows are never updated, deleted or backfilled.** Not by a migration, not
+by a "harmless" data fix. Schema changes touching them are additive only, with
+nullable columns and a defined "absent means" semantics. A correction is a new
+record that supersedes the old one.
+
+**Published definitions are immutable.** A change is a new version. A fill is
+pinned to the version it was made against, so a historical answer never changes
+meaning.
+
+**`jsonb` is permitted in exactly five places** — a field type's `config`, a flow
+edge's `guard`, an answer's `value`, ink `strokes`, and a draft's in-flight
+`state`. Everything else is columns and rows. Reject a new `jsonb` column that is
+not one of those five.
+
+**Authorization fails closed.** With no `Access` implementation configured, every
+action is refused. Never ship a permissive default.
+
+**The library owns no identity.** No credentials, sessions, cookies, OAuth, JWT,
+or user/role/tenant tables. Host references are opaque strings. `context` passed
+to `Access.authorize/2` is `term()` and is never inspected.
+
+**No client names.** This repository is public and derives from a client
+engagement that must not be identifiable in it. No company or person names, no
+service catalogues, no contract figures, and none of the engagement's identifier
+schemes (`EK-`, `S-`, `AGG-`, `CTX-`, `H-`, `DEC-`, `U-` followed by a number).
+The `neutrality` gate enforces this.
+
+**Identifiers are English.** Module, function, field-type and column names.
+Localised text is content and belongs in example data or locale files.
+
+## Commands
+
+    mix gates                 # format, compile, credo, coverage, dialyzer
+    ./scripts/neutrality.sh   # client-neutrality gate over the whole tree
+    ./scripts/core-only.sh    # prove the core builds with no optional deps
+
+## Definition of done
+
+Every milestone's own checklist, plus three implicit criteria that are never
+restated: all gates green, no `TODO` or `FIXME` in shipped code, and no public
+function without documentation. A red gate means not done, whatever the
+checklist says.
