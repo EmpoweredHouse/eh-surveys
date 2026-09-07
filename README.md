@@ -6,7 +6,7 @@ guarantees for the forms that have to be provable.
 
 > **Status: pre-alpha. Nothing here is usable yet, and no release exists.**
 > The two specifications and the conformance corpus are written and frozen;
-> the implementation is four milestones into thirty-one. What exists today is
+> the implementation is six milestones into thirty-one. What exists today is
 > near the bottom of this file, and `IMPLEMENTATION.md` is the tracker.
 
 ## Why this exists
@@ -281,10 +281,13 @@ proves otherwise.
 - `EhSurveys.Assurance` — the five levels, their ordering, what each costs
 - `EhSurveys.Definition` — drafts and frozen published versions, the
   draft / publish / restore / duplicate lifecycle, the definition checksum
-- `EhSurveys.Gate` and `EhSurveys.Config`
+- `EhSurveys.FieldType` — a protocol, and the fifteen specified types; a host
+  adds a sixteenth with a struct and a `defimpl`, and tells this library nothing
+- `EhSurveys.Question`, `EhSurveys.Gate`, `EhSurveys.Validator`,
+  `EhSurveys.Key`, `EhSurveys.Config`
 
-Not yet: field types, drafts, the canonicaliser, the flow evaluator,
-persistence, access, rendering, signing, timestamping.
+Not yet: drafts, the canonicaliser, the flow evaluator, persistence, access,
+rendering, signing, timestamping.
 
 ## Gates
 

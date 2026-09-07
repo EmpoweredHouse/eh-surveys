@@ -51,6 +51,7 @@ defmodule EhSurveys.Definition do
 
   alias EhSurveys.Assurance
   alias EhSurveys.Config
+  alias EhSurveys.Key
 
   @enforce_keys [:slug, :kind, :assurance, :signature_required]
 
@@ -67,8 +68,6 @@ defmodule EhSurveys.Definition do
     validity: nil,
     retention: nil
   ]
-
-  @identifier_pattern "^[a-z][a-z0-9_]{0,63}$"
 
   @signature_rules [:none, :electronic, :handwritten, :wet_ink]
 
@@ -359,7 +358,7 @@ defmodule EhSurveys.Definition do
   def duplicate(%__MODULE__{} = definition, new_slug) do
     errors =
       cond do
-        not identifier?(new_slug) -> [slug: identifier_error()]
+        not Key.valid?(new_slug) -> [slug: identifier_error()]
         new_slug == definition.slug -> [slug: duplicate_slug_error()]
         true -> []
       end
@@ -487,7 +486,7 @@ defmodule EhSurveys.Definition do
   end
 
   defp validate_slug(%__MODULE__{slug: slug}) do
-    if identifier?(slug), do: [], else: [slug: identifier_error()]
+    if Key.valid?(slug), do: [], else: [slug: identifier_error()]
   end
 
   defp validate_version(%__MODULE__{version: version}) do
@@ -502,10 +501,10 @@ defmodule EhSurveys.Definition do
   # It is constrained to an identifier for two reasons that are not semantics:
   # it is a queryable column, and it is inside the checksum serialisation.
   defp validate_kind(%__MODULE__{kind: kind}) do
-    if is_atom(kind) and not is_nil(kind) and identifier?(Atom.to_string(kind)) do
+    if is_atom(kind) and not is_nil(kind) and Key.valid?(Atom.to_string(kind)) do
       []
     else
-      [kind: {"must be an atom matching %{pattern}", [pattern: @identifier_pattern]}]
+      [kind: {"must be an atom matching %{pattern}", [pattern: Key.pattern()]}]
     end
   end
 
@@ -628,25 +627,8 @@ defmodule EhSurveys.Definition do
     end
   end
 
-  # `spec/canon-v1.md` §5.1, matched without a regular expression: the pattern is
-  # frozen, the check is three clauses, and the library stays dependency-free of
-  # even its own compiled-regex lifecycle.
-  defp identifier?(<<first, rest::binary>>) when first in ?a..?z do
-    byte_size(rest) <= 63 and identifier_tail?(rest)
-  end
-
-  defp identifier?(_value), do: false
-
-  defp identifier_tail?(<<>>), do: true
-
-  defp identifier_tail?(<<char, rest::binary>>)
-       when char in ?a..?z or char in ?0..?9 or char == ?_,
-       do: identifier_tail?(rest)
-
-  defp identifier_tail?(_value), do: false
-
   defp identifier_error do
-    {"must match %{pattern}", [pattern: @identifier_pattern]}
+    {"must match %{pattern}", [pattern: Key.pattern()]}
   end
 
   defp duplicate_slug_error do

@@ -14,7 +14,12 @@ what exists so far.
 - `EhSurveys.Assurance` — the five levels, their ordering, and what each costs
 - `EhSurveys.Definition` — a draft or a frozen published version, and the
   draft / publish / restore / duplicate lifecycle
+- `EhSurveys.FieldType` — the protocol, and the fifteen specified types
+- `EhSurveys.Question` — key, label, hint, gate, and the type that decides what
+  an answer may be
 - `EhSurveys.Gate` — how strongly a question is required
+- `EhSurveys.Validator` — the three shipped rules: length, range, pattern
+- `EhSurveys.Key` — identifiers, per `canon-v1` §5.1
 - `EhSurveys.Config` — configuration, resolved once into a struct
 
 The canonical byte encoding and the flow evaluator are specified and frozen in

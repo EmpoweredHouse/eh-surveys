@@ -1,6 +1,6 @@
 # M10 — Draft
 
-Phase: 1 · Estimate: 2d · Status: todo · Depends on: M09
+Phase: 1 · Estimate: 2d · Status: in-progress · Depends on: M09
 
 ## Goal
 

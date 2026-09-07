@@ -13,6 +13,13 @@ defmodule EhSurveys.MixProject do
       start_permanent: Mix.env() == :prod,
       deps: deps(),
       elixirc_paths: elixirc_paths(Mix.env()),
+      # Protocol consolidation is what makes `EhSurveys.FieldType` dispatch fast,
+      # and it runs after the application is compiled — so an implementation
+      # defined inside a test file arrives too late to be seen. Consolidation is
+      # therefore off in `:test` only, which is what lets the suite prove the
+      # claim that matters: a host adds a field type with a struct and a
+      # `defimpl` in its own code, and nothing in this library is told about it.
+      consolidate_protocols: Mix.env() != :test,
       aliases: aliases(),
       test_coverage: [tool: ExCoveralls],
       preferred_cli_env: [coveralls: :test, "coveralls.html": :test, gates: :test],
