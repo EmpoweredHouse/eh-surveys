@@ -17,7 +17,10 @@ what exists so far.
 - `EhSurveys.FieldType` — the protocol, and the fifteen specified types
 - `EhSurveys.Question` — key, label, hint, gate, and the type that decides what
   an answer may be
+- `EhSurveys.Draft` — a fill in progress, with a TTL and retained answers on
+  abandoned branches
 - `EhSurveys.Gate` — how strongly a question is required
+- `EhSurveys.Outcome` — answered, skipped, refused, presented
 - `EhSurveys.Validator` — the three shipped rules: length, range, pattern
 - `EhSurveys.Key` — identifiers, per `canon-v1` §5.1
 - `EhSurveys.Config` — configuration, resolved once into a struct

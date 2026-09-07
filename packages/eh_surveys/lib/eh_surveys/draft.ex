@@ -1,0 +1,491 @@
+defmodule EhSurveys.Draft do
+  @moduledoc """
+  A fill in progress: answers given so far, outcomes recorded so far, and a
+  time it stops being kept.
+
+  A draft is **not a submission**, and the distinction is not stylistic. A
+  submission is a record — immutable, pinned, digestible. A draft is working
+  state: it changes on almost every interaction, it may hold answers to
+  questions the respondent will not end up being asked, and it is thrown away
+  once it has become a record. There is deliberately no function here that
+  turns one into the other; `complete/2` arrives in `M11`, where pruning and
+  canonicalisation happen together because they have to.
+
+  ## It keeps work the record will not
+
+  A respondent who answers "yes, I have allergies", describes them, then
+  changes the first answer to "no", has not withdrawn the description — they
+  have changed one answer. `spec/flow-v1.md` §6.4.1 permits a draft to retain
+  answers to nodes that are not on the current path, and this one does:
+  `put_answer/4` only ever adds. Change the gating answer back and the work is
+  still there.
+
+  The pruning that makes a *record* truthful happens at completion (§6.4.2),
+  and §6.4.3 says why that is not an optimisation: retaining an answer to a
+  question the respondent was not shown inflates a denominator in analysis and,
+  in a dispute, asserts that something was asked when it was not. Two
+  obligations, at two different moments, and collapsing them loses one.
+
+  ## What persists, and where
+
+  `answers` and `outcomes` are what `drafts.state` holds — the one place in
+  this design where a whole document lives in `jsonb`, because that state is
+  written on nearly every interaction, is never queried across rows, and
+  becomes ordinary columns at completion.
+
+  Everything a sweep or an operator needs to *query* is a field beside it, and
+  `expires_at` above all. A TTL buried inside the state would mean reading and
+  decoding every draft in the table to find the stale ones — and in-progress
+  answers are exactly the data that should not outlive its purpose.
+
+  ## Questions are carried, not owned
+
+  A draft holds the questions it may take answers for, keyed by key, because
+  `put_answer/4` casts through the field type and needs them. They are not part
+  of the persisted state: they belong to the published definition, which cannot
+  change, so a resumed draft reloads them rather than trusting a copy.
+
+  ## Examples
+
+      iex> alias EhSurveys.{Definition, Draft, FieldType, Question}
+      iex> {:ok, definition} = Definition.new(
+      ...>   slug: "intake", kind: :survey, assurance: :plain, signature_required: :none)
+      iex> {:ok, published, []} = Definition.publish(definition)
+      iex> {:ok, question} = Question.new(%{
+      ...>   key: "notes", label: "Anything else?", gate: :optional, type: %FieldType.Text{}})
+      iex> {:ok, draft} = Draft.new(%{
+      ...>   definition: published, questions: [question], ttl: {:hours, 2}})
+      iex> {:ok, draft} = Draft.put_answer(draft, "notes", "thank you")
+      iex> draft.answers
+      %{"notes" => "thank you"}
+
+  """
+
+  alias EhSurveys.Definition
+  alias EhSurveys.Gate
+  alias EhSurveys.Outcome
+  alias EhSurveys.Question
+
+  @enforce_keys [:definition_slug, :definition_version, :questions, :expires_at]
+
+  defstruct [
+    :id,
+    :definition_slug,
+    :definition_version,
+    :questions,
+    :expires_at,
+    :subject_ref,
+    :operator_ref,
+    :device_ref,
+    :scope,
+    :started_at,
+    :updated_at,
+    answers: %{},
+    outcomes: %{}
+  ]
+
+  @typedoc "A time to live, in the same shape as a definition's `validity`."
+  @type ttl :: {:minutes, pos_integer()} | {:hours, pos_integer()} | {:days, pos_integer()}
+
+  @typedoc """
+  An error. The field position is an **atom** when it names a field of the
+  draft, and a **question key** — a string — when it names an answer. A host
+  adapter turning these into a changeset knows the definition's keys and can
+  map the latter; this library does not create atoms from data.
+  """
+  @type error :: {atom() | String.t(), {String.t(), keyword()}}
+
+  @type t :: %__MODULE__{
+          id: String.t() | nil,
+          definition_slug: String.t(),
+          definition_version: pos_integer(),
+          questions: %{optional(String.t()) => Question.t()},
+          expires_at: DateTime.t(),
+          subject_ref: String.t() | nil,
+          operator_ref: String.t() | nil,
+          device_ref: String.t() | nil,
+          scope: map() | nil,
+          started_at: DateTime.t(),
+          updated_at: DateTime.t(),
+          answers: %{optional(String.t()) => term()},
+          outcomes: %{optional(String.t()) => Outcome.t()}
+        }
+
+  @units %{minutes: 60, hours: 3600, days: 86_400}
+
+  @doc """
+  Opens a draft against a **published** definition.
+
+  An unpublished definition is refused: a fill is pinned to the version it was
+  made against, and a version that can still change is nothing to pin to.
+
+  ## Attributes
+
+    * `:definition` — a published `EhSurveys.Definition`. Required.
+    * `:questions` — the questions this draft may take answers for, as a list
+      or as a map keyed by key. Required.
+    * `:ttl` or `:expires_at` — one of them is required. There is no default,
+      because in-progress answers that outlive their purpose are precisely the
+      data nobody decided to keep.
+    * `:id` — assigned by whatever stores the draft. This library mints no
+      identifiers.
+    * `:subject_ref`, `:operator_ref`, `:device_ref`, `:scope` — opaque host
+      references, recorded and never interpreted.
+    * `:started_at` — defaults to now, in UTC.
+  """
+  @spec new(map() | keyword()) :: {:ok, t()} | {:error, [error()]}
+  def new(attrs) do
+    attrs = Map.new(attrs)
+    started_at = Map.get(attrs, :started_at) || DateTime.utc_now()
+
+    with {:ok, definition} <- take_definition(attrs),
+         {:ok, questions} <- take_questions(attrs),
+         {:ok, expires_at} <- take_expiry(attrs, started_at),
+         {:ok, refs} <- take_refs(attrs) do
+      {:ok,
+       struct!(
+         __MODULE__,
+         Map.merge(refs, %{
+           id: Map.get(attrs, :id),
+           definition_slug: definition.slug,
+           definition_version: definition.version,
+           questions: questions,
+           expires_at: expires_at,
+           started_at: started_at,
+           updated_at: started_at
+         })
+       )}
+    end
+  end
+
+  @doc """
+  Records an answer, casting it through the question's field type.
+
+  Only ever adds: an answer held for another question is untouched, including
+  one on a branch that this answer abandons. That is `flow-v1` §6.4.1, and it
+  is the difference between changing an answer and losing work.
+
+  Refuses an expired draft. The TTL is a decision the host made, and accepting
+  writes after it would make that decision meaningless — a host that means to
+  continue calls `extend/3` first.
+
+  ## Options
+
+    * `:now` — the moment to record, defaulting to now in UTC.
+  """
+  @spec put_answer(t(), String.t(), term(), keyword()) :: {:ok, t()} | {:error, [error()]}
+  def put_answer(draft, key, raw, opts \\ [])
+
+  def put_answer(%__MODULE__{} = draft, key, raw, opts) do
+    now = Keyword.get_lazy(opts, :now, &DateTime.utc_now/0)
+
+    with :ok <- still_open(draft, now),
+         {:ok, question} <- fetch_question(draft, key),
+         {:ok, value} <- cast(question, key, raw) do
+      {:ok,
+       %{
+         draft
+         | answers: Map.put(draft.answers, key, value),
+           outcomes: Map.put(draft.outcomes, key, :answered),
+           updated_at: now
+       }}
+    end
+  end
+
+  @doc """
+  Records an outcome other than `:answered` — that a question was shown and
+  passed over, declined, or merely displayed.
+
+  Three rules are enforced, each from the specification:
+
+    * `:answered` is not recorded this way. An answer comes with a value, and
+      `put_answer/4` is the only way to put one in.
+    * a `:blocking` question must not be `:skipped` or `:refused`
+      (`flow-v1` §6.2.3): it is blocking precisely because the fill cannot
+      advance past it unanswered, and recording it as passed over would
+      contradict that.
+    * `:presented` belongs to a `statement` and to nothing else, and a
+      `statement` may carry nothing else (`canon-v1` §6.6.0).
+
+  Recording a non-answer **clears** any value held for that key, because
+  §6.4.3 forbids a value beside those outcomes and a value left in the draft
+  would be carried into the record.
+
+  ## Options
+
+    * `:now` — the moment to record, defaulting to now in UTC.
+  """
+  @spec put_outcome(t(), String.t(), Outcome.t(), keyword()) :: {:ok, t()} | {:error, [error()]}
+  def put_outcome(draft, key, outcome, opts \\ [])
+
+  def put_outcome(%__MODULE__{} = draft, key, outcome, opts) do
+    now = Keyword.get_lazy(opts, :now, &DateTime.utc_now/0)
+
+    with :ok <- still_open(draft, now),
+         {:ok, question} <- fetch_question(draft, key),
+         :ok <- permitted_outcome(question, key, outcome) do
+      {:ok,
+       %{
+         draft
+         | answers: Map.delete(draft.answers, key),
+           outcomes: Map.put(draft.outcomes, key, outcome),
+           updated_at: now
+       }}
+    end
+  end
+
+  @doc """
+  Whether this draft has passed its expiry.
+
+  ## Examples
+
+      iex> alias EhSurveys.{Definition, Draft, FieldType, Question}
+      iex> {:ok, definition} = Definition.new(
+      ...>   slug: "intake", kind: :survey, assurance: :plain, signature_required: :none)
+      iex> {:ok, published, []} = Definition.publish(definition)
+      iex> {:ok, question} = Question.new(%{
+      ...>   key: "notes", label: "Notes", gate: :optional, type: %FieldType.Text{}})
+      iex> {:ok, draft} = Draft.new(%{
+      ...>   definition: published, questions: [question],
+      ...>   expires_at: ~U[2026-01-01 00:00:00Z], started_at: ~U[2025-12-31 23:00:00Z]})
+      iex> Draft.expired?(draft, ~U[2026-01-02 00:00:00Z])
+      true
+
+  """
+  @spec expired?(t(), DateTime.t()) :: boolean()
+  def expired?(draft, now \\ DateTime.utc_now())
+
+  def expired?(%__MODULE__{} = draft, now) do
+    DateTime.compare(now, draft.expires_at) != :lt
+  end
+
+  @doc """
+  Pushes the expiry out by a fresh time to live, measured from now.
+
+  This is what a supervised device's activity refresh is: the draft lives as
+  long as somebody is filling it, and no longer.
+
+  ## Options
+
+    * `:now` — the moment to measure from, defaulting to now in UTC.
+  """
+  @spec extend(t(), ttl(), keyword()) :: {:ok, t()} | {:error, [error()]}
+  def extend(draft, ttl, opts \\ [])
+
+  def extend(%__MODULE__{} = draft, ttl, opts) do
+    now = Keyword.get_lazy(opts, :now, &DateTime.utc_now/0)
+
+    case expiry_from_ttl(ttl, now) do
+      {:ok, expires_at} -> {:ok, %{draft | expires_at: expires_at, updated_at: now}}
+      {:error, error} -> {:error, [error]}
+    end
+  end
+
+  @doc """
+  How far along this fill appears to be. **An estimate, and not a promise.**
+
+  A branching graph has no fixed length. The denominator here is every question
+  the draft carries, and almost no respondent is asked all of them: on a form
+  where one early answer bypasses half the questions, this understates progress
+  by half and then jumps.
+
+  It is offered anyway, because a progress indication is something respondents
+  want and an honest estimate beats a fabricated precision. What it must not be
+  used for is deciding whether a fill is finished — that needs the graph, and
+  `outstanding/3` in `M27` is the function that answers it.
+
+  Returns the question count, how many have any outcome recorded, how many are
+  answered, and `recorded / questions` as a fraction.
+  """
+  @spec progress(t()) :: %{
+          questions: pos_integer(),
+          recorded: non_neg_integer(),
+          answered: non_neg_integer(),
+          fraction: float()
+        }
+  def progress(%__MODULE__{} = draft) do
+    questions = map_size(draft.questions)
+    recorded = map_size(draft.outcomes)
+
+    %{
+      questions: questions,
+      recorded: recorded,
+      answered: map_size(draft.answers),
+      fraction: recorded / questions
+    }
+  end
+
+  defp take_definition(attrs) do
+    case Map.get(attrs, :definition) do
+      %Definition{status: :published} = definition ->
+        {:ok, definition}
+
+      %Definition{} ->
+        {:error, [definition: {"must be published before it can be filled", []}]}
+
+      _other ->
+        {:error, [definition: {"must be an %{struct}", [struct: Definition]}]}
+    end
+  end
+
+  defp take_questions(attrs) do
+    case Map.get(attrs, :questions) do
+      questions when is_list(questions) and questions != [] -> index(questions)
+      questions when is_map(questions) and map_size(questions) > 0 -> index(Map.values(questions))
+      _other -> {:error, [questions: {"must be a non-empty list of questions", []}]}
+    end
+  end
+
+  defp index(questions) do
+    duplicate = duplicate_key(questions)
+
+    cond do
+      not Enum.all?(questions, &match?(%Question{}, &1)) ->
+        {:error, [questions: {"must all be an %{struct}", [struct: Question]}]}
+
+      not is_nil(duplicate) ->
+        {:error, [questions: {"holds %{key} twice", [key: duplicate]}]}
+
+      true ->
+        {:ok, Map.new(questions, &{&1.key, &1})}
+    end
+  end
+
+  defp duplicate_key(questions) do
+    keys = for %Question{key: key} <- questions, do: key
+
+    case keys -- Enum.uniq(keys) do
+      [] -> nil
+      [key | _rest] -> key
+    end
+  end
+
+  defp take_expiry(attrs, started_at) do
+    case {Map.get(attrs, :ttl), Map.get(attrs, :expires_at)} do
+      {nil, %DateTime{} = expires_at} ->
+        after_start(expires_at, started_at)
+
+      {nil, nil} ->
+        {:error, [expires_at: {"needs %{options}", [options: ":ttl or :expires_at"]}]}
+
+      {ttl, nil} ->
+        wrap(expiry_from_ttl(ttl, started_at))
+
+      {_ttl, _expires_at} ->
+        {:error, [expires_at: {"is already set by %{options}", [options: ":ttl"]}]}
+    end
+  end
+
+  defp after_start(expires_at, started_at) do
+    if DateTime.compare(expires_at, started_at) == :gt do
+      {:ok, expires_at}
+    else
+      {:error, [expires_at: {"is not after the draft started", []}]}
+    end
+  end
+
+  defp wrap({:ok, expires_at}), do: {:ok, expires_at}
+  defp wrap({:error, error}), do: {:error, [error]}
+
+  defp expiry_from_ttl({unit, amount}, from)
+       when is_integer(amount) and amount > 0 and is_map_key(@units, unit) do
+    {:ok, DateTime.add(from, amount * Map.fetch!(@units, unit), :second)}
+  end
+
+  defp expiry_from_ttl(_ttl, _from) do
+    {:error, {:ttl, {"must be %{shape}", [shape: "{:minutes | :hours | :days, positive integer}"]}}}
+  end
+
+  defp take_refs(attrs) do
+    errors =
+      for ref <- [:subject_ref, :operator_ref, :device_ref],
+          value = Map.get(attrs, ref),
+          not (is_binary(value) and value != ""),
+          do: {ref, {"must be an opaque reference, or absent", []}}
+
+    scope = Map.get(attrs, :scope)
+
+    cond do
+      errors != [] -> {:error, errors}
+      not (is_nil(scope) or is_map(scope)) -> {:error, [scope: {"must be a map, or absent", []}]}
+      true -> {:ok, Map.take(attrs, [:subject_ref, :operator_ref, :device_ref, :scope])}
+    end
+  end
+
+  defp still_open(draft, now) do
+    if expired?(draft, now) do
+      {:error, [expires_at: {"the draft expired at %{at}", [at: draft.expires_at]}]}
+    else
+      :ok
+    end
+  end
+
+  defp fetch_question(draft, key) do
+    case Map.fetch(draft.questions, key) do
+      {:ok, question} ->
+        {:ok, question}
+
+      :error ->
+        {:error,
+         [
+           {key,
+            {"is not a question in %{slug} v%{version}",
+             [slug: draft.definition_slug, version: draft.definition_version]}}
+         ]}
+    end
+  end
+
+  defp cast(question, key, raw) do
+    case Question.cast(question, raw) do
+      {:ok, value} -> {:ok, value}
+      {:error, error} -> {:error, [{key, error}]}
+    end
+  end
+
+  defp permitted_outcome(_question, key, :answered) do
+    {:error,
+     [{key, {"comes with a value; record it with %{function}", [function: "put_answer/4"]}}]}
+  end
+
+  defp permitted_outcome(question, key, outcome) do
+    statement? = Question.type_name(question) == "statement"
+
+    cond do
+      not Outcome.outcome?(outcome) ->
+        {:error, [{key, {"must be one of %{outcomes}", [outcomes: Outcome.outcomes()]}}]}
+
+      outcome == :presented and not statement? ->
+        {:error, [{key, {"only a %{type} is recorded as presented", [type: "statement"]}}]}
+
+      outcome != :presented and statement? ->
+        {:error,
+         [
+           {key, {"a %{type} carries only %{outcome}", [type: "statement", outcome: :presented]}}
+         ]}
+
+      not Gate.permits_outcome?(question.gate, outcome) ->
+        {:error,
+         [{key, {"is %{gate} and cannot be %{outcome}", [gate: question.gate, outcome: outcome]}}]}
+
+      true ->
+        :ok
+    end
+  end
+
+  defimpl Inspect do
+    import Inspect.Algebra
+
+    # The likeliest leak of a respondent's answers is not an attacker, it is an
+    # error tracker printing a struct. Counts are safe; values are not.
+    def inspect(draft, opts) do
+      fields = %{
+        definition: "#{draft.definition_slug} v#{draft.definition_version}",
+        answers: "#{map_size(draft.answers)} redacted",
+        outcomes: map_size(draft.outcomes),
+        expires_at: draft.expires_at
+      }
+
+      concat(["#EhSurveys.Draft<", to_doc(fields, opts), ">"])
+    end
+  end
+end

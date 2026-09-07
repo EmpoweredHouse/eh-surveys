@@ -21,8 +21,8 @@ defmodule EhSurveys.Gate do
   question from a refused required one years later.
 
   A gate constrains outcomes, never traversal: an edge out of a node is chosen
-  by the flow graph, not by the gate. Traversal lands in `M13`; the outcome
-  vocabulary this module constrains lands with the draft in `M10`.
+  by the flow graph, not by the gate. The outcome vocabulary itself is
+  `EhSurveys.Outcome`; traversal lands in `M13`.
   """
 
   @gates [:optional, :required, :blocking]
@@ -31,9 +31,11 @@ defmodule EhSurveys.Gate do
 
   @forbidden_when_blocking [:skipped, :refused]
 
-  @type t :: :optional | :required | :blocking
+  # One source of truth for the vocabulary: `EhSurveys.Outcome` owns it, and
+  # this is a compile-time read rather than a second copy of the list.
+  @outcomes EhSurveys.Outcome.outcomes()
 
-  @type outcome :: :answered | :skipped | :refused | :presented
+  @type t :: :optional | :required | :blocking
 
   @doc """
   Every gate, weakest first.
@@ -159,8 +161,8 @@ defmodule EhSurveys.Gate do
       true
 
   """
-  @spec permits_outcome?(t(), outcome()) :: boolean()
-  def permits_outcome?(gate, outcome) when outcome in [:answered, :skipped, :refused, :presented] do
+  @spec permits_outcome?(t(), EhSurveys.Outcome.t()) :: boolean()
+  def permits_outcome?(gate, outcome) when outcome in @outcomes do
     not (blocking?(gate) and outcome in @forbidden_when_blocking)
   end
 end

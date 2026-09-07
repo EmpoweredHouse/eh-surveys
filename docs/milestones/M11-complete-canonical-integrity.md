@@ -1,6 +1,6 @@
 # M11 — GATE: `complete/2`, Canonical, Integrity
 
-Phase: 1 · Estimate: 4d · Status: todo · Depends on: M10
+Phase: 1 · Estimate: 4d · Status: in-progress · Depends on: M10
 
 ## Goal
 

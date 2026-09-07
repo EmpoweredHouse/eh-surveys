@@ -29,8 +29,8 @@ retired it.
 | ~~`M07`~~ | ~~Offline queue, subpath exports~~ — a host concern | — | — | **retired, ADR 0006** | |
 | `M08` | Assurance ladder, Definition, publish | 1 | 3d | done | |
 | `M09` | Field-type protocol and the type set | 1 | 3d | done | |
-| `M10` | Draft | 1 | 2d | **→ current** | |
-| `M11` | **GATE** `complete/2`, Canonical, Integrity — the corpus must go green | 1 | 4d | todo | |
+| `M10` | Draft | 1 | 2d | done | |
+| `M11` | **GATE** `complete/2`, Canonical, Integrity — the corpus must go green | 1 | 4d | **→ current** | |
 | `M12` | Ink, Policy, Erasure tombstones | 1 | 3d | todo | |
 | `M13` | Flow graph, Expr, three-valued evaluator — the flow corpus must go green | 2 | 4d | todo | |
 | `M14` | Publish analyzer and `mix eh_surveys.graph` | 2 | 3d | todo | |
