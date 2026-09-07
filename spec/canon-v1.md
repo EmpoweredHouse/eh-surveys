@@ -342,7 +342,7 @@ the array reflects the order actually presented.
 presented:
 
 ```
-{ "edge":     integer | null,
+{ "edge":     integer,
   "outcome":  "answered" | "skipped" | "refused" | "presented",
   "question": key }
 ```
@@ -354,9 +354,19 @@ displayed; this is the only outcome permitted for a `statement`, and the only
 outcome a `statement` may carry.
 
 **6.6.1** `edge` is the zero-based ordinal of the edge taken out of this node,
-as ordered in the definition, and `null` for the final step where no edge was
-taken. An ordinal is used rather than a database identifier so that the payload
-contains nothing whose meaning depends on a row that may be archived.
+as ordered in the definition. It is **never null**: `flow-v1.md` requires every
+node to be total, so an edge is always selected — including the edge that ends
+the traversal by targeting a terminal.
+
+**6.6.1.1** Recording the ordinal even for the edge that ends the traversal is
+deliberate. A flow may have more than one terminal — a screener that stops early
+on an exclusion reaches a different ending from one that runs to completion — and
+which terminal was reached is part of the record. The terminal's identity is
+recoverable from the last step's question and edge ordinal, so no separate member
+is needed.
+
+**6.6.1.2** An ordinal is used rather than a database identifier so that the
+payload contains nothing whose meaning depends on a row that may be archived.
 
 **6.6.2** The path is in the payload because without it a blank answer is
 ambiguous between *not shown*, *shown and skipped*, and *shown and refused*.
@@ -561,7 +571,7 @@ Input, presented in an arbitrary order with mixed normalisation:
     questions weight  — number,  required, label "Weight in kg"
               allergy — boolean, required, label "Any drug allergies?"
     answers   weight 72.5, allergy true
-    path      allergy (edge 0, answered), weight (no edge, answered)
+    path      allergy (edge 0, answered), weight (edge 0, answered)
     ink       none
     submitted 2026-09-07T11:02:04.318Z
 
@@ -571,7 +581,7 @@ readability only:
     {"answers":{"allergy":true,"weight":72.5},"assurance":"sealed","canon":
     "canon-v1","device_ref":"kiosk-2","flow":"flow-v1","identity_method":
     "session","ink":{},"operator_ref":"op_7","path":[{"edge":0,"outcome":
-    "answered","question":"allergy"},{"edge":null,"outcome":"answered",
+    "answered","question":"allergy"},{"edge":0,"outcome":"answered",
     "question":"weight"}],"questions":{"allergy":{"gate":"required","hint":
     null,"label":"Any drug allergies?","options":null,"type":"boolean"},
     "weight":{"gate":"required","hint":null,"label":"Weight in kg","options":
@@ -581,8 +591,10 @@ readability only:
 
 Note in particular: `answers` precedes `assurance` and both precede `canon`, by
 byte order (§4.1.3); `72.5` is encoded per §3.3.7 with its trailing zeros
-removed; `ink` is `{}` rather than absent (§6.7.5); and `hint` and `options`
-are present and `null` rather than omitted (§4.1.6).
+removed; `ink` is `{}` rather than absent (§6.7.5); `hint` and `options` are
+present and `null` rather than omitted (§4.1.6); and the last step carries edge
+`0` — the ordinal of its default edge to the terminal — rather than null
+(§6.6.1).
 
 ---
 
@@ -603,7 +615,7 @@ something this document does not require, or has found something it should.
 | Payload shape | 6.1–6.3 |
 | Answers per type | 6.4–6.4.3 |
 | Questions | 6.5–6.5.4 |
-| Path | 6.6–6.6.5 |
+| Path | 6.6–6.6.5 (incl. 6.6.1.1–6.6.1.2) |
 | Ink | 6.7–6.7.6 |
 | Timestamps | 6.8–6.8.1 |
 | Template | 6.9 |

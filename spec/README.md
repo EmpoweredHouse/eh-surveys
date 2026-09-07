@@ -7,8 +7,8 @@ language is a supported thing to build.
 
 | File | Written by | Status |
 |---|---|---|
-| `canon-v1.md` | `M01` | **draft, 102 clauses** — frozen on publication |
-| `flow-v1.md` | `M02` | not yet written |
+| `canon-v1.md` | `M01` | **draft, 104 clauses** — frozen on publication |
+| `flow-v1.md` | `M02` | **draft, 99 clauses** — frozen on publication |
 | `vectors/` | `M03` | not yet written |
 
 Two rules govern everything here.
