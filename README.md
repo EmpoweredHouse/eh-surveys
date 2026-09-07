@@ -2,50 +2,300 @@
 
 Surveys and forms for Elixir: versioned definitions, answer-driven branching,
 delta-fill for returning respondents — and an **optional** tier of evidentiary
-guarantees for the forms that need to be provable.
+guarantees for the forms that have to be provable.
 
-> **Status: pre-alpha, and nothing here is usable yet.** The specifications
-> were written before the code, deliberately, because the canonical byte
-> encoding cannot be changed once records exist. They are now frozen, and the
-> implementation has started: definitions and the assurance ladder exist, the
-> canonicaliser does not. See `IMPLEMENTATION.md`.
+> **Status: pre-alpha. Nothing here is usable yet, and no release exists.**
+> The two specifications and the conformance corpus are written and frozen;
+> the implementation is four milestones into thirty-one. What exists today is
+> near the bottom of this file, and `IMPLEMENTATION.md` is the tracker.
 
-## The idea
+## Why this exists
 
-Most forms just need to be collected. Some need to be *provable* — that the
+Most forms only need to be collected. Some need to be **provable** — that the
 content has not changed since it was signed, that a specific person signed it,
-that it existed no later than a stated moment. Those are different problems with
-different costs, so they are different levels rather than one product:
+that it existed no later than a stated moment. Those are three different
+problems with three different costs, and one of them requires paying a third
+party.
 
-| Level | Adds | External service | Cost per document |
-|---|---|---|---|
-| `:plain` | nothing | none | zero |
-| `:sealed` | canonical bytes, tagged hash, append-only, immutable versions | none | zero |
-| `:signed` | a captured signature with a signer role and identity method | none | zero |
-| `:timestamped` | an RFC 3161 token, under a legal presumption of time and integrity | a timestamp authority | **non-zero** |
-| `:qualified` | a qualified electronic signature | a trust provider | non-zero |
+Products tend to answer this by picking a point on that scale and selling it.
+The result is that a satisfaction survey drags a timestamp authority's invoice
+behind it, or a consent form quietly carries no more evidentiary weight than
+the satisfaction survey. So here, provability is **a ladder of levels declared
+per definition**, not a property of the product. One application legitimately
+runs a `:plain` survey beside a `:signed` consent, and the paid rungs live in
+packages a consumer never has to install.
 
-`:plain` through `:signed` are entirely free — no vendor, no per-document fee, no
-account. Only the top two cost money, and they live in packages you never have to
-install. The level is declared **per definition**, so one application can run a
-`:plain` satisfaction survey next to a `:signed` consent.
+## The assurance ladder
 
-## What this is not
+| Level | Adds | Proves | External service | Cost per document |
+|---|---|---|---|---|
+| `:plain` | nothing | an answer is stored | none | zero |
+| `:sealed` | canonical bytes, tagged digest, append-only, immutable versions | the content has not changed since it was recorded | none | zero |
+| `:signed` | a captured signature with `signer_role` and `identity_method` | a declaration of intent, attributable through the host's identity process | none | zero |
+| `:timestamped` | an RFC 3161 token over the digest, with archived certificate chain | the content existed no later than a stated moment, under a legal presumption | a timestamp authority | **non-zero** |
+| `:qualified` | a qualified electronic signature | written form under eIDAS | a trust provider | non-zero, seam only |
 
-There is no builder UI, and there are no response charts. This is the engine such
+```mermaid
+flowchart LR
+    subgraph free["free — OTP only, nothing to install, no account"]
+        direction LR
+        P["plain"] --> S["sealed"] --> G["signed"]
+    end
+    subgraph paid["paid — a third party, in a package you opt into"]
+        direction LR
+        T["timestamped"] --> Q["qualified"]
+    end
+    G --> T
+```
+
+### What a level does not prove
+
+This table is near the top on purpose. A perfect digest over a fabricated
+record is a perfect proof of a fabrication.
+
+| Question | Answered by |
+|---|---|
+| Has the content changed since it was recorded? | the digest — `:sealed` |
+| Is the document antedated? | a third-party timestamp — `:timestamped`. Nothing below it. |
+| Did this specific person draw this signature? | **nothing this library collects.** |
+| Was that person there at all? | **the host's identity process.** Not the library. |
+
+Which is why `identity_method` is required with no default at `:signed` and
+above: a library cannot supply a process, but it can refuse to let the field be
+forgotten.
+
+## Problems, and how they are solved
+
+### The record
+
+**A digest over `{"q7": true}` secures a mapping, not a meaning.** Six years
+later the definition table has moved on and nobody can say what `q7` asked, so
+the payload carries the **text the respondent saw** — label, hint, gate, option
+labels in presentation order — alongside the answers. A reader holding only the
+bytes and the specification can verify and render the record without consulting
+any table. (`spec/canon-v1.md` §6.5.1)
+
+**JSON is not a byte format.** Key order, Unicode normalisation, number
+formatting and whitespace all change a digest without changing the content,
+which makes "hash the JSON" a defect that surfaces years after it ships.
+`spec/canon-v1.md` defines one canonical encoding in 111 numbered clauses, and
+`spec/vectors/` is a frozen corpus of 83 vectors that any implementation can run
+to prove it conforms. CI executes the corpus and asserts it is **red on
+purpose** until the canonicaliser satisfies it — a corpus nobody runs is a
+corpus that agrees with everything.
+
+**A blank answer is ambiguous.** Not asked, skipped and declined are three
+different facts, and a form that cannot express a refusal either loses it or
+lies about it. The path records every node presented with one of four
+exhaustive outcomes — `answered`, `skipped`, `refused`, `presented` — plus the
+zero-based ordinal of the edge taken out of it.
+
+### The engine
+
+**"Branching" means something different in every product.** `spec/flow-v1.md`
+pins it down: every node is total, edges are ordered, guards evaluate
+**three-valued** so an unknown answer is neither true nor false, and the path
+taken is recorded rather than reconstructed. No arithmetic in guards and no
+loops in v1 — documented non-goals rather than omissions.
+
+**Definitions that change under old answers.** A published definition is
+immutable, a change is a new version, and a completed fill is pinned to the
+version it was made against, so a historical answer never changes meaning. A
+question's `key` is stable across versions, which is what makes cross-version
+analytics and graph-aware delta-fill possible at all.
+
+**A missing configuration discovered at the desk.** `:timestamped` needs a
+timestamp client, and the time to find out that nobody configured one is while
+a form is being authored — not while a respondent waits. The level's
+requirements are checked at `publish/1`, and the refusal names the key to set
+**or** the level to drop to.
+
+### The boundaries
+
+**A library that guesses at identity is worse than one with none.** There is no
+user entity, no session, no token and no role table. `Access.authorize/2` asks
+and the host answers; `context` is `term()` and is never inspected — there is a
+test asserting the whole suite passes with `context` set to an opaque term the
+library has no clause for. It **fails closed**: with no implementation
+configured, every action is refused. Anonymous is legal, and mutually exclusive
+with the signed tiers, because a signature whose signatory cannot be identified
+is not a documentary-form signature.
+
+**Erasure against an append-only store** is the one place two obligations point
+in opposite directions. A sealed record cannot be redacted: altering the
+content breaks the digest, destroying the property the record exists for. So
+erasure is not redaction — the row is deleted and a **tombstone** keeps the
+digest, the definition reference and the ground for erasure. Where a statutory
+retention outranks the erasure right, `erase/2` refuses **with a reason**,
+because the host needs that in writing.
+
+**The likeliest leak of health answers is the error tracker, not an attacker.**
+A submission reaching a log line would print them, so `Inspect` is implemented
+to redact `answers`, `ink` and `signed_payload`, and JSON encoding is an
+explicit allowlist per struct.
+
+**`jsonb` as a schema is a bug that arrives eighteen months later.** Structure
+lives in tables, which makes an edge pointing at a non-existent question
+impossible rather than merely detectable, and lets a builder UI rename one label
+without read-modify-write. `jsonb` is permitted in exactly **five** places, each
+with a stated reason; the rule underneath them is that `jsonb` is for data the
+database has no reason to understand.
+
+### The process
+
+**One deployment's constraints becoming a library's architecture.** The plan
+began with a JavaScript package built first, justified by one prospective
+consumer's measured network: evidence honestly cited and applied at the wrong
+scope, which is harder to catch than a stray mistake because it looks like
+diligence. Four milestones were retired, and the test that catches it next time
+is written down — *would this still be the right shape for the third consumer,
+who has a good network and no tablet?* (`docs/adr/0006`)
+
+**A design document that disagrees with itself.** It happens; the failure is
+picking a side silently. `docs/adr/0007` records a case where two sections
+specified the same field differently, which one won, and why.
+
+## How a record is produced
+
+```mermaid
+flowchart TD
+    D["published definition<br/>immutable, checksummed"] --> R
+    A["answers from the respondent"] --> R["flow traversal — flow-v1"]
+    R --> PATH["path<br/>node, outcome, edge ordinal"]
+    R --> ANS["answers, pruned to the path"]
+    D --> QS["questions as shown<br/>label, hint, gate, options"]
+    PATH --> PL["payload — canon-v1 §6"]
+    ANS --> PL
+    QS --> PL
+    PL --> BYTES["canonical bytes"]
+    BYTES --> DIG["tagged SHA-256 digest"]
+    DIG --> ROWS["stored: normalised rows,<br/>bytes, digest"]
+    DIG --> TOK["optional RFC 3161 token"]
+```
+
+Bytes are produced **server-side**, and a client-supplied digest is never
+trusted — the specification forbids a server from accepting one. Verification
+re-encodes from the stored rows and compares, which is embarrassingly parallel
+and therefore streamed across cores rather than looped.
+
+## A definition's life
+
+```mermaid
+stateDiagram-v2
+    [*] --> draft: new/1
+    draft --> draft: edit freely
+    draft --> published: publish/1 — freezes it
+    published --> draft: draft_from/1 — the next version
+    published --> draft: restore/2 — an old version, as the next number
+    published --> draft: duplicate/2 — a new slug, at version 1
+    published --> [*]: frozen, and answerable forever
+```
+
+No function edits a published version. Restoring an old one produces a new
+version rather than reviving it in place, because the old version has to stay
+exactly as it was answered.
+
+## The shape of the system
+
+```mermaid
+flowchart TB
+    subgraph host["the host application"]
+        HAUTH["authentication, sessions, users"]
+        HLOOP["a delivery loop:<br/>web, supervised device, chat, voice"]
+        HDB["Postgres"]
+    end
+    subgraph core["eh_surveys — zero runtime dependencies"]
+        CDEF["Definition · Assurance · Gate"]
+        CENG["flow evaluator · canonicaliser · integrity"]
+        CRUN["Runner: pure functions over a state term"]
+        CSEAM["behaviours: Access · Store · Channel"]
+    end
+    subgraph opt["optional packages — install only what you need"]
+        OECTO["eh_surveys_ecto"]
+        OSIGN["eh_surveys_sign"]
+        OTSA["eh_surveys_tsa"]
+        OREST["_render · _oban · _phoenix"]
+    end
+    HLOOP --> CRUN
+    HAUTH --> CSEAM
+    CRUN --> CDEF
+    CDEF --> CENG
+    CSEAM --> OECTO
+    CSEAM --> OSIGN
+    CSEAM --> OTSA
+    OECTO --> HDB
+```
+
+The core is dependency-free at **every** level, and a CI job builds it and runs
+its whole suite with no optional package present: a break there is a layering
+defect, not a build error. Delivery is a loop around pure functions, so adding a
+medium — a web page, a supervised device, a chat application, a voice line — is
+writing a loop rather than implementing a plugin interface.
+
+## What is not here, deliberately
+
+There is no builder UI and there are no response charts. This is the engine such
 a product is built on: everyone using it builds their own frontend, so the
 contract is a serialisable render descriptor plus a JSON API, and the LiveView
 components are a deliberately basic reference implementation.
 
-**It is an Elixir library**, and the payload is produced server-side. The
-specifications and the conformance corpus in `spec/` are deliberately
-language-neutral, so an implementation in another language can conform and prove
-it — but this project does not ship one. See `docs/adr/0006`.
+No biometric or dynamic signature capture — geometry, not pressure or timings.
+No IP address and no user agent. No file storage. No message delivery:
+invitations are minted here and never sent. No retroactive sealing, which is
+impossible rather than unimplemented. Every non-goal has a reason recorded, so a
+reviewer does not have to file it as a defect to find out.
+
+**It is an Elixir library**, and the payload is produced server-side. `spec/` is
+deliberately language-neutral, so an implementation in another language can
+conform and prove it against the corpus — but this project does not ship one.
+See `docs/adr/0006`.
 
 **If you need to collect a few answers and read them in a spreadsheet, use a
 hosted form product.** It is free and finished. Use this when a form has to be
-versioned, branched, offline-capable, self-hosted or provable — ideally more than
-one of those.
+versioned, branched, self-hosted or provable — ideally more than one of those.
+
+## Reading the repository
+
+```
+CLAUDE.md            the invariants that must never be broken. Short on purpose.
+IMPLEMENTATION.md    one row per milestone; the single source of truth for status
+spec/                normative and frozen: canon-v1, flow-v1, and the vectors
+docs/design.md       design intent — revisable, with a decision record
+docs/adr/            why things are as they are, including what was rejected
+docs/milestones/     work orders, written at the start of the phase they belong to
+packages/eh_surveys/ the core library
+examples/            four runnable examples, executed in CI
+scripts/             the gates that are not `mix`
+```
+
+Two rules govern `spec/`. **A published specification is frozen**: it is never
+edited, a change is a new version, and old records keep verifying under the
+version they were written with, forever. And **a vector is never edited**: if a
+vector and the implementation disagree, the implementation is wrong until an ADR
+proves otherwise.
+
+## What exists today
+
+- `spec/canon-v1.md`, `spec/flow-v1.md` and the 83-vector corpus — written,
+  frozen, and executed by CI as expected-red
+- `EhSurveys.Assurance` — the five levels, their ordering, what each costs
+- `EhSurveys.Definition` — drafts and frozen published versions, the
+  draft / publish / restore / duplicate lifecycle, the definition checksum
+- `EhSurveys.Gate` and `EhSurveys.Config`
+
+Not yet: field types, drafts, the canonicaliser, the flow evaluator,
+persistence, access, rendering, signing, timestamping.
+
+## Gates
+
+```
+cd packages/eh_surveys && mix gates    # format, compile, credo, coverage, dialyzer
+./scripts/core-only.sh                 # the core builds with no runtime deps
+./scripts/conformance-expected-red.sh  # the corpus runs, and is red for the right reason
+./scripts/neutrality.sh                # a repository-wide content gate
+```
+
+A red gate means not done, whatever a checklist says.
 
 ## Licence
 
