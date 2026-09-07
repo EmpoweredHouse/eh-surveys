@@ -1,0 +1,417 @@
+# Design reference
+
+What a builder needs that is not in the specifications. The specifications
+(`spec/`) are normative and frozen; this document is design intent and may be
+revised, with a decision record when it is.
+
+Invariants that must never be broken are in `CLAUDE.md`. Read that first.
+
+---
+
+## 1. The assurance ladder
+
+Five levels, declared **per definition** — not per application. One application
+legitimately runs a `plain` satisfaction survey beside a `signed` consent.
+
+| Level | Adds | Proves | External service | Cost per document |
+|---|---|---|---|---|
+| `:plain` | nothing | an answer is stored | none | zero |
+| `:sealed` | canonical bytes, tagged digest, append-only, immutable versions | the content has not changed since it was recorded | none | zero |
+| `:signed` | a captured signature with `signer_role` and `identity_method` | a declaration of intent, attributable through the host's identity process | none | zero |
+| `:timestamped` | an RFC 3161 token over the digest, with archived certificate chain | the content existed no later than a stated moment, under a legal presumption | a timestamp authority | **non-zero** |
+| `:qualified` | a qualified electronic signature | written form under eIDAS | a trust provider | non-zero, seam only |
+
+`:plain` through `:signed` are entirely free. Only the top two cost money and
+they live in packages a consumer never has to install.
+
+### 1.1 What each level does *not* prove
+
+Belongs near the top of the README, not in an appendix.
+
+| Question | Answered by |
+|---|---|
+| Has the content changed since it was recorded? | the digest — `:sealed` |
+| Is the document antedated? | a third-party timestamp — `:timestamped`. Nothing below it. |
+| Did this specific person draw this signature? | **nothing this library collects.** |
+| Was that person there at all? | **the host's identity process.** Not the library. |
+
+A perfect digest over a fabricated record is a perfect proof of a fabrication.
+Which is why `identity_method` is required with **no default** at `:signed` and
+above: a library cannot supply a process, but it can refuse to let the field be
+forgotten.
+
+### 1.2 Implementation
+
+`EhSurveys.Assurance` owns the levels and what each requires. Behaviour by level:
+
+- `:plain` — answers stored as ordinary data, no canonical bytes, updates permitted.
+- `:sealed` — canonicalise, digest, refuse mutation. OTP only.
+- `:signed` — additionally requires a satisfied signature field, a `signer_role`
+  and an `identity_method`.
+- `:timestamped` — additionally requires a configured timestamp client, **checked
+  at `publish/1`, never at completion.** Discovering a missing configuration while
+  someone waits at a desk is the wrong time.
+
+The canonicaliser, integrity functions and ink geometry stay **in core** even
+though only `:sealed`+ invoke them: they are dependency-free and small, and
+hiding them behind a package boundary would mean the free tier's most useful
+capability needs an install.
+
+### 1.3 Moving between levels
+
+Raising a level is allowed on a new definition version; existing records keep
+theirs, and `Assurance.below_current/2` lists which are behind. Lowering is
+allowed and warns at publish. **Retroactive sealing is impossible** — you cannot
+digest bytes you never canonicalised — and that belongs in the getting-started
+guide, not a footnote, because it looks reversible and is not.
+
+### 1.4 Assurance and the legal gate are orthogonal
+
+Two different questions, and conflating them is a real bug. `assurance` is what
+the library **provides**; `signature_mode` plus `tablet_signature_allowed` is
+what the document's governing rule **requires**. `Assurance.satisfies?/2` is the
+check, enforced at completion, at the store and at the API. A `:plain` survey
+passes trivially; a wet-ink-only document fails at every level, because the
+requirement is physical.
+
+---
+
+## 2. Persistence
+
+### 2.1 What the library owns
+
+No embedded or internal database. One database — the host's — and the library is
+a tenant in it. Four reasons, all of which bite in production: the host must be
+able to join its own data to ours; transactions must span both; two backup and
+restore paths for records retained for decades means the second is never tested;
+and two things to operate for one feature of the host's system.
+
+Three levels of involvement:
+
+| You want | You configure | You get |
+|---|---|---|
+| the engine only | **nothing** | structs and functions; store answers however you like |
+| the engine plus persistence | a `Repo`, one migration | library-owned tables in your database, with the guarantees |
+| your own storage | implement `EhSurveys.Store` | anything; the behaviour's contract has a shared test suite |
+
+The host supplies the `Repo`; **the library never starts a connection pool.** A
+library that opens its own gives the host two connection budgets and two
+transaction scopes, and the bug that follows is always the same.
+
+Versioned migrations the library continues to own, not a one-shot generator:
+
+```elixir
+def up,   do: EhSurveys.Migration.up(version: 3)
+def down, do: EhSurveys.Migration.down(version: 1)
+```
+
+A generated file the host then owns means the library can never ship a schema
+change. A configurable Postgres schema `prefix` (default `public`) makes "these
+tables are not mine" legible, lets `GRANT`/`REVOKE` work at schema granularity,
+and is the mechanism schema-per-tenant hosts already use.
+
+### 2.2 The decision: a normalised schema is the record
+
+**Structure lives in tables. `jsonb` is confined to the five places in §2.4.**
+No row holds a whole survey, and no row holds a whole response.
+
+The canonical bytes are a **separate, additional artifact** rather than the
+record. They exist only at `:sealed`+, are written in the same transaction from
+the same in-memory struct, and are never read to reconstruct anything.
+
+```
+definitions      id · slug · version · status · kind · assurance
+                 signature_required · validity · retention
+                 published_at · published_by · checksum      unique(slug, version)
+sections         id · definition_id · position · title · description
+questions        id · definition_id · section_id · key · position · type
+                 label · hint · gate · config jsonb          unique(definition_id, key)
+question_options id · question_id · position · value · label
+flow_edges       id · definition_id · from_question_id · to_question_id
+                 position · guard jsonb
+flow_edge_deps   edge_id · question_id
+
+requirements     id · definition_slug · context_ref · blocking · validity_override
+
+submissions      id (client uuid) · definition_id · definition_slug
+                 definition_version · assurance · state
+                 subject_ref · operator_ref · device_ref · scope · channel
+                 signer_role · identity_method · submitted_at · received_at
+                 supersedes_id · superseded_reason
+                 signed_payload bytea · canon_version · flow_version
+submission_hashes submission_id · algo · digest · computed_at   unique(submission_id, algo)
+answers          id · submission_id · question_id · question_key
+                 value jsonb · value_text · value_number · value_bool · value_date
+                 origin                                       unique(submission_id, question_key)
+answer_selections answer_id · option_value · position
+submission_path  submission_id · position · question_id · question_key
+                 edge_id · outcome
+submission_ink   submission_id · question_key · strokes jsonb · w · h · captured_with
+submission_timestamps submission_id · provider · token · cert_chain · obtained_at · purpose
+tombstones       what remains after an erasure
+drafts           id · definition_id · subject_ref · operator_ref · device_ref
+                 scope · state jsonb · started_at · updated_at · expires_at
+answer_facts     OPTIONAL derived analytics projection, rebuildable
+```
+
+Four things this buys that a `schema jsonb` column cannot: referential integrity
+for free, so an edge pointing at a non-existent question is impossible rather
+than merely detected; partial edits without read-modify-write, which matters
+because a builder UI renames one label at a time; querying across definitions,
+which a regulated host needs the week a rule changes; and `questions.key` as
+**cross-version question identity**, which is what makes analytics across
+versions and graph-aware delta-fill possible at all.
+
+`answers.value` is `jsonb` because answer values are genuinely heterogeneous, but
+the **generated** typed columns give `AVG(value_number)` and B-tree indexes back
+at no write-time cost. That is what makes normalisation pay rather than merely
+look tidy.
+
+`submission_hashes` is a relation from the first migration: over a decades-long
+retention you will add a second digest over the same immutable bytes, and you
+cannot add a table to rows you are forbidden to touch.
+
+### 2.3 Append-only
+
+A `BEFORE UPDATE OR DELETE` trigger on `submissions` and its children, raising
+when the owning submission's assurance is not `:plain`. A host whose every
+definition is `:sealed`+ can run the migration with `--strict`, adding
+`REVOKE UPDATE, DELETE`. Published `definitions`, `sections`, `questions`,
+`question_options` and `flow_edges` rows are `REVOKE`d unconditionally — a fill
+pinned to a version that can still change means nothing.
+
+### 2.4 Every place `jsonb` is permitted
+
+Exhaustive. Reject a new `jsonb` column that is not one of these.
+
+| Column | Why it is not structure |
+|---|---|
+| `questions.config` | the type-specific tail; columns for the union of all types would be thirty mostly-null columns **and** would make a host-registered field type need a library migration |
+| `flow_edges.guard` | an expression tree, with nothing to query across guards. The one queryable part — which questions it depends on — is extracted to `flow_edge_deps` as rows, so integrity is a foreign key |
+| `answers.value` | genuinely heterogeneous; the generated columns give SQL back |
+| `submission_ink.strokes` | coordinate pairs; opaque, written once, read whole |
+| `drafts.state` | transient in-progress state with a TTL, written on almost every interaction, never queried across rows. It becomes structure at completion, which is when it is converted and the draft row deleted |
+
+The rule underneath all five: **`jsonb` is for data the database has no reason to
+understand.**
+
+### 2.5 No foreign keys into the host's schema
+
+`subject_ref` is a plain column, not a reference. That is what makes the library
+reusable and it costs real integrity, so rather than pretend otherwise: a host
+**may** add its own constraint and the library will not fight it;
+`mix eh_surveys.orphans` reports references that no longer resolve; and a
+`DefinitionSource` behaviour resolves definitions from the tables, from the
+compiled registry of DSL-authored forms, or both.
+
+### 2.6 Erasure against an append-only store
+
+The one place two obligations point in opposite directions. **You cannot redact a
+sealed record** — altering the content breaks the digest, destroying the property
+the record exists for. So erasure is not redaction: `Erasure.erase/2` **deletes
+the row and writes a tombstone** carrying the digest, the definition reference,
+the timestamps and the ground for erasure. The content is gone; the fact of prior
+existence and its digest remain, and a digest is not usefully personal data.
+
+A definition may declare `retention: {:statutory, years}`, and `erase/2` then
+**refuses with a reason** rather than silently complying — because where a
+retention obligation overrides an erasure right, refusing is the correct answer
+and the host needs it in writing.
+
+---
+
+## 3. Identity and access
+
+The library owns no authentication, no user entity, no sessions and no permission
+model. Three concerns, separated:
+
+| Concern | Question | Owner |
+|---|---|---|
+| authentication | who is this? | **entirely the host** |
+| authorization | may this actor act? | the library **asks**, the host **answers** |
+| attribution | what identity is recorded? | the host supplies it once, at draft open |
+
+```elixir
+@callback authorize(action, context) :: {:ok, EhSurveys.Grant.t()} | {:error, term()}
+```
+
+`action` is a library tuple — `{:open_draft, slug}`, `{:continue_draft, id}`,
+`{:complete, id}`, `{:read, id}`, `{:export_evidence, id}`. **`context` is
+`term()` and the library never inspects it.** There is a test for that: the whole
+suite passes with `context` set to an opaque term the library has no clause for.
+
+```elixir
+%EhSurveys.Grant{
+  subject_ref: "u_8f3a" | nil,   # nil = anonymous, and that is legal
+  operator_ref: "staff_7" | nil,
+  identity_method: :oauth_google,
+  scope: %{tenant: "acme"},
+  one_per: :subject | :none | {:key, "sha256:..."}
+}
+```
+
+An externally-authenticated survey is then, in full: the host authenticates with
+whatever it already uses and returns `subject_ref` and `identity_method`. The
+library records it and never learns what the mechanism was. **This costs nothing
+new** — `identity_method` was already required for the evidence tier, and now
+does double duty.
+
+**Anonymous is legal and mutually exclusive with the signed tiers.** A signature
+whose signatory cannot be identified is not a documentary-form signature, so
+permitting the combination would let a host believe it holds evidence it does not.
+
+**One response per person, without knowing what a person is:** `one_per: :subject`
+is a partial unique index; `{:key, digest}` lets the host supply an opaque dedup
+key the library enforces while knowing nothing about it.
+
+**Invitations** are the one deliberate scope crossing, and the distinction is
+precise: minting and validating a token is not distribution. A token is a
+capability, not an identity. The library mints it, stores only its hash, and
+enforces uses and expiry; **the host delivers it.** The line holds because the
+library never learns a recipient's address.
+
+**Fail closed.** With no `Access` implementation configured the default is
+`Access.Deny` and every action is refused. Shipped: `Deny`, `Public`,
+`Invitation`. Deliberately not shipped: anything session-based, which would mean
+guessing the host's session shape — and a wrong guess inside an authorization
+component is worse than no component.
+
+---
+
+## 4. The extensibility shape
+
+**A pure driver, not a plugin surface.** Five delivery behaviours would be a
+plugin system nobody asked for; the cost of one is not the code that creates it,
+it is that every future capability must then be expressed through it.
+
+```elixir
+Runner.start(definition, grant)   :: {:ok, descriptor, state}
+Runner.answer(state, key, raw)    :: {:ok, descriptor, state}
+                                   | {:reprompt, reason, descriptor, state}
+                                   | {:done, submission}
+Runner.outcome(state, key, :skipped) :: {:ok, descriptor, state}
+```
+
+Pure functions over an explicit state term. No processes, no I/O, no medium.
+Every delivery mechanism is a **loop around it**: receive, call `answer/3`,
+render the descriptor, send. Adding a medium is writing a loop.
+
+**`{:reprompt, reason, ...}` is the outcome that makes conversational media
+work.** A reply of "maybe" to a yes/no question is neither an answer nor an
+error; the right response is to ask again. As an error, every adapter reinvents
+re-prompting; as an answer, the record is corrupted. It cannot affect the path,
+because the path records a node's *outcome*, not the attempts to obtain one.
+
+`EhSurveys.Channel` is one behaviour, three callbacks: `capabilities/0` (static
+data — which field types the medium can present, whether it can capture
+handwriting, any option ceiling), `normalize/2`, and an optional `render/2`.
+`normalize/2` is what stops a combinatorial explosion: the `FieldType` protocol
+keeps one `cast/2` per type and each medium supplies one normaliser, so *N × M*
+becomes *N + M*.
+
+**Transport stays out entirely.** No behaviour, no adapter, no socket. A
+behaviour whose only implementations would live outside the library, for services
+the library never talks to, buys nothing over a documented function to call.
+
+`EhSurveys.Descriptor.for(draft)` is the frontend contract: current node or page,
+each field's type, label, hint, gate, options and value, validation errors keyed
+by field, the shuffle order in effect, a progress estimate, and what to submit
+next. **No markup, no CSS classes, no framework assumptions.** Its versioning
+differs from the payload's and the difference matters: the descriptor is
+presentation data under ordinary semver, the submitted payload is frozen forever.
+
+---
+
+## 5. Writing it as Elixir
+
+Two of these change the design, not only its expression.
+
+**Dispatch on a struct through a protocol, not on an atom through a registry.** A
+field is a struct per type; `EhSurveys.FieldType` is a protocol. A host adds a
+type with a struct and a `defimpl` — no configuration, no registry entry. The one
+unavoidable registry is loading, because a definition arrives from a database as
+data: a small behaviour covers `from_row/1`, and everything downstream is
+protocol dispatch.
+
+**Immutable definitions make `:persistent_term` the right cache, with no
+invalidation logic at all.** A published definition never changes: no TTL, no
+versioned keys, no coherence bug possible. Reads are free, writes are expensive,
+and writes happen only on publish. Document the caveat rather than discover it: a
+write triggers a global scan, so publish is deliberately not a hot path.
+
+**The kiosk session is a process, and its idle timeout is a process timeout.** A
+`GenServer` under a `DynamicSupervisor`, one per handover, registered by device in
+a `Registry`, with `{:noreply, state, @idle_ms}` and `handle_info(:timeout, _)`.
+The timeout is exact rather than sweep-granular; a crash discards in-memory
+state, which is the **desired** security behaviour; and the durable draft is in
+the database, so a crash costs the respondent nothing.
+
+**The completion pipeline is a `with`**, and errors are `{field, {message, opts}}`
+— exactly the shape a changeset uses. So an Ecto adapter can supply
+`to_changeset/1`, a Phoenix host renders errors in a form with no glue, hosts do
+not learn our conventions, and the `opts` half lets messages be translated in the
+*host's* domain. Core keeps zero dependencies and still speaks the ecosystem's
+dialect.
+
+**`@enforce_keys [:identity_method]`** turns "no default, this must be a
+decision" from a validation rule into a construction guarantee.
+**`@opaque t()` on `Submission`** means a host cannot hand-build one, so
+`complete/2` is the only way a record comes into existence — worth having the
+type system enforce, with Dialyzer already a gate.
+
+**Canonicalisation returns iodata**, flattened once. It runs on every completion
+over nested structure. Pattern-matched function heads per value type, not a
+`case` on a tag, so each rule sits next to the clause it implements.
+
+**Redaction is an `Inspect` implementation.** A submission or draft reaching a log
+line or an error tracker would print health answers. `defimpl Inspect` redacts
+`answers`, `ink` and `signed_payload`; `Jason.Encoder` is derived per struct with
+an explicit allowlist. Two implementations, and they prevent the most likely real
+leak in the design — which is not an attacker, it is the error tracker.
+
+**Verification is a stream, and it is parallel.** `Repo.stream/2` in a
+transaction, chunked into `Task.async_stream/3` with bounded concurrency. Digest
+verification is embarrassingly parallel and this is the platform's actual
+advantage rather than a slogan about it.
+
+**Supervision and configuration.** `EhSurveys.Supervisor` is added to the
+**host's** tree; the library starts nothing and owns no pool. Configuration is
+resolved **once** into a `%Config{}` struct and passed explicitly, not read
+through `Application.get_env` across the call graph — testable, and it lets two
+configurations coexist in one VM, which both a multi-tenant host and the test
+suite need. `Mox` for every adapter behaviour, which is only possible because the
+seams are behaviours. `defform` validates the graph **at compile time**, so an
+unreachable node in a code-authored form is a compile error.
+
+---
+
+## 6. Non-goals
+
+Each is a decision with a reason, not an omission. A documented non-goal stops a
+reviewer filing it as a defect.
+
+- **No biometric or dynamic signature capture.** Geometry, not pressure or
+  timings. The dispute those data answer is not the dispute that occurs, and
+  collecting stroke dynamics to identify a person raises a data-protection
+  question with no offsetting benefit. Extension path open as a new canon version.
+- **No IP address and no user agent.** On a device in the host's own waiting room
+  they prove nothing, while being more personal data to justify and retain.
+- **No retroactive sealing.** Impossible, and said in the getting-started guide.
+- **No raster signature and no pixel coordinates.** Neither can be redrawn
+  faithfully at another size.
+- **No column-level encryption of the byte column by default**, with a documented
+  warning: it complicates verification and migration for little gain over
+  volume-level encryption.
+- **No rendered document as the stored format**, and no client-side
+  canvas-to-PDF: a flat image, no text layer, no accessibility, no determinism.
+- **No file storage.** Text, JSON and bytes in Postgres. The `attachment` field
+  type stores a *reference* behind an `AttachmentStore` behaviour with no shipped
+  implementation — stated explicitly rather than implied.
+- **No qualified seals in v1** — seam only.
+- **No authentication or identity model.** §3.
+- **No component library.** The contract is data; the LiveView components are a
+  labelled reference implementation a host is expected to replace.
+- **No form-builder UI. No message delivery** — invitations are minted here and
+  never sent. **No scheduling. No content management. No arithmetic in guards. No
+  repeating groups in v1. No scoring** beyond a trivial sum behaviour; when it
+  grows, scores are derived and never digested, so a scoring bug stays fixable.

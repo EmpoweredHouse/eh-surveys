@@ -9,10 +9,15 @@ irreversible rather than merely wrong.
 
 1. This file.
 2. `IMPLEMENTATION.md` — find the milestone marked `→ current`.
-3. That milestone's file in `docs/milestones/`.
+3. That milestone's file in `docs/milestones/`, and only the sections of
+   `docs/design.md` and `spec/` that it names under "Read first".
 
-Those three reads must be enough to begin work. If they are not, the milestone
-file is wrong and fixing it is the first task.
+Those reads must be enough to begin work. If they are not, the milestone file is
+wrong and fixing it is the first task.
+
+`docs/design.md` is design intent and may be revised, with a decision record.
+`spec/` is normative and frozen. `docs/adr/` is why things are the way they are —
+read one when you are about to argue with a decision.
 
 ## Invariants
 
