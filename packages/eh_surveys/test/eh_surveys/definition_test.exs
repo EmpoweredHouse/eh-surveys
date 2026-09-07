@@ -1,0 +1,528 @@
+defmodule EhSurveys.DefinitionTest do
+  use ExUnit.Case, async: true
+
+  alias EhSurveys.Config
+  alias EhSurveys.Definition
+
+  doctest Definition
+
+  defmodule FakeTimestampClient do
+    @moduledoc false
+  end
+
+  @plain [slug: "satisfaction", kind: :survey, assurance: :plain, signature_required: :none]
+  @signed [slug: "consent", kind: :consent, assurance: :signed, signature_required: :handwritten]
+
+  # The public surface, listed so that adding a function is a deliberate act.
+  # The freezing test below applies every one of these to a published version.
+  @public_api [
+    checksum: 1,
+    draft?: 1,
+    draft_from: 1,
+    duplicate: 2,
+    new: 1,
+    publish: 1,
+    publish: 2,
+    published?: 1,
+    restore: 2,
+    signature_rules: 0
+  ]
+
+  describe "construction" do
+    test "@enforce_keys covers every field that must be a decision" do
+      for key <- [:slug, :kind, :assurance, :signature_required] do
+        attrs = Keyword.delete(@signed, key)
+
+        assert_raise ArgumentError, fn -> Definition.new(attrs) end
+      end
+    end
+
+    test "a level and a signature rule are decisions, not defaults" do
+      assert_raise ArgumentError, fn -> struct!(Definition, slug: "intake", kind: :survey) end
+    end
+
+    test "the fields that do default say what their default means" do
+      {:ok, definition} = Definition.new(@plain)
+
+      assert definition.version == 1
+      assert definition.status == :draft
+      assert definition.validity == nil
+      assert definition.retention == nil
+    end
+
+    test "assurance is a field on the definition, not global configuration" do
+      {:ok, plain} = Definition.new(@plain)
+      {:ok, signed} = Definition.new(@signed)
+
+      {:ok, published_plain, []} = Definition.publish(plain)
+      {:ok, published_signed, []} = Definition.publish(signed)
+
+      assert published_plain.assurance == :plain
+      assert published_signed.assurance == :signed
+      refute published_plain.checksum == published_signed.checksum
+    end
+
+    test "rejects a slug that is not an identifier, per canon-v1 §5.1" do
+      for slug <- ["Intake", "intake form", "1intake", "", "_intake", String.duplicate("a", 65)] do
+        assert {:error, errors} = Definition.new(Keyword.put(@plain, :slug, slug))
+        assert {"must match %{pattern}", _opts} = errors[:slug]
+      end
+
+      assert {:ok, _} = Definition.new(Keyword.put(@plain, :slug, String.duplicate("a", 64)))
+      assert {:ok, _} = Definition.new(Keyword.put(@plain, :slug, "a_1"))
+    end
+
+    test "rejects a kind that is not an identifier atom, and never interprets one" do
+      assert {:error, errors} = Definition.new(Keyword.put(@plain, :kind, "consent"))
+      assert {"must be an atom matching %{pattern}", _} = errors[:kind]
+
+      assert {:error, errors} = Definition.new(Keyword.put(@plain, :kind, nil))
+      assert {"must be an atom matching %{pattern}", _} = errors[:kind]
+
+      assert {:ok, _} = Definition.new(Keyword.put(@plain, :kind, :whatever_the_host_calls_it))
+    end
+
+    test "rejects an unknown assurance level and an unknown signature rule" do
+      assert {:error, errors} = Definition.new(Keyword.put(@plain, :assurance, :notarised))
+      assert {"must be one of %{levels}", [levels: levels]} = errors[:assurance]
+      assert levels == EhSurveys.Assurance.levels()
+
+      assert {:error, errors} = Definition.new(Keyword.put(@plain, :signature_required, :maybe))
+      assert {"must be one of %{rules}", [rules: rules]} = errors[:signature_required]
+      assert rules == Definition.signature_rules()
+    end
+
+    test "rejects malformed validity and retention, and accepts their absence" do
+      assert {:error, errors} = Definition.new(Keyword.put(@plain, :validity, {:days, 0}))
+      assert {"must be nil or %{shape}", [shape: "{:days, positive integer}"]} = errors[:validity]
+
+      assert {:error, errors} = Definition.new(Keyword.put(@plain, :retention, {:statutory, "7"}))
+      assert {"must be nil or %{shape}", _} = errors[:retention]
+
+      assert {:ok, _} = Definition.new(Keyword.put(@plain, :validity, {:days, 30}))
+      assert {:ok, _} = Definition.new(Keyword.put(@plain, :retention, {:statutory, 7}))
+    end
+
+    test "rejects a version that is not a positive integer" do
+      assert {:error, errors} = Definition.new(Keyword.put(@plain, :version, 0))
+      assert {"must be a positive integer", []} = errors[:version]
+    end
+
+    test "publication fields cannot be supplied" do
+      assert {:error, errors} =
+               Definition.new(
+                 @plain ++
+                   [
+                     status: :published,
+                     published_at: DateTime.utc_now(),
+                     published_by: "someone",
+                     checksum: "d1-sha256:0"
+                   ]
+               )
+
+      assert Keyword.keys(errors) == [:status, :published_at, :published_by, :checksum]
+
+      for {_field, {message, []}} <- errors do
+        assert message == "is set by publish/2 and cannot be supplied"
+      end
+    end
+
+    test "published?/1 and draft?/1 are opposites" do
+      {:ok, draft} = Definition.new(@plain)
+      {:ok, published, []} = Definition.publish(draft)
+
+      assert Definition.draft?(draft)
+      refute Definition.published?(draft)
+      assert Definition.published?(published)
+      refute Definition.draft?(published)
+    end
+  end
+
+  describe "publish/2" do
+    test "freezes a draft and records who published it, when" do
+      {:ok, draft} = Definition.new(@plain)
+      at = ~U[2026-09-07 09:30:00Z]
+
+      {:ok, published, []} = Definition.publish(draft, published_at: at, published_by: "op-1")
+
+      assert published.status == :published
+      assert published.published_at == at
+      assert published.published_by == "op-1"
+      assert is_binary(published.checksum)
+    end
+
+    test "defaults published_at to now and published_by to nobody in particular" do
+      {:ok, draft} = Definition.new(@plain)
+      {:ok, published, []} = Definition.publish(draft)
+
+      assert DateTime.diff(DateTime.utc_now(), published.published_at, :second) <= 5
+      assert published.published_by == nil
+    end
+
+    test "refuses to publish an already published version, naming the way forward" do
+      {:ok, draft} = Definition.new(@plain)
+      published = published_or_raise(draft)
+
+      assert {:error, errors} = Definition.publish(published)
+
+      assert {"version %{version} is already published; edit it with draft_from/1", [version: 1]} =
+               errors[:status]
+    end
+
+    test "re-checks values on a hand-built struct rather than trusting new/1 ran" do
+      hand_built = struct!(Definition, Keyword.put(@plain, :slug, "Not A Slug"))
+
+      assert {:error, errors} = Definition.publish(hand_built)
+      assert {"must match %{pattern}", _} = errors[:slug]
+    end
+
+    test "refuses :timestamped with no timestamp client, naming key and fallback" do
+      {:ok, draft} =
+        Definition.new(Keyword.merge(@signed, assurance: :timestamped))
+
+      assert {:error, errors} = Definition.publish(draft, config: Config.resolve())
+
+      assert {"level %{level} needs %{key} configured; configure it or drop to %{drop_to}", opts} =
+               errors[:assurance]
+
+      assert opts[:level] == :timestamped
+      assert opts[:key] == :timestamp_client
+      assert opts[:drop_to] == :signed
+    end
+
+    test "publishes :timestamped once the client is configured" do
+      {:ok, draft} = Definition.new(Keyword.merge(@signed, assurance: :timestamped))
+      config = Config.resolve(timestamp_client: FakeTimestampClient)
+
+      assert {:ok, published, []} = Definition.publish(draft, config: config)
+      assert published.assurance == :timestamped
+    end
+
+    test "refuses :qualified with no signer, naming its own key" do
+      {:ok, draft} = Definition.new(Keyword.merge(@signed, assurance: :qualified))
+
+      assert {:error, errors} = Definition.publish(draft, config: Config.resolve())
+      assert {_message, opts} = errors[:assurance]
+      assert opts[:key] == :qualified_signer
+    end
+
+    test "the error carries interpolation values, not a formatted string" do
+      {:ok, draft} = Definition.new(Keyword.merge(@signed, assurance: :timestamped))
+
+      assert {:error, [assurance: {message, opts}]} = Definition.publish(draft)
+
+      assert message =~ "%{key}"
+      refute message =~ "timestamp_client"
+      assert opts[:key] == :timestamp_client
+
+      # A host formats it in the host's own domain, and can translate it.
+      formatted =
+        Enum.reduce(opts, message, fn {key, value}, acc ->
+          String.replace(acc, "%{#{key}}", to_string(value))
+        end)
+
+      assert formatted ==
+               "level timestamped needs timestamp_client configured; " <>
+                 "configure it or drop to signed"
+    end
+
+    test "refuses a document that demands a signature below :signed" do
+      for {rule, level} <- [{:electronic, :plain}, {:handwritten, :sealed}] do
+        {:ok, draft} =
+          Definition.new(Keyword.merge(@signed, signature_required: rule, assurance: level))
+
+        assert {:error, errors} = Definition.publish(draft)
+
+        assert {"%{level} cannot capture a signature; %{rule} needs at least %{needed}", opts} =
+                 errors[:assurance]
+
+        assert opts == [level: level, rule: rule, needed: :signed]
+      end
+    end
+
+    test "refuses wet ink at every level, because the requirement is physical" do
+      for level <- EhSurveys.Assurance.levels() do
+        {:ok, draft} =
+          Definition.new(Keyword.merge(@signed, signature_required: :wet_ink, assurance: level))
+
+        config = Config.resolve(timestamp_client: FakeTimestampClient, qualified_signer: __MODULE__)
+
+        assert {:error, errors} = Definition.publish(draft, config: config)
+
+        assert {"%{rule} is a physical requirement that no assurance level satisfies",
+                [rule: :wet_ink]} = errors[:signature_required]
+      end
+    end
+
+    test "a document demanding no signature publishes at any level" do
+      {:ok, draft} = Definition.new(@plain)
+      assert {:ok, _published, []} = Definition.publish(draft)
+    end
+
+    test "warns without refusing when the level is below the previous version's" do
+      {:ok, first} = Definition.new(Keyword.merge(@signed, assurance: :signed))
+      {:ok, previous, []} = Definition.publish(first)
+
+      {:ok, next} =
+        Definition.new(
+          Keyword.merge(@signed, assurance: :sealed, signature_required: :none, version: 2)
+        )
+
+      assert {:ok, published, warnings} = Definition.publish(next, previous: previous)
+      assert published.status == :published
+
+      assert [
+               assurance: {"%{level} is lower than version %{version}, which is %{previous}", opts}
+             ] = warnings
+
+      assert opts == [level: :sealed, version: 1, previous: :signed]
+    end
+
+    test "does not warn when the level is held or raised" do
+      {:ok, first} = Definition.new(Keyword.merge(@plain, assurance: :sealed))
+      {:ok, previous, []} = Definition.publish(first)
+
+      for level <- [:sealed, :signed] do
+        {:ok, next} = Definition.new(Keyword.merge(@plain, assurance: level, version: 2))
+        assert {:ok, _published, []} = Definition.publish(next, previous: previous)
+      end
+    end
+
+    test "refuses a previous version of another slug, or a version that does not advance" do
+      {:ok, first} = Definition.new(@plain)
+      {:ok, previous, []} = Definition.publish(first)
+
+      {:ok, other} = Definition.new(Keyword.put(@plain, :slug, "other"))
+      assert {:error, errors} = Definition.publish(other, previous: previous)
+
+      assert {"is version %{version} of %{slug}", [version: 1, slug: "satisfaction"]} =
+               errors[:previous]
+
+      {:ok, same_version} = Definition.new(@plain)
+      assert {:error, errors} = Definition.publish(same_version, previous: previous)
+
+      assert {"must be past version %{version}, which is published", [version: 1]} =
+               errors[:version]
+    end
+  end
+
+  describe "freezing" do
+    test "no public function mutates a published version" do
+      {:ok, draft} = Definition.new(@signed)
+      {:ok, published, []} = Definition.publish(draft, published_by: "op-1")
+
+      results = [
+        Definition.publish(published),
+        Definition.draft_from(published),
+        Definition.restore(published, 3),
+        Definition.duplicate(published, "other")
+      ]
+
+      for result <- results do
+        case result do
+          {:error, _errors} -> :ok
+          {:ok, %Definition{} = returned} -> assert Definition.draft?(returned)
+          {:ok, %Definition{} = returned, _warnings} -> assert Definition.draft?(returned)
+        end
+      end
+
+      # The published version itself is what it was, field for field.
+      assert published == %Definition{
+               slug: "consent",
+               kind: :consent,
+               assurance: :signed,
+               signature_required: :handwritten,
+               version: 1,
+               status: :published,
+               validity: nil,
+               retention: nil,
+               published_at: published.published_at,
+               published_by: "op-1",
+               checksum: published.checksum
+             }
+
+      assert Definition.checksum(published) == published.checksum
+    end
+
+    test "the public surface is exactly what the freezing test covers" do
+      exported =
+        Definition.__info__(:functions)
+        |> Enum.reject(fn {name, _arity} -> name in [:__struct__] end)
+        |> Enum.sort()
+
+      assert exported == Enum.sort(@public_api),
+             """
+             The public surface changed. Every function taking a definition must
+             be considered against the freezing rule — a published version is
+             never mutated — and then listed in @public_api.
+             """
+    end
+  end
+
+  describe "draft_from/1" do
+    test "yields an editable draft at the next version, leaving the original alone" do
+      {:ok, draft} = Definition.new(@signed)
+      {:ok, published, []} = Definition.publish(draft, published_by: "op-1")
+
+      {:ok, next} = Definition.draft_from(published)
+
+      assert next.slug == published.slug
+      assert next.version == published.version + 1
+      assert next.status == :draft
+      assert next.published_at == nil
+      assert next.published_by == nil
+      assert next.checksum == nil
+
+      assert published.status == :published
+      assert published.version == 1
+      assert published.published_by == "op-1"
+      assert is_binary(published.checksum)
+    end
+
+    test "refuses a draft, which is already editable" do
+      {:ok, draft} = Definition.new(@plain)
+      assert Definition.draft_from(draft) == {:error, [status: {"is already a draft", []}]}
+    end
+  end
+
+  describe "restore/2" do
+    test "keeps the slug and takes the version past the one now published" do
+      {:ok, draft} = Definition.new(@plain)
+      {:ok, v1, []} = Definition.publish(draft)
+
+      {:ok, restored} = Definition.restore(v1, 7)
+
+      assert restored.slug == "satisfaction"
+      assert restored.version == 8
+      assert restored.status == :draft
+      assert restored.checksum == nil
+      assert v1.version == 1
+    end
+
+    test "restoring the version that is current is publishing the next one" do
+      {:ok, draft} = Definition.new(@plain)
+      {:ok, v1, []} = Definition.publish(draft)
+
+      assert {:ok, restored} = Definition.restore(v1, 1)
+      assert restored.version == 2
+    end
+
+    test "refuses a draft, a non-version, and a version behind the one restored" do
+      {:ok, draft} = Definition.new(@plain)
+      {:ok, v3, []} = Definition.publish(%{draft | version: 3})
+
+      assert Definition.restore(draft, 2) ==
+               {:error, [status: {"only a published version can be restored", []}]}
+
+      assert Definition.restore(v3, 0) ==
+               {:error, [current_version: {"must be a positive integer", []}]}
+
+      assert Definition.restore(v3, "4") ==
+               {:error, [current_version: {"must be a positive integer", []}]}
+
+      assert Definition.restore(v3, 2) ==
+               {:error,
+                [
+                  current_version:
+                    {"is behind version %{version}, which is being restored", [version: 3]}
+                ]}
+    end
+  end
+
+  describe "duplicate/2" do
+    test "takes a new slug and resets the version to 1" do
+      {:ok, draft} = Definition.new(Keyword.put(@signed, :version, 4))
+      {:ok, v4, []} = Definition.publish(draft, published_by: "op-1")
+
+      {:ok, copy} = Definition.duplicate(v4, "consent_paediatric")
+
+      assert copy.slug == "consent_paediatric"
+      assert copy.version == 1
+      assert copy.status == :draft
+      assert copy.published_at == nil
+      assert copy.published_by == nil
+      assert copy.checksum == nil
+
+      # Everything declared is carried over; only identity and publication move.
+      assert copy.kind == v4.kind
+      assert copy.assurance == v4.assurance
+      assert copy.signature_required == v4.signature_required
+    end
+
+    test "duplicates a draft as readily as a published version" do
+      {:ok, draft} = Definition.new(@plain)
+      assert {:ok, copy} = Definition.duplicate(draft, "satisfaction_short")
+      assert copy.version == 1
+    end
+
+    test "refuses the source's own slug, and an invalid one" do
+      {:ok, draft} = Definition.new(@plain)
+
+      assert Definition.duplicate(draft, "satisfaction") ==
+               {:error, [slug: {"is the source's own slug; a new version is draft_from/1", []}]}
+
+      assert {:error, errors} = Definition.duplicate(draft, "Not A Slug")
+      assert {"must match %{pattern}", _} = errors[:slug]
+    end
+  end
+
+  describe "checksum/1" do
+    test "is stable, tagged with its serialisation and algorithm" do
+      {:ok, draft} = Definition.new(@plain)
+
+      assert Definition.checksum(draft) == Definition.checksum(draft)
+      assert ["d1", "sha256", digest] = String.split(Definition.checksum(draft), ["-", ":"])
+      assert String.length(digest) == 64
+      assert digest =~ ~r/^[0-9a-f]{64}$/
+    end
+
+    test "changes with every member it covers" do
+      {:ok, base} = Definition.new(@plain)
+      baseline = Definition.checksum(base)
+
+      changes = [
+        {:slug, "satisfaction_two"},
+        {:version, 2},
+        {:kind, :form},
+        {:assurance, :sealed},
+        {:signature_required, :electronic},
+        {:validity, {:days, 30}},
+        {:retention, {:statutory, 7}}
+      ]
+
+      digests =
+        for {field, value} <- changes do
+          changed = Definition.checksum(struct!(base, [{field, value}]))
+          refute changed == baseline, "#{field} is not in the checksum"
+          changed
+        end
+
+      assert length(Enum.uniq(digests)) == length(changes)
+    end
+
+    test "ignores the circumstances of publication, which are not the definition" do
+      {:ok, draft} = Definition.new(@plain)
+
+      {:ok, first, []} =
+        Definition.publish(draft, published_at: ~U[2026-01-01 00:00:00Z], published_by: "op-1")
+
+      {:ok, second, []} =
+        Definition.publish(draft, published_at: ~U[2026-06-01 12:00:00Z], published_by: "op-2")
+
+      assert first.checksum == second.checksum
+      assert Definition.checksum(draft) == first.checksum
+    end
+
+    test "distinguishes members that would collide under a careless serialisation" do
+      {:ok, a} = Definition.new(Keyword.merge(@plain, slug: "a_b", kind: :c))
+      {:ok, b} = Definition.new(Keyword.merge(@plain, slug: "a", kind: :b_c))
+
+      refute Definition.checksum(a) == Definition.checksum(b)
+    end
+  end
+
+  defp published_or_raise(draft) do
+    {:ok, published, _warnings} = Definition.publish(draft)
+    published
+  end
+end

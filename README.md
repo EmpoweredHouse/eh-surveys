@@ -4,9 +4,11 @@ Surveys and forms for Elixir: versioned definitions, answer-driven branching,
 delta-fill for returning respondents — and an **optional** tier of evidentiary
 guarantees for the forms that need to be provable.
 
-> **Status: pre-alpha, nothing is implemented yet.** The specifications are
-> being written before the code, deliberately, because the canonical byte
-> encoding cannot be changed once records exist. See `IMPLEMENTATION.md`.
+> **Status: pre-alpha, and nothing here is usable yet.** The specifications
+> were written before the code, deliberately, because the canonical byte
+> encoding cannot be changed once records exist. They are now frozen, and the
+> implementation has started: definitions and the assurance ladder exist, the
+> canonicaliser does not. See `IMPLEMENTATION.md`.
 
 ## The idea
 

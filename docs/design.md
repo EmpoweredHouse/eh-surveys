@@ -68,11 +68,14 @@ guide, not a footnote, because it looks reversible and is not.
 ### 1.4 Assurance and the legal gate are orthogonal
 
 Two different questions, and conflating them is a real bug. `assurance` is what
-the library **provides**; `signature_mode` plus `tablet_signature_allowed` is
-what the document's governing rule **requires**. `Assurance.satisfies?/2` is the
-check, enforced at completion, at the store and at the API. A `:plain` survey
-passes trivially; a wet-ink-only document fails at every level, because the
-requirement is physical.
+the library **provides**; `signature_required` is what the document's governing
+rule **requires** — one field, taking `:none`, `:electronic`, `:handwritten` or
+`:wet_ink` (`docs/adr/0007`, which settled a disagreement between this section
+and §2.2). `Assurance.satisfies?/2` is the check, at publish and again at
+completion, at the store and at the API. A `:plain` survey passes trivially; a
+document demanding a signature cannot be honoured below `:signed`; and a
+wet-ink-only document fails at every level, because the requirement is physical
+and a library that accepted it would be implying it had met it.
 
 ---
 

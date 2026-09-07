@@ -1,21 +1,30 @@
-# EhSurveys
+# eh_surveys
 
-**TODO: Add description**
+The core library: versioned definitions, answer-driven branching, and an
+optional tier of evidentiary guarantees. **Zero runtime dependencies**, at
+every assurance level — a CI job builds this package and runs its whole suite
+with no optional package present.
 
-## Installation
+Pre-alpha, and not yet published to Hex. The repository root README explains
+what this is and what it deliberately is not; `IMPLEMENTATION.md` there tracks
+what exists so far.
 
-If [available in Hex](https://hex.pm/docs/publish), the package can be installed
-by adding `eh_surveys` to your list of dependencies in `mix.exs`:
+## What is here so far
 
-```elixir
-def deps do
-  [
-    {:eh_surveys, "~> 0.1.0"}
-  ]
-end
-```
+- `EhSurveys.Assurance` — the five levels, their ordering, and what each costs
+- `EhSurveys.Definition` — a draft or a frozen published version, and the
+  draft / publish / restore / duplicate lifecycle
+- `EhSurveys.Gate` — how strongly a question is required
+- `EhSurveys.Config` — configuration, resolved once into a struct
 
-Documentation can be generated with [ExDoc](https://github.com/elixir-lang/ex_doc)
-and published on [HexDocs](https://hexdocs.pm). Once published, the docs can
-be found at <https://hexdocs.pm/eh_surveys>.
+The canonical byte encoding and the flow evaluator are specified and frozen in
+`spec/` but not yet implemented; the conformance corpus in this suite is red on
+purpose until they are.
 
+## Running the gates
+
+    mix gates        # format, compile, credo, coverage, dialyzer
+
+## Licence
+
+Apache-2.0.

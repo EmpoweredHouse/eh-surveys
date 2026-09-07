@@ -1,0 +1,655 @@
+defmodule EhSurveys.Definition do
+  @moduledoc """
+  A survey definition: a draft you may edit, or a published version you may not.
+
+  A definition is identified by `slug` and `version`. Publishing freezes a
+  version forever, because a completed fill is pinned to the version it was
+  made against and a historical answer must never change meaning. There is
+  therefore no function that edits a published definition. Changing one means
+  producing a new draft from it — `draft_from/1` — and publishing that as the
+  next version.
+
+  ## The lifecycle
+
+      new/1 ──▶ draft ──publish/2──▶ published ──draft_from/1──▶ draft
+                                          │
+                                          ├──restore/2───▶ draft (same slug, next version)
+                                          └──duplicate/2─▶ draft (new slug, version 1)
+
+  `restore/2` brings an old version back as the next version rather than
+  reviving it in place: the old version stays exactly as it was answered.
+  `duplicate/2` starts a new document from an existing one, and takes a new
+  slug because a slug is an identity, not a name.
+
+  ## What must be decided rather than defaulted
+
+  `@enforce_keys` covers `:slug`, `:kind`, `:assurance` and
+  `:signature_required`. Each is a decision with no defensible default, so the
+  struct refuses to be built without one — a construction guarantee instead of
+  a validation rule that runs later, or does not.
+
+  `:validity` and `:retention` do default, to `nil`, and `nil` has a defined
+  meaning in both cases: no validity period, and no statutory retention. Those
+  are the common cases and they are not silent.
+
+  ## Assurance and the legal gate are two questions
+
+  `assurance` is what this library **provides** (`EhSurveys.Assurance`).
+  `signature_required` is what the document's governing rule **demands**. They
+  are orthogonal, and publishing checks the one relation between them: a
+  document that demands a signature cannot be honoured below `:signed`, and a
+  document that demands wet ink cannot be honoured at any level, because that
+  requirement is physical.
+
+  ## What is not here yet
+
+  Content — sections, questions, options, edges. Field types land in `M09` and
+  the flow graph in `M13`; the publish checks that need the graph, such as
+  reachability, land with the analyser in `M14`. Everything in this module is
+  structs and pure functions: no database, no processes, no I/O.
+  """
+
+  alias EhSurveys.Assurance
+  alias EhSurveys.Config
+
+  @enforce_keys [:slug, :kind, :assurance, :signature_required]
+
+  defstruct [
+    :slug,
+    :kind,
+    :assurance,
+    :signature_required,
+    :published_at,
+    :published_by,
+    :checksum,
+    version: 1,
+    status: :draft,
+    validity: nil,
+    retention: nil
+  ]
+
+  @identifier_pattern "^[a-z][a-z0-9_]{0,63}$"
+
+  @signature_rules [:none, :electronic, :handwritten, :wet_ink]
+
+  @checksum_serialisation "d1"
+
+  @checksum_algorithm "sha256"
+
+  @type status :: :draft | :published
+
+  @typedoc """
+  What the document's governing rule demands. Not what the library provides.
+
+    * `:none` — no signature is required.
+    * `:electronic` — any electronic signature satisfies the rule, including a
+      recorded consent.
+    * `:handwritten` — drawn geometry is required; a tablet capture satisfies it.
+    * `:wet_ink` — a physical signature on paper. No assurance level satisfies
+      this, and publishing refuses it rather than implying otherwise.
+  """
+  @type signature_rule :: :none | :electronic | :handwritten | :wet_ink
+
+  @typedoc "How long a completed fill stays valid. `nil` means indefinitely."
+  @type validity :: nil | {:days, pos_integer()}
+
+  @typedoc """
+  A retention obligation that outranks an erasure request. `nil` means none.
+  """
+  @type retention :: nil | {:statutory, pos_integer()}
+
+  @typedoc """
+  An error in the shape a changeset uses: a field, a message, and the values
+  the message interpolates. The message is never pre-formatted, so a host
+  translates it in the host's own domain.
+  """
+  @type error :: {atom(), {String.t(), keyword()}}
+
+  @type t :: %__MODULE__{
+          slug: String.t(),
+          kind: atom(),
+          assurance: Assurance.level(),
+          signature_required: signature_rule(),
+          published_at: DateTime.t() | nil,
+          published_by: String.t() | nil,
+          checksum: String.t() | nil,
+          version: pos_integer(),
+          status: status(),
+          validity: validity(),
+          retention: retention()
+        }
+
+  @doc """
+  Every signature rule a definition may declare.
+
+  ## Examples
+
+      iex> EhSurveys.Definition.signature_rules()
+      [:none, :electronic, :handwritten, :wet_ink]
+
+  """
+  @spec signature_rules() :: [signature_rule()]
+  def signature_rules, do: @signature_rules
+
+  @doc """
+  Builds a draft.
+
+  Raises `ArgumentError` when an enforced key is missing, and returns errors
+  for values it cannot accept. Publication fields cannot be supplied: a
+  definition becomes published by being published.
+
+  ## Examples
+
+      iex> {:ok, definition} = EhSurveys.Definition.new(
+      ...>   slug: "intake",
+      ...>   kind: :consent,
+      ...>   assurance: :signed,
+      ...>   signature_required: :handwritten
+      ...> )
+      iex> {definition.status, definition.version, definition.checksum}
+      {:draft, 1, nil}
+
+      iex> EhSurveys.Definition.new(
+      ...>   slug: "Intake Form",
+      ...>   kind: :consent,
+      ...>   assurance: :plain,
+      ...>   signature_required: :none
+      ...> )
+      {:error, [slug: {"must match %{pattern}", [pattern: "^[a-z][a-z0-9_]{0,63}$"]}]}
+
+  """
+  @spec new(keyword() | map()) :: {:ok, t()} | {:error, [error()]}
+  def new(attrs) do
+    definition = struct!(__MODULE__, attrs)
+
+    case validate(definition) ++ validate_unpublished(definition) do
+      [] -> {:ok, definition}
+      errors -> {:error, errors}
+    end
+  end
+
+  @doc """
+  Whether this definition is a frozen published version.
+
+  ## Examples
+
+      iex> {:ok, draft} = EhSurveys.Definition.new(
+      ...>   slug: "intake", kind: :survey, assurance: :plain, signature_required: :none)
+      iex> EhSurveys.Definition.published?(draft)
+      false
+
+  """
+  @spec published?(t()) :: boolean()
+  def published?(%__MODULE__{status: status}), do: status == :published
+
+  @doc """
+  Whether this definition is an editable draft.
+
+  ## Examples
+
+      iex> {:ok, draft} = EhSurveys.Definition.new(
+      ...>   slug: "intake", kind: :survey, assurance: :plain, signature_required: :none)
+      iex> EhSurveys.Definition.draft?(draft)
+      true
+
+  """
+  @spec draft?(t()) :: boolean()
+  def draft?(%__MODULE__{} = definition), do: not published?(definition)
+
+  @doc """
+  Publishes a draft, freezing it.
+
+  Returns `{:ok, published, warnings}`. Warnings are in the same shape as
+  errors and never block: lowering the assurance level below the previous
+  version's is legitimate, and also the kind of thing somebody should be told
+  they did.
+
+  The checks that refuse:
+
+    * the definition is a draft, and its values are acceptable
+    * the level's external service is configured — `:timestamped` with no
+      timestamp client is refused **here**, naming the key to set and the
+      level to drop to. Discovering that while a respondent waits at a desk
+      is the wrong time, so it is never deferred to completion
+    * the legal gate is satisfiable at the declared level
+    * the previous version, when given, agrees on slug and precedes this one
+
+  ## Options
+
+    * `:config` — an `EhSurveys.Config` struct. Defaults to
+      `EhSurveys.Config.resolve/1`, which is the one place the application
+      environment is read.
+    * `:previous` — the previously published version of this slug, or `nil`.
+      Persistence lands in `M17`; until then the caller supplies it.
+    * `:published_at` — defaults to now, in UTC.
+    * `:published_by` — an opaque host reference for whoever published it.
+
+  ## Examples
+
+      iex> {:ok, draft} = EhSurveys.Definition.new(
+      ...>   slug: "intake", kind: :survey, assurance: :sealed, signature_required: :none)
+      iex> {:ok, published, []} = EhSurveys.Definition.publish(draft)
+      iex> {published.status, String.starts_with?(published.checksum, "d1-sha256:")}
+      {:published, true}
+
+      iex> {:ok, draft} = EhSurveys.Definition.new(
+      ...>   slug: "intake", kind: :consent, assurance: :timestamped,
+      ...>   signature_required: :handwritten)
+      iex> EhSurveys.Definition.publish(draft)
+      {:error,
+       [
+         assurance: {"level %{level} needs %{key} configured; configure it or drop to %{drop_to}",
+          [level: :timestamped, key: :timestamp_client, drop_to: :signed]}
+       ]}
+
+  """
+  @spec publish(t(), keyword()) :: {:ok, t(), [error()]} | {:error, [error()]}
+  def publish(definition, opts \\ [])
+
+  def publish(%__MODULE__{} = definition, opts) do
+    config = Keyword.get_lazy(opts, :config, fn -> Config.resolve() end)
+    previous = Keyword.get(opts, :previous)
+
+    errors =
+      validate_publishable(definition) ++
+        validate(definition) ++
+        validate_configured(definition, config) ++
+        validate_gate_satisfiable(definition) ++
+        validate_previous(definition, previous)
+
+    case errors do
+      [] -> {:ok, freeze(definition, opts), warnings(definition, previous)}
+      errors -> {:error, errors}
+    end
+  end
+
+  @doc """
+  A new editable draft of a published version, as the next version.
+
+  The published version is untouched: it is returned to nobody and modified
+  nowhere. Elixir makes that true by construction, and the suite asserts it
+  anyway, because the property is the point of the module.
+
+  ## Examples
+
+      iex> {:ok, draft} = EhSurveys.Definition.new(
+      ...>   slug: "intake", kind: :survey, assurance: :plain, signature_required: :none)
+      iex> {:ok, published, []} = EhSurveys.Definition.publish(draft)
+      iex> {:ok, next} = EhSurveys.Definition.draft_from(published)
+      iex> {next.slug, next.version, next.status, published.version}
+      {"intake", 2, :draft, 1}
+
+  """
+  @spec draft_from(t()) :: {:ok, t()} | {:error, [error()]}
+  def draft_from(%__MODULE__{} = definition) do
+    if published?(definition) do
+      {:ok, unpublish(definition, definition.slug, definition.version + 1)}
+    else
+      {:error, [status: {"is already a draft", []}]}
+    end
+  end
+
+  @doc """
+  Brings a superseded version back as a draft for the next version.
+
+  The slug is kept — it is the same document — and the version is one past the
+  version currently published, which the caller supplies because this module
+  reads no database. The old version stays exactly as it was answered, which
+  is why restoring is a new version rather than a revival in place.
+
+  ## Examples
+
+      iex> {:ok, draft} = EhSurveys.Definition.new(
+      ...>   slug: "intake", kind: :survey, assurance: :plain, signature_required: :none)
+      iex> {:ok, v1, []} = EhSurveys.Definition.publish(draft)
+      iex> {:ok, restored} = EhSurveys.Definition.restore(v1, 4)
+      iex> {restored.slug, restored.version, restored.status}
+      {"intake", 5, :draft}
+
+  """
+  @spec restore(t(), pos_integer()) :: {:ok, t()} | {:error, [error()]}
+  def restore(%__MODULE__{} = definition, current_version) do
+    errors =
+      cond do
+        not published?(definition) ->
+          [status: {"only a published version can be restored", []}]
+
+        not (is_integer(current_version) and current_version > 0) ->
+          [current_version: {"must be a positive integer", []}]
+
+        current_version < definition.version ->
+          [
+            current_version:
+              {"is behind version %{version}, which is being restored",
+               [version: definition.version]}
+          ]
+
+        true ->
+          []
+      end
+
+    case errors do
+      [] -> {:ok, unpublish(definition, definition.slug, current_version + 1)}
+      errors -> {:error, errors}
+    end
+  end
+
+  @doc """
+  A new document under a new slug, as a draft at version 1.
+
+  A copy under the same slug would be a new version of the same document, not
+  a new document, so the slug must differ. Whether the source was a draft or a
+  published version makes no difference to the copy.
+
+  ## Examples
+
+      iex> {:ok, draft} = EhSurveys.Definition.new(
+      ...>   slug: "intake", kind: :survey, assurance: :plain, signature_required: :none)
+      iex> {:ok, copy} = EhSurveys.Definition.duplicate(draft, "intake_paediatric")
+      iex> {copy.slug, copy.version, copy.status}
+      {"intake_paediatric", 1, :draft}
+
+      iex> {:ok, draft} = EhSurveys.Definition.new(
+      ...>   slug: "intake", kind: :survey, assurance: :plain, signature_required: :none)
+      iex> EhSurveys.Definition.duplicate(draft, "intake")
+      {:error, [slug: {"is the source's own slug; a new version is draft_from/1", []}]}
+
+  """
+  @spec duplicate(t(), String.t()) :: {:ok, t()} | {:error, [error()]}
+  def duplicate(%__MODULE__{} = definition, new_slug) do
+    errors =
+      cond do
+        not identifier?(new_slug) -> [slug: identifier_error()]
+        new_slug == definition.slug -> [slug: duplicate_slug_error()]
+        true -> []
+      end
+
+    case errors do
+      [] -> {:ok, unpublish(definition, new_slug, 1)}
+      errors -> {:error, errors}
+    end
+  end
+
+  @doc """
+  The checksum of a definition: a tagged digest over a canonical serialisation
+  of its declared members.
+
+  **It is not load-bearing.** Nothing verifies a submission with it. A
+  submission carries its own question text (`spec/canon-v1.md` §6.5.1), so a
+  record is verifiable without the definition it was made against, and a
+  checksum that disagreed with a stored record would say nothing about that
+  record's integrity. What it is for is narrower and honest: detecting that two
+  definition rows claiming to be the same version are not.
+
+  It is **not** the `canon-v1` encoding. That encoding is for payloads, is
+  frozen, and arrives in `M11`; this serialisation is internal, which is why
+  the checksum names it: `d1-sha256:<hex>`. When content joins the
+  serialisation the tag changes, and a checksum computed under the old tag
+  stays readable as what it was.
+
+  Covered: `slug`, `version`, `kind`, `assurance`, `signature_required`,
+  `validity`, `retention`. Not covered: `status`, `published_at`,
+  `published_by`, and the checksum itself — publication circumstances are not
+  the definition.
+
+  ## Examples
+
+      iex> {:ok, a} = EhSurveys.Definition.new(
+      ...>   slug: "intake", kind: :survey, assurance: :plain, signature_required: :none)
+      iex> {:ok, b} = EhSurveys.Definition.new(
+      ...>   slug: "intake", kind: :survey, assurance: :sealed, signature_required: :none)
+      iex> EhSurveys.Definition.checksum(a) == EhSurveys.Definition.checksum(a)
+      true
+      iex> EhSurveys.Definition.checksum(a) == EhSurveys.Definition.checksum(b)
+      false
+
+  """
+  @spec checksum(t()) :: String.t()
+  def checksum(%__MODULE__{} = definition) do
+    digest =
+      definition
+      |> serialise()
+      |> then(&:crypto.hash(:sha256, &1))
+      |> Base.encode16(case: :lower)
+
+    "#{@checksum_serialisation}-#{@checksum_algorithm}:#{digest}"
+  end
+
+  # The serialisation is a member per line, `name=value`, members in byte order
+  # of their names. Values are drawn from constrained alphabets — an identifier,
+  # an atom from a closed set, an integer — so no escaping question arises, and
+  # a member whose value could not be constrained is not in here.
+  defp serialise(%__MODULE__{} = definition) do
+    [
+      {"assurance", to_string(definition.assurance)},
+      {"kind", to_string(definition.kind)},
+      {"retention", serialise_tuple(definition.retention)},
+      {"signature_required", to_string(definition.signature_required)},
+      {"slug", definition.slug},
+      {"validity", serialise_tuple(definition.validity)},
+      {"version", Integer.to_string(definition.version)}
+    ]
+    |> Enum.sort_by(&elem(&1, 0))
+    |> Enum.map(fn {name, value} -> [name, "=", value, "\n"] end)
+    |> then(&[@checksum_serialisation, "\n" | &1])
+  end
+
+  defp serialise_tuple(nil), do: "none"
+  defp serialise_tuple({unit, amount}), do: "#{unit}:#{amount}"
+
+  defp freeze(%__MODULE__{} = definition, opts) do
+    published = %{
+      definition
+      | status: :published,
+        published_at: Keyword.get_lazy(opts, :published_at, fn -> DateTime.utc_now() end),
+        published_by: Keyword.get(opts, :published_by)
+    }
+
+    %{published | checksum: checksum(published)}
+  end
+
+  defp unpublish(%__MODULE__{} = definition, slug, version) do
+    %{
+      definition
+      | slug: slug,
+        version: version,
+        status: :draft,
+        published_at: nil,
+        published_by: nil,
+        checksum: nil
+    }
+  end
+
+  defp warnings(%__MODULE__{}, nil), do: []
+
+  defp warnings(%__MODULE__{} = definition, %__MODULE__{} = previous) do
+    if Assurance.compare(definition.assurance, previous.assurance) == :lt do
+      [
+        assurance:
+          {"%{level} is lower than version %{version}, which is %{previous}",
+           [level: definition.assurance, version: previous.version, previous: previous.assurance]}
+      ]
+    else
+      []
+    end
+  end
+
+  defp validate(%__MODULE__{} = definition) do
+    Enum.concat([
+      validate_slug(definition),
+      validate_version(definition),
+      validate_kind(definition),
+      validate_assurance(definition),
+      validate_signature_required(definition),
+      validate_validity(definition),
+      validate_retention(definition)
+    ])
+  end
+
+  defp validate_slug(%__MODULE__{slug: slug}) do
+    if identifier?(slug), do: [], else: [slug: identifier_error()]
+  end
+
+  defp validate_version(%__MODULE__{version: version}) do
+    if is_integer(version) and version > 0 do
+      []
+    else
+      [version: {"must be a positive integer", []}]
+    end
+  end
+
+  # `kind` is a host-chosen classification and this library never interprets it.
+  # It is constrained to an identifier for two reasons that are not semantics:
+  # it is a queryable column, and it is inside the checksum serialisation.
+  defp validate_kind(%__MODULE__{kind: kind}) do
+    if is_atom(kind) and not is_nil(kind) and identifier?(Atom.to_string(kind)) do
+      []
+    else
+      [kind: {"must be an atom matching %{pattern}", [pattern: @identifier_pattern]}]
+    end
+  end
+
+  defp validate_assurance(%__MODULE__{assurance: assurance}) do
+    if Assurance.level?(assurance) do
+      []
+    else
+      [assurance: {"must be one of %{levels}", [levels: Assurance.levels()]}]
+    end
+  end
+
+  defp validate_signature_required(%__MODULE__{signature_required: rule}) do
+    if rule in @signature_rules do
+      []
+    else
+      [signature_required: {"must be one of %{rules}", [rules: @signature_rules]}]
+    end
+  end
+
+  defp validate_validity(%__MODULE__{validity: nil}), do: []
+
+  defp validate_validity(%__MODULE__{validity: {:days, days}}) when is_integer(days) and days > 0,
+    do: []
+
+  defp validate_validity(%__MODULE__{}) do
+    [validity: {"must be nil or %{shape}", [shape: "{:days, positive integer}"]}]
+  end
+
+  defp validate_retention(%__MODULE__{retention: nil}), do: []
+
+  defp validate_retention(%__MODULE__{retention: {:statutory, years}})
+       when is_integer(years) and years > 0,
+       do: []
+
+  defp validate_retention(%__MODULE__{}) do
+    [retention: {"must be nil or %{shape}", [shape: "{:statutory, positive integer}"]}]
+  end
+
+  defp validate_unpublished(%__MODULE__{} = definition) do
+    published = [
+      status: definition.status != :draft,
+      published_at: not is_nil(definition.published_at),
+      published_by: not is_nil(definition.published_by),
+      checksum: not is_nil(definition.checksum)
+    ]
+
+    for {field, true} <- published do
+      {field, {"is set by publish/2 and cannot be supplied", []}}
+    end
+  end
+
+  defp validate_publishable(%__MODULE__{} = definition) do
+    if published?(definition) do
+      [
+        status:
+          {"version %{version} is already published; edit it with draft_from/1",
+           [version: definition.version]}
+      ]
+    else
+      []
+    end
+  end
+
+  defp validate_configured(%__MODULE__{assurance: assurance}, %Config{} = config) do
+    if Assurance.level?(assurance) do
+      for key <- Assurance.cost_profile(assurance).config_keys,
+          not Config.configured?(config, key) do
+        {:assurance,
+         {"level %{level} needs %{key} configured; configure it or drop to %{drop_to}",
+          [level: assurance, key: key, drop_to: Assurance.highest_free()]}}
+      end
+    else
+      []
+    end
+  end
+
+  # The one relation between what the rule demands and what the library
+  # provides. Wet ink is satisfied by nothing here, and saying so at publish is
+  # the only honest answer: the requirement is physical.
+  defp validate_gate_satisfiable(%__MODULE__{signature_required: :wet_ink}) do
+    [
+      signature_required:
+        {"%{rule} is a physical requirement that no assurance level satisfies", [rule: :wet_ink]}
+    ]
+  end
+
+  defp validate_gate_satisfiable(%__MODULE__{signature_required: rule, assurance: assurance})
+       when rule in [:electronic, :handwritten] do
+    if Assurance.level?(assurance) and Assurance.satisfies?(assurance, :signed) do
+      []
+    else
+      [
+        assurance:
+          {"%{level} cannot capture a signature; %{rule} needs at least %{needed}",
+           [level: assurance, rule: rule, needed: :signed]}
+      ]
+    end
+  end
+
+  defp validate_gate_satisfiable(%__MODULE__{}), do: []
+
+  defp validate_previous(%__MODULE__{}, nil), do: []
+
+  defp validate_previous(%__MODULE__{} = definition, %__MODULE__{} = previous) do
+    cond do
+      previous.slug != definition.slug ->
+        [
+          previous:
+            {"is version %{version} of %{slug}", [version: previous.version, slug: previous.slug]}
+        ]
+
+      definition.version <= previous.version ->
+        [
+          version:
+            {"must be past version %{version}, which is published", [version: previous.version]}
+        ]
+
+      true ->
+        []
+    end
+  end
+
+  # `spec/canon-v1.md` §5.1, matched without a regular expression: the pattern is
+  # frozen, the check is three clauses, and the library stays dependency-free of
+  # even its own compiled-regex lifecycle.
+  defp identifier?(<<first, rest::binary>>) when first in ?a..?z do
+    byte_size(rest) <= 63 and identifier_tail?(rest)
+  end
+
+  defp identifier?(_value), do: false
+
+  defp identifier_tail?(<<>>), do: true
+
+  defp identifier_tail?(<<char, rest::binary>>)
+       when char in ?a..?z or char in ?0..?9 or char == ?_,
+       do: identifier_tail?(rest)
+
+  defp identifier_tail?(_value), do: false
+
+  defp identifier_error do
+    {"must match %{pattern}", [pattern: @identifier_pattern]}
+  end
+
+  defp duplicate_slug_error do
+    {"is the source's own slug; a new version is draft_from/1", []}
+  end
+end

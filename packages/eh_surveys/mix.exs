@@ -27,8 +27,10 @@ defmodule EhSurveys.MixProject do
 
   # A library, not an application. Nothing is started on our behalf; a host adds
   # what it needs to its own supervision tree.
+  # `:crypto` is an OTP application, not a dependency: the definition checksum
+  # and the record digest are SHA-256, and the core-only gate stays green.
   def application do
-    [extra_applications: [:logger]]
+    [extra_applications: [:logger, :crypto]]
   end
 
   # RUNTIME DEPENDENCIES MUST STAY EMPTY. See the plan's zero-cost claim: the

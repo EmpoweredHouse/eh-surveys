@@ -3,8 +3,14 @@ defmodule EhSurveys do
   Surveys and forms: versioned definitions, answer-driven branching, and an
   optional tier of evidentiary guarantees on top.
 
-  Nothing here is implemented yet. The specifications this package must satisfy
-  are written first, and live outside it:
+  Pre-alpha. Definitions and the assurance ladder exist —
+  `EhSurveys.Definition`, `EhSurveys.Assurance`, `EhSurveys.Gate`,
+  `EhSurveys.Config`. Nothing that produces a record does: the canonical
+  encoding and the flow evaluator are specified and frozen, and not yet
+  implemented.
+
+  The specifications this package must satisfy were written first, and live
+  outside it:
 
     * `spec/canon-v1.md` — the canonical byte encoding, frozen on publication
     * `spec/flow-v1.md` — branching graph semantics and path recording

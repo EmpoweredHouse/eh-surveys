@@ -1,6 +1,6 @@
 # M09 — Field-type protocol and the type set
 
-Phase: 1 · Estimate: 3d · Status: todo · Depends on: M08
+Phase: 1 · Estimate: 3d · Status: in-progress · Depends on: M08
 
 ## Goal
 
