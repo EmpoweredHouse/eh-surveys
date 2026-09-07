@@ -252,6 +252,7 @@ output.
   "answers":         object   §6.4
   "assurance":       string   §6.2
   "canon":           string   §6.3
+  "channel":         string   §6.2.1
   "device_ref":      string | null
   "flow":            string   §6.3
   "identity_method": string
@@ -266,11 +267,28 @@ output.
 }
 ```
 
-**6.1.1** All fourteen members are always present (§4.1.6).
+**6.1.1** All fifteen members are always present (§4.1.6).
 
 **6.2** `assurance` is one of `plain`, `sealed`, `signed`, `timestamped`,
 `qualified`. It is inside the payload so that a record states its own level
 rather than depending on a database column that may have moved on.
+
+**6.2.1** `channel` names the **medium through which the form was presented** —
+an opaque identifier chosen by the host, such as a supervised kiosk, an ordinary
+browser session, a chat application, or a voice line. It is never null; a host
+with one medium still names it.
+
+**6.2.2** It is in the payload for the same reason the question text is (§6.5.1):
+the record must be self-sufficient. A form typed into a chat application and one
+signed on a supervised device in a waiting room are materially different
+evidence, and `identity_method` alone does not distinguish them — it says how the
+person was identified, not what they were looking at. A record that cannot state
+its own medium is incomplete, and no column outside the digest can repair that.
+
+**6.2.3** `channel` carries no semantics for this specification. It is not
+interpreted, validated against a list, or used to derive behaviour. What a host
+may present through a given medium is a matter for the host, not for the
+encoding.
 
 **6.3** `canon` is `canon-v1` and `flow` is the flow specification version the
 path was produced under. Both are inside the payload for the same reason: the
@@ -465,11 +483,32 @@ moved on and the record must show what the respondent actually saw.
 
 ---
 
-## 9. Obligations of a receiving server
+## 9. Producers, and the obligations of a receiving server
 
-**9.1** A server that receives a payload and its digest **MUST** compute the
-digest over the received bytes itself and compare. A digest supplied by a client
-detects transport corruption and nothing else.
+**9.0** The **producer** is whatever builds the bytes. Two topologies are
+equally legitimate and this specification is indifferent between them:
+
+**9.0.1 Client-side production.** An interactive client builds the bytes and the
+digest at the moment of completion, then transmits both. This is required where
+the medium demands offline operation, and it is what makes it possible to assert
+that the bytes correspond to what was on the screen at that moment.
+
+**9.0.2 Server-side production.** The server builds the bytes from answers it
+collected, and there is no client digest at all. This is the **only** possible
+topology for a medium that hosts no code of ours — a chat application, a
+messaging gateway, a voice line, or any interface reached through a third
+party's client. §9.1 to §9.4 then do not apply: there is nothing to compare
+against, because the producer and the verifier are the same process.
+
+**9.0.3** A record does not state which topology produced it, and does not need
+to. The bytes are identical either way, which is the point of specifying them.
+What the medium was is recorded in `channel` (§6.2.1), and how much weight that
+medium's evidence carries is a judgement for the reader, not a property of the
+encoding.
+
+**9.1** Where a client supplied the payload (§9.0.1), the server **MUST** compute
+the digest over the received bytes itself and compare. A digest supplied by a
+client detects transport corruption and nothing else.
 
 **9.2** A server **MUST NOT** trust a client-supplied digest as the stored
 digest. A modified client could otherwise store content that does not match its
@@ -565,7 +604,7 @@ authoritative examples are the conformance vectors.
 Input, presented in an arbitrary order with mixed normalisation:
 
     template  slug "intake", version 3
-    assurance sealed
+    assurance sealed, channel kiosk
     subject   "s_41c9", operator "op_7", device "kiosk-2"
     identity  session
     questions weight  — number,  required, label "Weight in kg"
@@ -578,21 +617,24 @@ Input, presented in an arbitrary order with mixed normalisation:
 Encoded output, as a single line with no whitespace, shown wrapped here for
 readability only:
 
-    {"answers":{"allergy":true,"weight":72.5},"assurance":"sealed","canon":
-    "canon-v1","device_ref":"kiosk-2","flow":"flow-v1","identity_method":
-    "session","ink":{},"operator_ref":"op_7","path":[{"edge":0,"outcome":
-    "answered","question":"allergy"},{"edge":0,"outcome":"answered",
-    "question":"weight"}],"questions":{"allergy":{"gate":"required","hint":
-    null,"label":"Any drug allergies?","options":null,"type":"boolean"},
-    "weight":{"gate":"required","hint":null,"label":"Weight in kg","options":
-    null,"type":"number"}},"signer_role":null,"subject_ref":"s_41c9",
-    "submitted_at":"2026-09-07T11:02:04.318Z","template":{"slug":"intake",
-    "version":3}}
+    {"answers":{"allergy":true,"weight":72.5},"assurance":"sealed",
+    "canon":"canon-v1","channel":"kiosk","device_ref":"kiosk-2",
+    "flow":"flow-v1","identity_method":"session","ink":{},
+    "operator_ref":"op_7","path":[{"edge":0,"outcome":"answered",
+    "question":"allergy"},{"edge":0,"outcome":"answered",
+    "question":"weight"}],"questions":{"allergy":{"gate":"required",
+    "hint":null,"label":"Any drug allergies?","options":null,
+    "type":"boolean"},"weight":{"gate":"required","hint":null,
+    "label":"Weight in kg","options":null,"type":"number"}},
+    "signer_role":null,"subject_ref":"s_41c9",
+    "submitted_at":"2026-09-07T11:02:04.318Z",
+    "template":{"slug":"intake","version":3}}
 
 Note in particular: `answers` precedes `assurance` and both precede `canon`, by
 byte order (§4.1.3); `72.5` is encoded per §3.3.7 with its trailing zeros
 removed; `ink` is `{}` rather than absent (§6.7.5); `hint` and `options` are
-present and `null` rather than omitted (§4.1.6); and the last step carries edge
+present and `null` rather than omitted (§4.1.6); `channel` sorts between
+`canon` and `device_ref` by byte order; and the last step carries edge
 `0` — the ordinal of its default edge to the terminal — rather than null
 (§6.6.1).
 
@@ -612,7 +654,7 @@ something this document does not require, or has found something it should.
 | Objects and key order | 4.1.1–4.1.6 |
 | Arrays | 4.2.1–4.2.2 |
 | Keys | 5.1–5.3 |
-| Payload shape | 6.1–6.3 |
+| Payload shape | 6.1–6.3 (incl. 6.2.1–6.2.3) |
 | Answers per type | 6.4–6.4.3 |
 | Questions | 6.5–6.5.4 |
 | Path | 6.6–6.6.5 (incl. 6.6.1.1–6.6.1.2) |
@@ -621,4 +663,4 @@ something this document does not require, or has found something it should.
 | Template | 6.9 |
 | Digest and tagging | 7.1–7.5 |
 | Verification | 8.1–8.3 |
-| Server obligations | 9.1–9.4 |
+| Producers and server obligations | 9.0–9.4 |

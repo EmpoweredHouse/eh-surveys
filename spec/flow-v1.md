@@ -511,6 +511,18 @@ screen showed.
 obtain an outcome for each and **MUST** record them in traversal order, not in
 screen order.
 
+**10.4** A medium able to present only **one** node at a time — a chat
+application, a messaging gateway, a voice line — is fully supported and requires
+nothing of this document beyond what is already written. That is a consequence of
+§3.1.1: because a node is exactly one question, a strictly sequential medium is
+the *simplest* case rather than a special one, and a page-oriented screen is the
+elaboration.
+
+**10.5** Nothing in this document requires the presenting medium to run code
+supplied by the implementation. Where it cannot — a third party's client — the
+sequence is driven server-side and the path is recorded there, unchanged.
+See `canon-v1.md` §9.0.2.
+
 ---
 
 ## 11. Change policy
@@ -646,4 +658,4 @@ ordinal 1, which identifies the `declined` ending.
 | Shuffle groups | 7.1–7.6 |
 | Syntax compilation | 8.1–8.5 |
 | Publish analysis | 9.1–9.4.2 |
-| Presentation boundary | 10.1–10.3 |
+| Presentation boundary | 10.1–10.5 |

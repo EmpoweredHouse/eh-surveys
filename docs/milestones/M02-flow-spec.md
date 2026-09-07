@@ -116,3 +116,22 @@ a guarded last edge, a node with no outgoing edges, and a cycle.
 The evaluator was deliberately not committed. Implementation is `M13`, and
 keeping a private one invites writing the vectors to match it rather than the
 specification.
+
+## Amendment, 2026-09-07 — after an audit against a non-browser medium
+
+Both specs were amended before the corpus was frozen; see `docs/adr/0004`.
+
+- `canon-v1.md` gained a **`channel`** member (15 members now, 111 clauses), so a
+  record states the medium it was presented through. Appendix A regenerated and
+  re-verified byte-exact at 651 bytes, and `channel` sorts between `canon` and
+  `device_ref` as byte order requires.
+- `canon-v1.md` §9 was rewritten as §9.0–9.4 to name **two producer topologies**.
+  It had assumed a client always builds the payload; for a medium hosting none of
+  our code, server-side production is the only possibility.
+- `flow-v1.md` gained §10.4–10.5 (101 clauses now): a medium presenting one node
+  at a time is the *simplest* case, not a special one, and nothing requires the
+  presenting medium to run our code.
+
+Recorded here rather than only in the ADR because these are amendments to
+documents this milestone declared done, and a milestone that quietly changes its
+own deliverable afterwards is how a tracker starts lying.
