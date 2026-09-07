@@ -16,8 +16,8 @@ in a specific way. The index lists everything so scope stays visible.
 | ID | Milestone | Phase | Est. | Status | Closed by |
 |---|---|---|---|---|---|
 | `M00` | Repo, monorepo wiring, CI spine and gates | 0 | 2d | done | (initial commit) |
-| `M01` | Write `spec/canon-v1.md` | 0 | 2d | **→ current** | |
-| `M02` | Write `spec/flow-v1.md` | 0 | 2d | todo | |
+| `M01` | Write `spec/canon-v1.md` | 0 | 2d | done | |
+| `M02` | Write `spec/flow-v1.md` | 0 | 2d | **→ current** | |
 | `M03` | Vector corpus, runners red in both languages | 0 | 2d | todo | |
 | `M04` | JS canonicalizer + sha256 with fallback | 1 | 3d | todo | |
 | `M05` | JS flow evaluator | 1 | 3d | todo | |

@@ -1,6 +1,6 @@
 # M01 — Write `spec/canon-v1.md`
 
-Phase: 0 · Estimate: 2d · Status: todo · Depends on: M00
+Phase: 0 · Estimate: 2d · Status: done · Depends on: M00
 
 ## Goal
 
@@ -28,25 +28,62 @@ Out: the branching semantics (`M02`), any code, any vectors (`M03`).
 
 ## Definition of done
 
-- [ ] Every rule is a numbered clause that a vector can cite
-- [ ] The payload shape is exhaustive: no field described as "and so on"
-- [ ] Key ordering, NFC normalisation, integer and non-integer number formatting,
+- [x] Every rule is a numbered clause that a vector can cite
+- [x] The payload shape is exhaustive: no field described as "and so on"
+- [x] Key ordering, NFC normalisation, integer and non-integer number formatting,
       coordinate precision and timestamp format each have a clause and an example
-- [ ] It states that `questions` carries option and gate text, not only labels,
+- [x] It states that `questions` carries option and gate text, not only labels,
       and says why
-- [ ] It states that the traversed path is part of the payload, and why blank
+- [x] It states that the traversed path is part of the payload, and why blank
       would otherwise be ambiguous between not-shown, skipped and refused
-- [ ] It states that the hash is algorithm-tagged from the first record
-- [ ] It states that `assurance` is inside the payload
-- [ ] The server rule is unambiguous: verify the hash over received bytes,
+- [x] It states that the hash is algorithm-tagged from the first record
+- [x] It states that `assurance` is inside the payload
+- [x] The server rule is unambiguous: verify the hash over received bytes,
       independently re-canonicalise as a conformance check, and log divergence
       **without rejecting**
-- [ ] `jsonb` is named as forbidden for canonical bytes, with the reason
-- [ ] Why not RFC 8785 is answered in one paragraph
-- [ ] A reviewer who is not an Elixir developer can follow it
+- [x] `jsonb` is named as forbidden for canonical bytes, with the reason
+- [x] Why not RFC 8785 is answered in one paragraph
+- [x] A reviewer who is not an Elixir developer can follow it
 
 ## Verify
 
 Hand it to someone who has not read the plan and ask them what bytes a given
 answer set produces. If they have to ask a question that the document should have
 answered, it is not done.
+
+## Decisions taken
+
+- **102 numbered clauses**, indexed by area in Appendix B so a vector can cite
+  one. A clause with no vector citing it is a corpus gap; a vector citing no
+  clause has either found something or is testing a non-requirement.
+
+- **Three defects in the reference routine were found by measuring it**, not by
+  reading it, and all three are now pinned normatively. Recorded with their
+  evidence in `docs/adr/0003`. The consequential one: the two runtimes' default
+  rounding functions disagree on negative halves, which is reachable through any
+  negative numeric answer. The spec rounds the magnitude and reapplies the sign.
+
+- **Decimals never pass through a float formatter.** Scale 4, carried as a scaled
+  integer, rendered by integer arithmetic. The two platforms' formatters agreed
+  on every value tested and the rule stands anyway, because agreement today is
+  not a guarantee and the integer path costs nothing.
+
+- **The payload shape is total.** All fourteen members are always present and an
+  unset value is explicitly null, so "absent" and "null" cannot be two encodings
+  of one state.
+
+- **Two gaps in my own draft were found while walking this checklist**, which is
+  the argument for the checklist. A `statement` node had no defined outcome, so a
+  fourth outcome `presented` was added; and a signature occupied a redundant null
+  slot in `answers`. Membership of `answers` and of `ink` is now stated as a
+  biconditional against the path rather than left to be inferred.
+
+- **The forbidden-column rule is written generically** ("structured-JSON column
+  type") rather than naming one database, because the spec must be implementable
+  outside any particular one.
+
+- Appendix A was verified **byte-exact** against a throwaway encoder — 636 bytes
+  from both. A wrong worked example in a frozen document is a defect, so it was
+  checked rather than eyeballed. The throwaway encoder was deliberately not
+  committed: the implementation is M04, and keeping a private one around would
+  invite writing the vectors to match it instead of the spec.
