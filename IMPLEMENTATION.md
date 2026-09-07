@@ -34,7 +34,7 @@ in a specific way. The index lists everything so scope stays visible.
 | `M16` | Migrations and the table set | 4 | 3d | todo | |
 | `M17` | `Store`/`DraftStore` and the conformance suite | 4 | 3d | todo | |
 | `M18` | `Access`, `Grant`, invitations | 4 | 3d | todo | |
-| `M19` | `Descriptor` and the JSON API | 4 | 3d | todo | |
+| `M19` | `Runner`, `Channel`, `Descriptor` and the JSON API | 4 | 4d | todo | |
 | `M20` | `verify`, `orphans`, erasure wiring | 4 | 2d | todo | |
 | `M21` | Signers and the category gate | 5 | 3d | todo | |
 | `M22` | Evidence bundle | 5 | 3d | todo | |
