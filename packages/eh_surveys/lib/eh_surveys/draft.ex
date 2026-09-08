@@ -50,9 +50,10 @@ defmodule EhSurveys.Draft do
       iex> alias EhSurveys.{Definition, Draft, FieldType, Question}
       iex> {:ok, definition} = Definition.new(
       ...>   slug: "intake", kind: :survey, assurance: :plain, signature_required: :none)
-      iex> {:ok, published, []} = Definition.publish(definition)
       iex> {:ok, question} = Question.new(%{
       ...>   key: "notes", label: "Anything else?", gate: :optional, type: %FieldType.Text{}})
+      iex> definition = %{definition | questions: [question], entry: question.key, edges: %{question.key => [%{target: {:terminal, "done"}}]}}
+      iex> {:ok, published, []} = Definition.publish(definition)
       iex> {:ok, draft} = Draft.new(%{
       ...>   definition: published, questions: [question], ttl: {:hours, 2}})
       iex> {:ok, draft} = Draft.put_answer(draft, "notes", "thank you")
@@ -242,9 +243,10 @@ defmodule EhSurveys.Draft do
       iex> alias EhSurveys.{Definition, Draft, FieldType, Question}
       iex> {:ok, definition} = Definition.new(
       ...>   slug: "intake", kind: :survey, assurance: :plain, signature_required: :none)
-      iex> {:ok, published, []} = Definition.publish(definition)
       iex> {:ok, question} = Question.new(%{
       ...>   key: "notes", label: "Notes", gate: :optional, type: %FieldType.Text{}})
+      iex> definition = %{definition | questions: [question], entry: question.key, edges: %{question.key => [%{target: {:terminal, "done"}}]}}
+      iex> {:ok, published, []} = Definition.publish(definition)
       iex> {:ok, draft} = Draft.new(%{
       ...>   definition: published, questions: [question],
       ...>   expires_at: ~U[2026-01-01 00:00:00Z], started_at: ~U[2025-12-31 23:00:00Z]})

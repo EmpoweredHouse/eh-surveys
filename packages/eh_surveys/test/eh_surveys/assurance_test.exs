@@ -130,7 +130,7 @@ defmodule EhSurveys.AssuranceTest do
   describe "below_current/2" do
     test "finds records sealed below the level their definition now declares" do
       {:ok, draft} =
-        EhSurveys.Definition.new(
+        EhSurveys.TestDefinition.new(
           slug: "intake",
           kind: :consent,
           assurance: :signed,

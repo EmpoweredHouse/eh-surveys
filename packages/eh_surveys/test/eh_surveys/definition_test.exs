@@ -10,8 +10,10 @@ defmodule EhSurveys.DefinitionTest do
     @moduledoc false
   end
 
-  @plain [slug: "satisfaction", kind: :survey, assurance: :plain, signature_required: :none]
-  @signed [slug: "consent", kind: :consent, assurance: :signed, signature_required: :handwritten]
+  @plain EhSurveys.TestDefinition.content() ++
+           [slug: "satisfaction", kind: :survey, assurance: :plain, signature_required: :none]
+  @signed EhSurveys.TestDefinition.content() ++
+            [slug: "consent", kind: :consent, assurance: :signed, signature_required: :handwritten]
 
   # The public surface, listed so that adding a function is a deliberate act.
   # The freezing test below applies every one of these to a published version.
@@ -116,7 +118,7 @@ defmodule EhSurveys.DefinitionTest do
                      status: :published,
                      published_at: DateTime.utc_now(),
                      published_by: "someone",
-                     checksum: "d1-sha256:0"
+                     checksum: "d2-sha256:0"
                    ]
                )
 
@@ -417,7 +419,10 @@ defmodule EhSurveys.DefinitionTest do
                retention: nil,
                published_at: published.published_at,
                published_by: "op-1",
-               checksum: published.checksum
+               checksum: published.checksum,
+               questions: published.questions,
+               entry: published.entry,
+               edges: published.edges
              }
 
       assert Definition.checksum(published) == published.checksum
@@ -550,7 +555,7 @@ defmodule EhSurveys.DefinitionTest do
       {:ok, draft} = Definition.new(@plain)
 
       assert Definition.checksum(draft) == Definition.checksum(draft)
-      assert ["d1", "sha256", digest] = String.split(Definition.checksum(draft), ["-", ":"])
+      assert ["d2", "sha256", digest] = String.split(Definition.checksum(draft), ["-", ":"])
       assert String.length(digest) == 64
       assert digest =~ ~r/^[0-9a-f]{64}$/
     end

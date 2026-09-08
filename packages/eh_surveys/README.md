@@ -30,6 +30,9 @@ what exists so far.
 - `EhSurveys.Flow` — the graph, the guard language and the three-valued
   evaluator; `compile/1` refuses a definition `flow-v1` §9.1 says must not be
   publishable, and `traverse/3` produces the path
+- `EhSurveys.Flow.Analysis` — whole-definition publish errors, conservative
+  warnings and a structural report; `Flow.Render` and `mix eh_surveys.graph`
+  make the compiled graph inspectable
 - `EhSurveys.Gate` — how strongly a question is required
 - `EhSurveys.Outcome` — answered, skipped, refused, presented
 - `EhSurveys.Validator` — the three shipped rules: length, range, pattern
@@ -39,6 +42,41 @@ what exists so far.
 The canonical byte encoding and the flow evaluator are both implemented, and
 the whole conformance corpus — 53 canon vectors and 30 flow vectors — runs in
 every `mix test`.
+
+## Authoring and inspecting a definition
+
+A draft may have incomplete content. Publication requires questions, an entry
+key and ordered edges; it refuses structural errors and returns warnings.
+
+```elixir
+defmodule MyApp.Forms.Feedback do
+  alias EhSurveys.{Definition, FieldType, Question}
+
+  def definition do
+    question = %Question{
+      key: "satisfied", label: "Were you satisfied?", gate: :optional,
+      type: %FieldType.Boolean{}
+    }
+
+    {:ok, draft} = Definition.new(
+      slug: "feedback", kind: :survey, assurance: :plain, signature_required: :none,
+      questions: [question], entry: "satisfied",
+      edges: %{"satisfied" => [%{target: {:terminal, "done"}}]}
+    )
+    draft
+  end
+end
+
+{:ok, published, warnings} =
+  EhSurveys.Definition.publish(MyApp.Forms.Feedback.definition())
+```
+
+Inspect the same definition with `mix eh_surveys.graph MyApp.Forms.Feedback`.
+The named project module is trusted code and must export `definition/0`.
+The report counts structural routes, ignoring guard feasibility. Its path count
+is an upper bound; satisfiability detection is deliberately incomplete and
+warnings never block publication. Published versions retain their content;
+editing begins with `Definition.draft_from/1`.
 
 ## Running the gates
 

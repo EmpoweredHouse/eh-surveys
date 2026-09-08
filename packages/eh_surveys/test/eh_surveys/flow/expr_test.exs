@@ -258,7 +258,7 @@ defmodule EhSurveys.Flow.ExprTest do
     end
 
     test "a boolean answer is not the number one" do
-      assert evaluate(["eq", "a", 1], %{"a" => true}) == false
+      assert_raise Error, fn -> evaluate(["eq", "a", 1], %{"a" => true}) end
     end
 
     test "date and time order as text, which is chronological for those forms" do
@@ -321,6 +321,37 @@ defmodule EhSurveys.Flow.ExprTest do
   describe "an absent guard" do
     test "is true, per §5.5.1" do
       assert Expr.evaluate(nil, %{}) == true
+    end
+  end
+
+  test "equality and membership reject incompatible values before selecting a route" do
+    for guard <- [["eq", "a", "x"], ["ne", "a", "x"], ["in", "a", ["x"]], ["not_in", "a", ["x"]]] do
+      assert_raise Error, fn -> evaluate(guard, %{"a" => 42}) end
+    end
+  end
+
+  test "a malformed options declaration returns an error" do
+    {:ok, expr} = Expr.parse(["eq", "a", "x"])
+    assert {:error, _} = Expr.check(expr, %{"a" => %{type: "select_one", options: 42}})
+  end
+
+  test "invariant exceptions do not disclose raw answers" do
+    for guard <- [["gt", "a", 1], ["eq", "a", 1], ["contains", "a", "x"]] do
+      error = assert_raise Error, fn -> evaluate(guard, %{"a" => "private medical answer"}) end
+      refute Exception.message(error) =~ "private medical answer"
+      assert Exception.message(error) =~ "string"
+    end
+  end
+
+  test "membership and containment check every value, including values after a match" do
+    assert_raise Error, fn -> evaluate(["in", "a", [1, "x"]], %{"a" => 1}) end
+
+    for answer <- [["x", 42], %{"row" => ["x", false]}] do
+      assert_raise Error, fn -> evaluate(["contains", "a", "x"], %{"a" => answer}) end
+    end
+
+    for answer <- [nil, [], %{}, :unsupported] do
+      assert_raise Error, fn -> evaluate(["eq", "a", "x"], %{"a" => answer}) end
     end
   end
 end

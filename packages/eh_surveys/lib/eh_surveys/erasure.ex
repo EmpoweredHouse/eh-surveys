@@ -78,6 +78,8 @@ defmodule EhSurveys.Erasure do
       iex> {:ok, definition} = Definition.new(
       ...>   slug: "consent", kind: :consent, assurance: :plain,
       ...>   signature_required: :none, retention: {:statutory, 7})
+      iex> question = %EhSurveys.Question{key: "a", label: "A", gate: :optional, type: %EhSurveys.FieldType.Boolean{}}
+      iex> definition = %{definition | questions: [question], entry: "a", edges: %{"a" => [%{target: {:terminal, "done"}}]}}
       iex> {:ok, published, []} = Definition.publish(definition)
       iex> Erasure.retained_until(published, ~U[2024-02-29 09:00:00Z])
       ~U[2031-02-28 09:00:00Z]

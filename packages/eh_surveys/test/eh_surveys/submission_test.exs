@@ -24,7 +24,7 @@ defmodule EhSurveys.SubmissionTest do
 
   defp fixture(assurance) do
     {:ok, definition} =
-      Definition.new(
+      EhSurveys.TestDefinition.new(
         slug: "intake",
         kind: :consent,
         assurance: assurance,
@@ -237,7 +237,12 @@ defmodule EhSurveys.SubmissionTest do
   describe "complete/2 refusals" do
     test "a definition that is not the one the draft pinned", %{sealed: sealed} do
       {:ok, other} =
-        Definition.new(slug: "other", kind: :survey, assurance: :sealed, signature_required: :none)
+        EhSurveys.TestDefinition.new(
+          slug: "other",
+          kind: :survey,
+          assurance: :sealed,
+          signature_required: :none
+        )
 
       {:ok, published, []} = Definition.publish(other)
 
@@ -248,7 +253,7 @@ defmodule EhSurveys.SubmissionTest do
 
     test "a definition that is a draft, or not a definition at all", %{sealed: sealed} do
       {:ok, unpublished} =
-        Definition.new(
+        EhSurveys.TestDefinition.new(
           slug: "intake",
           kind: :consent,
           assurance: :sealed,
@@ -476,7 +481,7 @@ defmodule EhSurveys.SubmissionTest do
       original = %{original | id: "sub_1"}
 
       {:ok, elsewhere} =
-        Definition.new(
+        EhSurveys.TestDefinition.new(
           slug: "elsewhere",
           kind: :survey,
           assurance: :sealed,

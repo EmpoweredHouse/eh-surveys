@@ -6,7 +6,6 @@ defmodule EhSurveys.FlowTest do
   alias EhSurveys.FieldType
   alias EhSurveys.Flow
   alias EhSurveys.Flow.Error
-  alias EhSurveys.Flow.Graph
   alias EhSurveys.Question
   alias EhSurveys.Submission
 
@@ -187,6 +186,7 @@ defmodule EhSurveys.FlowTest do
           entry: "a",
           nodes: %{
             "a" => %{
+              type: "signature",
               edges: [
                 %{guard: ["answered", "a"], target: {:terminal, "with"}},
                 %{target: {:terminal, "without"}}
@@ -302,14 +302,12 @@ defmodule EhSurveys.FlowTest do
       # two milestones joined: a path that had to be reshaped on the way into
       # the record is a path two pieces of code disagree about.
       {:ok, definition} =
-        Definition.new(
+        EhSurveys.TestDefinition.new(
           slug: "intake",
           kind: :consent,
           assurance: :sealed,
           signature_required: :none
         )
-
-      {:ok, published, []} = Definition.publish(definition)
 
       {:ok, allergy} =
         Question.new(%{
@@ -327,21 +325,21 @@ defmodule EhSurveys.FlowTest do
           type: %FieldType.Text{}
         })
 
-      graph =
-        graph!(%{
+      definition = %{
+        definition
+        | questions: [allergy, details],
           entry: "allergy",
-          nodes:
-            Graph.nodes(
-              %{
-                "allergy" => [
-                  %{guard: ["eq", "allergy", true], target: {:node, "allergy_details"}},
-                  %{target: {:terminal, "done"}}
-                ],
-                "allergy_details" => [%{target: {:terminal, "done"}}]
-              },
-              [allergy, details]
-            )
-        })
+          edges: %{
+            "allergy" => [
+              %{guard: ["eq", "allergy", true], target: {:node, "allergy_details"}},
+              %{target: {:terminal, "done"}}
+            ],
+            "allergy_details" => [%{target: {:terminal, "done"}}]
+          }
+      }
+
+      {:ok, published, _warnings} = Definition.publish(definition)
+      graph = EhSurveys.Flow.Analysis.run(published).graph
 
       {:ok, draft} =
         Draft.new(%{definition: published, questions: [allergy, details], ttl: {:hours, 2}})
@@ -363,6 +361,18 @@ defmodule EhSurveys.FlowTest do
 
       assert Submission.verify(submission) == :ok
       assert Submission.answers(submission) == traversal.answers
+    end
+  end
+
+  test "answered requires a value for a value-bearing node, including blocking nodes" do
+    for gate <- [:optional, :blocking] do
+      graph =
+        graph!(%{
+          entry: "a",
+          nodes: %{"a" => %{type: "boolean", gate: gate, edges: [%{target: {:terminal, "done"}}]}}
+        })
+
+      assert {:error, [answers: _]} = Flow.traverse(graph, %{}, %{"a" => :answered})
     end
   end
 end

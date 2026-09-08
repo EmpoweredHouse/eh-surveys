@@ -25,7 +25,7 @@ defmodule EhSurveys.PolicyTest do
     {slug, opts} = Keyword.pop(opts, :slug, "consent")
 
     {:ok, definition} =
-      Definition.new(
+      EhSurveys.TestDefinition.new(
         [slug: slug, kind: :consent, assurance: assurance, signature_required: :none] ++ opts
       )
 

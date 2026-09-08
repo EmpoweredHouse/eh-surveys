@@ -6,7 +6,7 @@ guarantees for the forms that have to be provable.
 
 > **Status: pre-alpha. Nothing here is usable yet, and no release exists.**
 > The two specifications and the conformance corpus are written and frozen;
-> the implementation is nine milestones into thirty-two, and phase 1 is complete. What exists today is
+> phase 1 is complete, and phase 2 now includes publish-time graph analysis. What exists today is
 > near the bottom of this file, and `IMPLEMENTATION.md` is the tracker.
 
 ## Why this exists

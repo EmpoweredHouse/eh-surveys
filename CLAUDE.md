@@ -77,7 +77,7 @@ Localised text is content and belongs in example data or locale files.
     mix gates                                  # format, compile, credo, coverage, dialyzer
     ./scripts/neutrality.sh                    # client-neutrality over the whole tree
     ./scripts/core-only.sh                     # the core builds with no runtime deps
-    ./scripts/conformance.sh                   # canon is green, flow is red for the right reason
+    ./scripts/conformance.sh                   # both canon and flow corpora must be green
     python3 scripts/vector-coverage.py         # regenerate spec/vectors/coverage.md
     python3 scripts/vector-coverage.py --check  # fail if it is stale, or a citation is unresolvable
 

@@ -77,6 +77,8 @@ defmodule EhSurveys.Policy do
       iex> {:ok, definition} = Definition.new(
       ...>   slug: "screening", kind: :survey, assurance: :plain,
       ...>   signature_required: :none, validity: {:days, 30})
+      iex> question = %EhSurveys.Question{key: "a", label: "A", gate: :optional, type: %EhSurveys.FieldType.Boolean{}}
+      iex> definition = %{definition | questions: [question], entry: "a", edges: %{"a" => [%{target: {:terminal, "done"}}]}}
       iex> {:ok, published, []} = Definition.publish(definition)
       iex> Policy.valid_until(published, ~U[2026-09-07 09:00:00Z])
       ~U[2026-10-07 09:00:00Z]
@@ -216,9 +218,10 @@ defmodule EhSurveys.Policy do
       iex> alias EhSurveys.{Definition, Draft, FieldType, Policy, Question}
       iex> {:ok, definition} = Definition.new(
       ...>   slug: "intake", kind: :survey, assurance: :plain, signature_required: :none)
-      iex> {:ok, published, []} = Definition.publish(definition)
       iex> {:ok, question} = Question.new(%{
       ...>   key: "notes", label: "Notes", gate: :optional, type: %FieldType.Text{}})
+      iex> definition = %{definition | questions: [question], entry: question.key, edges: %{question.key => [%{target: {:terminal, "done"}}]}}
+      iex> {:ok, published, []} = Definition.publish(definition)
       iex> {:ok, draft} = Draft.new(%{
       ...>   definition: published, questions: [question], ttl: {:hours, 1},
       ...>   started_at: ~U[2026-09-07 09:00:00Z]})

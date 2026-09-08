@@ -312,6 +312,7 @@ defmodule EhSurveys.Flow.Expr do
 
   def evaluate({:member, op, ref, list}, answers) do
     with {:ok, answer} <- fetch(answers, ref) do
+      Enum.each(list, &compatible!(answer, &1, ref))
       member? = Enum.any?(list, &equal?(answer, &1))
       if op == :in, do: member?, else: not member?
     end
@@ -444,7 +445,7 @@ defmodule EhSurveys.Flow.Expr do
 
   defp declared_options(_literals, nil, _ref), do: :ok
 
-  defp declared_options(literals, options, ref) do
+  defp declared_options(literals, options, ref) when is_list(options) do
     case Enum.filter(literals, &(is_binary(&1) and &1 not in options)) do
       [] ->
         :ok
@@ -455,6 +456,9 @@ defmodule EhSurveys.Flow.Expr do
           [literal: literal, ref: ref, options: options]}}
     end
   end
+
+  defp declared_options(_literals, options, ref),
+    do: {:error, {"the options of %{ref} must be a list", [ref: ref, options: options]}}
 
   defp kind(value) when is_boolean(value), do: :boolean
   defp kind(value) when is_integer(value), do: :integer
@@ -489,8 +493,15 @@ defmodule EhSurveys.Flow.Expr do
     end
   end
 
-  defp compare(:eq, answer, literal, _ref), do: equal?(answer, literal)
-  defp compare(:ne, answer, literal, _ref), do: not equal?(answer, literal)
+  defp compare(:eq, answer, literal, ref) do
+    compatible!(answer, literal, ref)
+    equal?(answer, literal)
+  end
+
+  defp compare(:ne, answer, literal, ref) do
+    compatible!(answer, literal, ref)
+    not equal?(answer, literal)
+  end
 
   defp compare(op, answer, literal, _ref)
        when op in @orderings and is_number(answer) and is_number(literal),
@@ -503,7 +514,7 @@ defmodule EhSurveys.Flow.Expr do
   defp compare(op, answer, literal, ref) do
     Error.raise!(
       "5.3.4",
-      "#{op} between #{inspect(answer)} and #{inspect(literal)} is undefined, " <>
+      "#{op} between #{category(answer)} and #{category(literal)} is undefined, " <>
         "and #{ref} should have been rejected when the graph was compiled"
     )
   end
@@ -512,6 +523,28 @@ defmodule EhSurveys.Flow.Expr do
   defp ordered(:lte, answer, literal), do: answer <= literal
   defp ordered(:gt, answer, literal), do: answer > literal
   defp ordered(:gte, answer, literal), do: answer >= literal
+
+  defp compatible!(answer, literal, _ref)
+       when (is_number(answer) and is_number(literal)) or
+              (is_boolean(answer) and is_boolean(literal)) or
+              (is_binary(answer) and is_binary(literal)),
+       do: :ok
+
+  defp compatible!(answer, literal, ref) do
+    Error.raise!(
+      "5.3.4",
+      "#{category(answer)} and #{category(literal)} for #{ref} have incompatible types; " <>
+        "the input should have been checked before the compiled guard was evaluated"
+    )
+  end
+
+  defp category(value) when is_binary(value), do: "string"
+  defp category(value) when is_number(value), do: "number"
+  defp category(value) when is_boolean(value), do: "boolean"
+  defp category(value) when is_list(value), do: "list"
+  defp category(value) when is_map(value), do: "map"
+  defp category(nil), do: "null"
+  defp category(_value), do: "unsupported value"
 
   # Numbers compare by value, per §4.3.4: an integer answer and a decimal
   # literal of the same magnitude are the same number. Everything else compares
@@ -523,18 +556,20 @@ defmodule EhSurveys.Flow.Expr do
 
   # §5.3.3. A grid answer is an object of row key to value, so what it
   # "includes" is what was chosen in its rows, not the row keys.
-  defp contains?(answer, literal, _ref) when is_list(answer),
-    do: Enum.any?(answer, &equal?(&1, literal))
+  defp contains?(answer, literal, ref) when is_list(answer) do
+    Enum.each(answer, &compatible!(&1, literal, ref))
+    Enum.any?(answer, &equal?(&1, literal))
+  end
 
-  defp contains?(answer, literal, _ref) when is_map(answer) do
-    answer |> Map.values() |> List.flatten() |> Enum.any?(&equal?(&1, literal))
+  defp contains?(answer, literal, ref) when is_map(answer) do
+    answer |> Map.values() |> List.flatten() |> contains?(literal, ref)
   end
 
   defp contains?(answer, literal, ref) do
     Error.raise!(
       "5.3.4",
-      "contains #{inspect(literal)} against the single-valued answer " <>
-        "#{inspect(answer)} for #{ref} is undefined, and should have been " <>
+      "contains #{category(literal)} against the single-valued answer " <>
+        "#{category(answer)} for #{ref} is undefined, and should have been " <>
         "rejected when the graph was compiled"
     )
   end

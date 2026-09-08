@@ -37,8 +37,8 @@ id: `M35` is a phase-3 milestone and is listed among them.
 | `M11` | **GATE** `complete/2`, Canonical, Integrity — the corpus must go green | 1 | 4d | done | |
 | `M12` | Ink, Policy, Erasure tombstones | 1 | 3d | done | |
 | `M13` | **GATE** Flow graph, Expr, three-valued evaluator — the flow corpus must go green | 2 | 4d | done | |
-| `M14` | Publish analyzer and `mix eh_surveys.graph` | 2 | 3d | **→ current** | |
-| `M15` | Gap-closure field types, validators, recorded shuffle | 2 | 3d | todo | |
+| `M14` | Publish analyzer and `mix eh_surveys.graph` | 2 | 3d | done | |
+| `M15` | Gap-closure field types, validators, recorded shuffle | 2 | 3d | **→ current** | |
 | `M16` | Migrations and the table set | 3 | 3d | todo | |
 | `M17` | `Store`/`DraftStore` and the conformance suite | 3 | 3d | todo | |
 | `M18` | `Access`, `Grant`, invitations | 3 | 3d | todo | |

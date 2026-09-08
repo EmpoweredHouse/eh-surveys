@@ -115,6 +115,11 @@ and is the mechanism schema-per-tenant hosts already use.
 
 ### 2.2 The decision: a normalised schema is the record
 
+The pure definition carries `questions`, `entry` and ordered `edges` before
+storage exists. Publication derives graph metadata from those questions and
+checks the whole definition; an empty draft cannot publish. Its internal d2
+checksum includes that content (ADR 0010).
+
 **Structure lives in tables. `jsonb` is confined to the five places in §2.4.**
 No row holds a whole survey, and no row holds a whole response.
 
@@ -401,7 +406,9 @@ protocol dispatch.
 **Immutable definitions make `:persistent_term` the right cache, with no
 invalidation logic at all.** A published definition never changes: no TTL, no
 versioned keys, no coherence bug possible. Reads are free, writes are expensive,
-and writes happen only on publish. Document the caveat rather than discover it: a
+and writes happen only on publish. M14 keeps analysis and publication pure;
+cache ownership, namespace and lifetime belong to the host/store integration
+(ADR 0010). Document the caveat rather than discover it: a
 write triggers a global scan, so publish is deliberately not a hot path.
 
 **The kiosk session is a process, and its idle timeout is a process timeout.** A

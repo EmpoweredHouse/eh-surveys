@@ -25,7 +25,7 @@ defmodule EhSurveys.DraftTest do
 
   setup do
     {:ok, definition} =
-      Definition.new(
+      EhSurveys.TestDefinition.new(
         slug: "intake",
         kind: :consent,
         assurance: :plain,
@@ -121,7 +121,12 @@ defmodule EhSurveys.DraftTest do
 
     test "refuses an unpublished definition: there is nothing to pin to", %{questions: questions} do
       {:ok, unpublished} =
-        Definition.new(slug: "intake", kind: :survey, assurance: :plain, signature_required: :none)
+        EhSurveys.TestDefinition.new(
+          slug: "intake",
+          kind: :survey,
+          assurance: :plain,
+          signature_required: :none
+        )
 
       assert Draft.new(%{definition: unpublished, questions: questions, ttl: {:hours, 1}}) ==
                {:error, [definition: {"must be published before it can be filled", []}]}

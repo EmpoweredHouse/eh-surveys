@@ -41,14 +41,17 @@ defmodule EhSurveys.Definition do
   document that demands wet ink cannot be honoured at any level, because that
   requirement is physical.
 
-  ## What is not here yet
+  ## Content and publication
 
-  Content — sections, questions, options, edges. Field types are
-  `EhSurveys.FieldType` and the graph is `EhSurveys.Flow.Graph`, but a
-  definition does not carry either yet: the publish checks that need the graph,
-  such as reachability, land with the analyser in `M14`, and that is the
-  milestone that joins them. Everything in this module is
-  structs and pure functions: no database, no processes, no I/O.
+  `questions` holds Question structs, `entry` names the first question, and
+  `edges` maps question keys to ordered lists of edge attributes. Draft content
+  may be incomplete; `Flow.Analysis.run/1` validates the whole definition at
+  publication. Every question must have edges and every edge source must have
+  a question. No outcome belongs in a definition: statement outcomes are
+  checked when a fill traverses it.
+
+  Everything here is pure: storage and cache ownership belong to the host
+  integration. See `Flow.Analysis` for the limits of publish-time analysis.
   """
 
   alias EhSurveys.Assurance
@@ -68,12 +71,15 @@ defmodule EhSurveys.Definition do
     version: 1,
     status: :draft,
     validity: nil,
-    retention: nil
+    retention: nil,
+    questions: [],
+    entry: nil,
+    edges: %{}
   ]
 
   @signature_rules [:none, :electronic, :handwritten, :wet_ink]
 
-  @checksum_serialisation "d1"
+  @checksum_serialisation "d2"
 
   @checksum_algorithm "sha256"
 
@@ -117,7 +123,10 @@ defmodule EhSurveys.Definition do
           version: pos_integer(),
           status: status(),
           validity: validity(),
-          retention: retention()
+          retention: retention(),
+          questions: [EhSurveys.Question.t()],
+          entry: String.t() | nil,
+          edges: map()
         }
 
   @doc """
@@ -229,13 +238,17 @@ defmodule EhSurveys.Definition do
 
       iex> {:ok, draft} = EhSurveys.Definition.new(
       ...>   slug: "intake", kind: :survey, assurance: :sealed, signature_required: :none)
+      iex> question = %EhSurveys.Question{key: "a", label: "A", gate: :optional, type: %EhSurveys.FieldType.Boolean{}}
+      iex> draft = %{draft | questions: [question], entry: "a", edges: %{"a" => [%{target: {:terminal, "done"}}]}}
       iex> {:ok, published, []} = EhSurveys.Definition.publish(draft)
-      iex> {published.status, String.starts_with?(published.checksum, "d1-sha256:")}
+      iex> {published.status, String.starts_with?(published.checksum, "d2-sha256:")}
       {:published, true}
 
       iex> {:ok, draft} = EhSurveys.Definition.new(
       ...>   slug: "intake", kind: :consent, assurance: :timestamped,
       ...>   signature_required: :handwritten)
+      iex> question = %EhSurveys.Question{key: "a", label: "A", gate: :optional, type: %EhSurveys.FieldType.Boolean{}}
+      iex> draft = %{draft | questions: [question], entry: "a", edges: %{"a" => [%{target: {:terminal, "done"}}]}}
       iex> EhSurveys.Definition.publish(draft)
       {:error,
        [
@@ -251,8 +264,11 @@ defmodule EhSurveys.Definition do
     previous = Keyword.get(opts, :previous)
 
     with {:ok, config} <- take_config(opts) do
+      analysis = EhSurveys.Flow.Analysis.run(definition)
+
       errors =
-        validate_publishable(definition) ++
+        analysis.errors ++
+          validate_publishable(definition) ++
           validate(definition) ++
           validate_options(opts) ++
           validate_configured(definition, config) ++
@@ -260,7 +276,7 @@ defmodule EhSurveys.Definition do
           validate_previous(definition, previous)
 
       case errors do
-        [] -> {:ok, freeze(definition, opts), warnings(definition, previous)}
+        [] -> {:ok, freeze(definition, opts), warnings(definition, previous) ++ analysis.warnings}
         errors -> {:error, errors}
       end
     end
@@ -277,6 +293,8 @@ defmodule EhSurveys.Definition do
 
       iex> {:ok, draft} = EhSurveys.Definition.new(
       ...>   slug: "intake", kind: :survey, assurance: :plain, signature_required: :none)
+      iex> question = %EhSurveys.Question{key: "a", label: "A", gate: :optional, type: %EhSurveys.FieldType.Boolean{}}
+      iex> draft = %{draft | questions: [question], entry: "a", edges: %{"a" => [%{target: {:terminal, "done"}}]}}
       iex> {:ok, published, []} = EhSurveys.Definition.publish(draft)
       iex> {:ok, next} = EhSurveys.Definition.draft_from(published)
       iex> {next.slug, next.version, next.status, published.version}
@@ -304,6 +322,8 @@ defmodule EhSurveys.Definition do
 
       iex> {:ok, draft} = EhSurveys.Definition.new(
       ...>   slug: "intake", kind: :survey, assurance: :plain, signature_required: :none)
+      iex> question = %EhSurveys.Question{key: "a", label: "A", gate: :optional, type: %EhSurveys.FieldType.Boolean{}}
+      iex> draft = %{draft | questions: [question], entry: "a", edges: %{"a" => [%{target: {:terminal, "done"}}]}}
       iex> {:ok, v1, []} = EhSurveys.Definition.publish(draft)
       iex> {:ok, restored} = EhSurveys.Definition.restore(v1, 4)
       iex> {restored.slug, restored.version, restored.status}
@@ -385,13 +405,14 @@ defmodule EhSurveys.Definition do
   definition rows claiming to be the same version are not.
 
   It is **not** the `canon-v1` encoding. That encoding is for payloads, is
-  frozen, and arrives in `M11`; this serialisation is internal, which is why
-  the checksum names it: `d1-sha256:<hex>`. When content joins the
-  serialisation the tag changes, and a checksum computed under the old tag
-  stays readable as what it was.
+  frozen, and implemented in `M11`; this serialisation is internal, which is why
+  the checksum names it: `d2-sha256:<hex>`. M14 changed the tag when content
+  joined the serialisation. Old d1 checksums remain identified by their old tag.
 
   Covered: `slug`, `version`, `kind`, `assurance`, `signature_required`,
-  `validity`, `retention`. Not covered: `status`, `published_at`,
+  `validity`, `retention`, `questions` (including field configuration), `entry`
+  and ordered `edges`. Encoding is deterministic Erlang external term format,
+  internal to this library; it is not a cross-language canon. Not covered: `status`, `published_at`,
   `published_by`, and the checksum itself — publication circumstances are not
   the definition.
 
@@ -418,27 +439,26 @@ defmodule EhSurveys.Definition do
     "#{@checksum_serialisation}-#{@checksum_algorithm}:#{digest}"
   end
 
-  # The serialisation is a member per line, `name=value`, members in byte order
-  # of their names. Values are drawn from constrained alphabets — an identifier,
-  # an atom from a closed set, an integer — so no escaping question arises, and
-  # a member whose value could not be constrained is not in here.
-  defp serialise(%__MODULE__{} = definition) do
-    [
-      {"assurance", to_string(definition.assurance)},
-      {"kind", to_string(definition.kind)},
-      {"retention", serialise_tuple(definition.retention)},
-      {"signature_required", to_string(definition.signature_required)},
-      {"slug", definition.slug},
-      {"validity", serialise_tuple(definition.validity)},
-      {"version", Integer.to_string(definition.version)}
-    ]
-    |> Enum.sort_by(&elem(&1, 0))
-    |> Enum.map(fn {name, value} -> [name, "=", value, "\n"] end)
-    |> then(&[@checksum_serialisation, "\n" | &1])
-  end
+  # Internal tagged ETF encoding. This is not the frozen submission canon.
+  # Deterministic map order and an explicit member list exclude publication
+  # circumstances and include every question configuration and edge ordinal.
+  defp serialise(definition) do
+    members =
+      Map.take(definition, [
+        :slug,
+        :version,
+        :kind,
+        :assurance,
+        :signature_required,
+        :validity,
+        :retention,
+        :questions,
+        :entry,
+        :edges
+      ])
 
-  defp serialise_tuple(nil), do: "none"
-  defp serialise_tuple({unit, amount}), do: "#{unit}:#{amount}"
+    [@checksum_serialisation, "\n", :erlang.term_to_binary(members, [:deterministic])]
+  end
 
   defp freeze(%__MODULE__{} = definition, opts) do
     published = %{

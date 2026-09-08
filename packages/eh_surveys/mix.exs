@@ -73,6 +73,7 @@ defmodule EhSurveys.MixProject do
 
   defp dialyzer do
     [
+      plt_add_apps: [:mix],
       plt_local_path: "priv/plts",
       plt_core_path: "priv/plts",
       flags: [:error_handling, :extra_return, :missing_return, :unmatched_returns]

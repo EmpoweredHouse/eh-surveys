@@ -107,7 +107,13 @@ defmodule EhSurveys.Flow.Graph do
   """
   @spec compile(map() | keyword()) :: {:ok, t()} | {:error, [error()]}
   def compile(attrs) do
-    attrs = Map.new(attrs)
+    case as_map(attrs) do
+      {:ok, attrs} -> compile_attributes(attrs)
+      :error -> {:error, [graph: {"must be a map or keyword list", []}]}
+    end
+  end
+
+  defp compile_attributes(attrs) do
     entry = Map.get(attrs, :entry)
     raw = Map.get(attrs, :nodes)
 

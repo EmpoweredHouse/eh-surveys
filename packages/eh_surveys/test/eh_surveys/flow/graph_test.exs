@@ -353,4 +353,10 @@ defmodule EhSurveys.Flow.GraphTest do
       assert Graph.reachable(graph, "not_a_node") == MapSet.new([])
     end
   end
+
+  test "malformed top-level graph attributes return errors" do
+    for attrs <- [nil, ["edges"], %URI{}] do
+      assert {:error, [graph: _]} = EhSurveys.Flow.compile(attrs)
+    end
+  end
 end

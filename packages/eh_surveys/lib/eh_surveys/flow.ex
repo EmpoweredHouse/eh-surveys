@@ -174,11 +174,20 @@ defmodule EhSurveys.Flow do
     node = Map.fetch!(graph.nodes, key)
     outcome = outcome(node, answers, outcomes)
 
-    case outcome_errors(node, outcome) do
+    case outcome_errors(node, outcome) ++ missing_answer(node, outcome, answers) do
       [] -> advance(graph, node, outcome, answers, outcomes, path, recorded)
       errors -> {:error, errors}
     end
   end
+
+  defp missing_answer(%Node{key: key, type: type}, :answered, answers)
+       when type not in ["statement", "signature"] do
+    if Map.has_key?(answers, key),
+      do: [],
+      else: [answers: {"%{node} is answered but has no value", [node: key]}]
+  end
+
+  defp missing_answer(_node, _outcome, _answers), do: []
 
   defp advance(graph, node, outcome, answers, outcomes, path, recorded) do
     recorded = record(recorded, node, outcome, answers)

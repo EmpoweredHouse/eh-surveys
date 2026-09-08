@@ -23,7 +23,7 @@ defmodule EhSurveys.ErasureTest do
 
   defp document(assurance, opts) do
     {:ok, definition} =
-      Definition.new(
+      EhSurveys.TestDefinition.new(
         [slug: "consent", kind: :consent, assurance: assurance, signature_required: :none] ++ opts
       )
 
@@ -248,7 +248,12 @@ defmodule EhSurveys.ErasureTest do
 
     test "the definition must be the one the record was made against", %{ordinary: ordinary} do
       {:ok, other} =
-        Definition.new(slug: "other", kind: :survey, assurance: :sealed, signature_required: :none)
+        EhSurveys.TestDefinition.new(
+          slug: "other",
+          kind: :survey,
+          assurance: :sealed,
+          signature_required: :none
+        )
 
       {:ok, published, []} = Definition.publish(other)
 
@@ -261,7 +266,7 @@ defmodule EhSurveys.ErasureTest do
 
     test "an unpublished definition, or none at all", %{ordinary: ordinary} do
       {:ok, unpublished} =
-        Definition.new(
+        EhSurveys.TestDefinition.new(
           slug: "consent",
           kind: :consent,
           assurance: :sealed,
@@ -279,7 +284,12 @@ defmodule EhSurveys.ErasureTest do
       # A tombstone answers "a record existed and is gone". A :plain record
       # with neither an id nor a digest would leave one that names nothing.
       {:ok, definition} =
-        Definition.new(slug: "c", kind: :consent, assurance: :plain, signature_required: :none)
+        EhSurveys.TestDefinition.new(
+          slug: "c",
+          kind: :consent,
+          assurance: :plain,
+          signature_required: :none
+        )
 
       {:ok, published, []} = Definition.publish(definition)
 

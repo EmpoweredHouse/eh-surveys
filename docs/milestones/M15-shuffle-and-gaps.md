@@ -1,6 +1,6 @@
 # M15 — Gap-closure field types, validators, recorded shuffle
 
-Phase: 2 · Estimate: 3d · Status: todo · Depends on: M14
+Phase: 2 · Estimate: 3d · Status: in-progress · Depends on: M14
 
 ## Goal
 
