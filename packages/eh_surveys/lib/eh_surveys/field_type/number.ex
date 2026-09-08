@@ -60,6 +60,18 @@ defmodule EhSurveys.FieldType.Number do
   end
 
   defimpl EhSurveys.FieldType do
+    def guard_operators(_field),
+      do: %{
+        eq: [:integer, :decimal],
+        ne: [:integer, :decimal],
+        lt: [:integer, :decimal],
+        lte: [:integer, :decimal],
+        gt: [:integer, :decimal],
+        gte: [:integer, :decimal],
+        in: [:integer, :decimal],
+        not_in: [:integer, :decimal]
+      }
+
     alias EhSurveys.FieldType.Number
     alias EhSurveys.Validator
 

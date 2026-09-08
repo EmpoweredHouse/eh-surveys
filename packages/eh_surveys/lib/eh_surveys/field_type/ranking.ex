@@ -61,6 +61,8 @@ defmodule EhSurveys.FieldType.Ranking do
   end
 
   defimpl EhSurveys.FieldType do
+    def guard_operators(_field), do: %{contains: [:string]}
+
     alias EhSurveys.FieldType.Option
 
     def name(_field), do: "ranking"

@@ -385,12 +385,21 @@ the library never talks to, buys nothing over a documented function to call.
 
 `EhSurveys.Descriptor.for(draft)` is the frontend contract: current node or page,
 each field's type, label, hint, gate, options and value, validation errors keyed
-by field, the shuffle order in effect, a progress estimate, and what to submit
+by field, a progress estimate, and what to submit
 next. **No markup, no CSS classes, no framework assumptions.** Its versioning
 differs from the payload's and the difference matters: the descriptor is
 presentation data under ordinary semver, the submitted payload is frozen forever.
 
 ---
+
+### 4.1 Author-defined order
+
+The library does not randomize questions or answer options. Traversal follows
+ordered definition edges and the existing guards; options retain author order.
+There are no shuffle groups, per-fill permutations, random sources or shuffle
+fields in the descriptor, definition or storage plan. This is a scope decision,
+not a deferred milestone (ADR 0011). The canonical record still preserves the
+actual presentation order, as canon-v1 requires.
 
 ## 5. Writing it as Elixir
 

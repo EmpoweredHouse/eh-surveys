@@ -6,8 +6,8 @@ defmodule EhSurveys.FieldType.SelectOne do
   The value is recorded, and the **labels travel with it** into the payload
   (§6.5.2): a record that said `"opt_2"` and nothing else would be unprovable
   the moment somebody re-worded the option. Presentation order is part of the
-  record too (§6.5.3), including where it was randomised — the order actually
-  presented is what is written.
+  record too (§6.5.3): options retain the order supplied by the author.
+  The library does not randomize questions or options.
 
   ## Examples
 
@@ -45,6 +45,9 @@ defmodule EhSurveys.FieldType.SelectOne do
   end
 
   defimpl EhSurveys.FieldType do
+    def guard_operators(_field),
+      do: %{eq: [:string], ne: [:string], in: [:string], not_in: [:string]}
+
     alias EhSurveys.FieldType.Option
 
     def name(_field), do: "select_one"

@@ -3,9 +3,8 @@ defmodule EhSurveys.Flow.Traversal do
   What a fill produced: the path, the terminal it ended at, and the answers
   that survive completion.
 
-  The path is ordered by presentation (`spec/flow-v1.md` §6.1.3), which is what
-  makes a shuffled order recordable without a member to record it (§7.3) and
-  what a renderer showing several nodes at once must still respect (§10.3).
+  The path is ordered by presentation (`spec/flow-v1.md` §6.1.3). A renderer
+  showing several nodes at once must still respect that order (§10.3).
 
   `answers` is **pruned**, per §6.4.2: exactly the keys on the path whose
   outcome is `:answered` and whose question solicits a value. §6.4.3 says why

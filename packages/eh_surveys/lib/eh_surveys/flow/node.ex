@@ -9,16 +9,17 @@ defmodule EhSurveys.Flow.Node do
 
   ## What a node knows about its question, and what it does not
 
-  Three things, all optional, and all of them only so that the guards *on this
+  Four things, all optional, and all of them only so that the guards *on this
   node's edges* and the outcome recorded *for this node* can be checked:
 
     * `type` — the stable field-type name, for §4.3.1's table
     * `options` — the declared option values, for §4.3.2
+    * `guard_operators` — validated FieldType compatibility data, for host types
     * `gate` — for §6.2.3, which forbids a blocking node from being skipped
 
   It does not hold the question. A label, a hint and a field-type struct belong
   to the definition, and duplicating them here would give a fill two sources
-  for the same fact. `EhSurveys.Flow.Graph.nodes/2` fills these three in from a
+  for the same fact. `EhSurveys.Flow.Graph.nodes/2` fills these values in from a
   list of `EhSurveys.Question`, which is the only place the two shapes meet.
 
   A node with `type: nil` is **untyped**, which is a real state while a form is
@@ -32,13 +33,14 @@ defmodule EhSurveys.Flow.Node do
 
   @enforce_keys [:key, :edges]
 
-  defstruct [:key, :edges, type: nil, options: nil, gate: nil]
+  defstruct [:key, :edges, type: nil, options: nil, gate: nil, guard_operators: nil]
 
   @type t :: %__MODULE__{
           key: String.t(),
           edges: [Edge.t()],
           type: String.t() | nil,
           options: [String.t()] | nil,
+          guard_operators: map() | nil,
           gate: Gate.t() | nil
         }
 end

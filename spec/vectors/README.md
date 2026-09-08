@@ -125,3 +125,20 @@ in the corpus; a vector citing no clause is either testing something the
 specifications do not require, or has found something they should. Current
 coverage and the known gaps are in `coverage.md`, regenerated rather than
 maintained by hand.
+
+### Point reduction ordering (canon-v1 §6.7.6)
+
+A payload fixture sees only the points submitted to the encoder. It cannot
+observe whether a producer later stores different points or reduces them again
+after taking the digest. This is an implementation obligation, classified in
+`scripts/vector-coverage.py`; the Ink and Submission suites exercise reduction
+and completion. The three other M15 canon vectors exercise an arbitrary host
+channel and rejection of point-level and capture-level signature dynamics.
+
+### Optional shuffle scope
+
+The Elixir library does not implement question or option randomization (ADR
+0011). The six flow-v1 §7 corpus gaps remain visible: the specification permits
+shuffle, but the library has removed it from scope. No shuffle fixture extension
+is provided, and no shuffle conformance is claimed. Recording array order is
+still required and exercised independently of randomization.

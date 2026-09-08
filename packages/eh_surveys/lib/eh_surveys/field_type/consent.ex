@@ -32,6 +32,8 @@ defmodule EhSurveys.FieldType.Consent do
   def from_config(_config), do: {:ok, %__MODULE__{}}
 
   defimpl EhSurveys.FieldType do
+    def guard_operators(_field), do: %{eq: [:boolean], ne: [:boolean]}
+
     def name(_field), do: "consent"
     def solicits_answer?(_field), do: true
     def options(_field), do: nil

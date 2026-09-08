@@ -27,6 +27,7 @@ NON_TESTABLE = {
     (r"^5\.2$", "rationale for the key alphabet"),
     (r"^6\.(2|3|4|5|6|9)$", "introduces a member whose behaviour its own sub-clauses carry"),
     (r"^6\.[0-9.]*[12]$", "rationale for a member's presence"),
+    (r"^6\.7\.6$", "reduction-before-encoding is a producer/storage ordering obligation; an encoding fixture cannot observe later storage or a second reduction"),
     (r"^7\.", "digest and tagging: the sha256 field exercises it; the policy half is prose"),
     (r"^8\.", "verification is an implementation obligation, not an encoding of a value"),
     (r"^9\.", "server and producer obligations: implementation behaviour"),
@@ -101,6 +102,10 @@ for spec in ("canon-v1", "flow-v1"):
               + ", ".join(unknown), ""]
         defects.append("%s: vectors cite clauses that do not exist: %s"
                        % (spec, ", ".join(unknown)))
+    if spec == "flow-v1":
+        L += ["Scope: this library does not implement optional shuffle (ADR 0011).",
+              "The six §7 clauses remain corpus gaps; removing the feature does not",
+              "make those clauses covered or untestable.", ""]
     if gap:
         L += ["Gaps:", ""] + ["- `%s`" % c for c in gap] + [""]
 L += ["## Totals", "",

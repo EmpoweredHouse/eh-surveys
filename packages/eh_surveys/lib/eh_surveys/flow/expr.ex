@@ -40,10 +40,9 @@ defmodule EhSurveys.Flow.Expr do
   for a type nobody stated. A published definition always states one, and
   `M14`'s analyser makes an unstated type an error at publish.
 
-  A type this table has no row for — one a host registered — is refused rather
-  than waved through, which is the fail-closed direction. `M15` moves the
-  question from this table onto the field type itself, and a host type becomes
-  usable in a guard then.
+  Built-in compatibility comes from the FieldType protocol. Host types supply
+  the same declarative operator map through graph metadata; an unknown name
+  without a declaration remains fail-closed. Evaluation is unchanged.
   """
 
   alias EhSurveys.Flow.Error
@@ -63,53 +62,6 @@ defmodule EhSurveys.Flow.Expr do
   @presence %{"answered" => :answered, "blank" => :blank}
 
   @orderings [:lt, :lte, :gt, :gte]
-
-  # §4.3.1, one row per question type. A cell the table marks `—` is simply
-  # absent here, so an operator a type does not support has no entry and is
-  # refused by the same lookup that finds the permitted literal kinds.
-  @booleans %{eq: [:boolean], ne: [:boolean]}
-
-  @strings %{eq: [:string], ne: [:string], in: [:string], not_in: [:string]}
-
-  @ordered_strings Map.merge(@strings, %{
-                     lt: [:string],
-                     lte: [:string],
-                     gt: [:string],
-                     gte: [:string]
-                   })
-
-  @numbers %{
-    eq: [:integer, :decimal],
-    ne: [:integer, :decimal],
-    lt: [:integer, :decimal],
-    lte: [:integer, :decimal],
-    gt: [:integer, :decimal],
-    gte: [:integer, :decimal],
-    in: [:integer, :decimal],
-    not_in: [:integer, :decimal]
-  }
-
-  @integers Map.new(@numbers, fn {op, _kinds} -> {op, [:integer]} end)
-
-  @multi_valued %{contains: [:string]}
-
-  @table %{
-    "boolean" => @booleans,
-    "consent" => @booleans,
-    "text" => @strings,
-    "long_text" => @strings,
-    "number" => @numbers,
-    "scale" => @integers,
-    "date" => @ordered_strings,
-    "time" => @ordered_strings,
-    "select_one" => @strings,
-    "select_many" => @multi_valued,
-    "ranking" => @multi_valued,
-    "grid" => @multi_valued,
-    "attachment" => %{},
-    "signature" => %{},
-    "statement" => %{}
-  }
 
   @typedoc "A literal, per §4.1.1: `null`, a boolean, a number or a string."
   @type literal :: nil | boolean() | number() | String.t()
@@ -135,12 +87,17 @@ defmodule EhSurveys.Flow.Expr do
   values in presentation order. `nil` in either position means undeclared,
   and an undeclared type is not checked against §4.3.1.
   """
-  @type metadata :: %{type: String.t() | nil, options: [String.t()] | nil}
+  @type metadata :: %{
+          optional(:guard_operators) => map(),
+          type: String.t() | nil,
+          options: [String.t()] | nil
+        }
 
   @doc """
   The question types §4.3.1 defines guard operators for, sorted.
 
-  A type outside this list has no row in the table, so `check/2` refuses a
+  A type outside this list needs an explicit operator declaration; without one
+  `check/2` refuses a
   comparison, membership or containment guard against it.
 
   ## Examples
@@ -150,7 +107,7 @@ defmodule EhSurveys.Flow.Expr do
 
   """
   @spec typed() :: [String.t()]
-  def typed, do: @table |> Map.keys() |> Enum.sort()
+  def typed, do: EhSurveys.FieldType.Loader.built_in()
 
   @doc """
   Parses a guard, or says why it is not one.
@@ -383,7 +340,14 @@ defmodule EhSurveys.Flow.Expr do
         :ok
 
       declared when is_map(declared) ->
-        declared_leaf(op, ref, literals, Map.get(declared, :type), Map.get(declared, :options))
+        declared_leaf(
+          op,
+          ref,
+          literals,
+          Map.get(declared, :type),
+          Map.get(declared, :options),
+          Map.get(declared, :guard_operators)
+        )
 
       declared ->
         {:error,
@@ -392,25 +356,28 @@ defmodule EhSurveys.Flow.Expr do
     end
   end
 
-  defp declared_leaf(_op, _ref, _literals, nil, _options), do: :ok
+  defp declared_leaf(_op, _ref, _literals, nil, _options, nil), do: :ok
 
-  defp declared_leaf(op, ref, literals, type, options),
-    do: typed_leaf(op, ref, literals, type, options)
+  defp declared_leaf(op, ref, literals, type, options, support),
+    do: typed_leaf(op, ref, literals, type, options, support)
 
-  defp typed_leaf(op, ref, literals, type, options) do
-    with {:ok, operators} <- row(type, op, ref),
+  defp typed_leaf(op, ref, literals, type, options, support) do
+    with {:ok, operators} <- row(type, op, ref, support),
          {:ok, kinds} <- operator(operators, op, type, ref),
          :ok <- kinds(literals, kinds, op, ref) do
       declared_options(literals, options, ref)
     end
   end
 
-  defp row(type, op, ref) do
-    case Map.fetch(@table, type) do
+  defp row(type, op, ref, support) do
+    case EhSurveys.Flow.GuardSupport.resolve(type, support) do
       {:ok, operators} ->
         {:ok, operators}
 
-      :error ->
+      {:error, {message, opts}} when support != nil ->
+        {:error, {message, opts ++ [type: type, ref: ref, op: op]}}
+
+      {:error, _} ->
         {:error,
          {"no guard operators are defined for the type %{type} of %{ref}",
           [type: type, ref: ref, op: op]}}

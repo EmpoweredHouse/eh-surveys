@@ -1,0 +1,77 @@
+{
+  "id": "canon/payload-ink-dynamics",
+  "spec": "canon-v1",
+  "clauses": [
+    "6.7.4"
+  ],
+  "description": "per-capture timing has no member in canon-v1 ink",
+  "kind": "payload",
+  "input": {
+    "payload": {
+      "template": {
+        "slug": "intake",
+        "version": 3
+      },
+      "assurance": "sealed",
+      "channel": "kiosk",
+      "subject_ref": "s_41c9",
+      "operator_ref": "op_7",
+      "device_ref": "kiosk-2",
+      "identity_method": "session",
+      "signer_role": null,
+      "canon": "canon-v1",
+      "flow": "flow-v1",
+      "questions": {
+        "sig": {
+          "type": "signature",
+          "label": "Sign here",
+          "hint": null,
+          "gate": "required",
+          "options": null
+        }
+      },
+      "answers": {},
+      "path": [
+        {
+          "question": "sig",
+          "edge": 0,
+          "outcome": "answered"
+        }
+      ],
+      "ink": {
+        "sig": {
+          "strokes": [
+            [
+              [
+                0.1,
+                0.2
+              ],
+              [
+                0.3,
+                0.4
+              ]
+            ],
+            [
+              [
+                0.5,
+                0.5
+              ]
+            ]
+          ],
+          "w": 400,
+          "h": 200,
+          "timing": [
+            0,
+            10,
+            20
+          ]
+        }
+      },
+      "submitted_at": "2026-09-07T11:02:04.318Z"
+    }
+  },
+  "expect": {
+    "error": true,
+    "reason": "per-capture timing has no member in canon-v1 ink"
+  }
+}

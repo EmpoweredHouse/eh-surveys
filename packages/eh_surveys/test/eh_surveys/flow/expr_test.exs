@@ -159,10 +159,17 @@ defmodule EhSurveys.Flow.ExprTest do
       assert o[:ref] == "a"
     end
 
-    test "a type with no row is refused, which is the fail-closed direction" do
+    test "a host name still fails closed without its protocol declaration" do
       assert {:error, {message, opts}} = check(["eq", "a", "x"], meta("host_colour_picker"))
       assert message =~ "no guard operators are defined"
       assert opts[:type] == "host_colour_picker"
+
+      declared = %{
+        "a" => %{type: "host_colour_picker", options: nil, guard_operators: %{eq: [:string]}}
+      }
+
+      assert check(["eq", "a", "x"], declared) == :ok
+      assert {:error, _} = check(["lt", "a", "x"], declared)
     end
 
     test "a literal that is not a declared option can never hold, per §4.3.2" do

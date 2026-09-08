@@ -1,0 +1,64 @@
+{
+  "id": "canon/payload-opaque-channel",
+  "spec": "canon-v1",
+  "clauses": [
+    "6.2.3"
+  ],
+  "description": "an arbitrary host channel string is preserved without a closed vocabulary",
+  "kind": "payload",
+  "input": {
+    "payload": {
+      "template": {
+        "slug": "intake",
+        "version": 3
+      },
+      "assurance": "sealed",
+      "channel": "host_medium_42",
+      "subject_ref": "s_41c9",
+      "operator_ref": "op_7",
+      "device_ref": "kiosk-2",
+      "identity_method": "session",
+      "signer_role": null,
+      "canon": "canon-v1",
+      "flow": "flow-v1",
+      "questions": {
+        "weight": {
+          "type": "number",
+          "label": "Weight in kg",
+          "hint": null,
+          "gate": "required",
+          "options": null
+        },
+        "allergy": {
+          "type": "boolean",
+          "label": "Any drug allergies?",
+          "hint": null,
+          "gate": "required",
+          "options": null
+        }
+      },
+      "answers": {
+        "weight": 72.5,
+        "allergy": true
+      },
+      "path": [
+        {
+          "question": "allergy",
+          "edge": 0,
+          "outcome": "answered"
+        },
+        {
+          "question": "weight",
+          "edge": 0,
+          "outcome": "answered"
+        }
+      ],
+      "ink": {},
+      "submitted_at": "2026-09-07T11:02:04.318Z"
+    }
+  },
+  "expect": {
+    "bytes": "{\"answers\":{\"allergy\":true,\"weight\":72.5},\"assurance\":\"sealed\",\"canon\":\"canon-v1\",\"channel\":\"host_medium_42\",\"device_ref\":\"kiosk-2\",\"flow\":\"flow-v1\",\"identity_method\":\"session\",\"ink\":{},\"operator_ref\":\"op_7\",\"path\":[{\"edge\":0,\"outcome\":\"answered\",\"question\":\"allergy\"},{\"edge\":0,\"outcome\":\"answered\",\"question\":\"weight\"}],\"questions\":{\"allergy\":{\"gate\":\"required\",\"hint\":null,\"label\":\"Any drug allergies?\",\"options\":null,\"type\":\"boolean\"},\"weight\":{\"gate\":\"required\",\"hint\":null,\"label\":\"Weight in kg\",\"options\":null,\"type\":\"number\"}},\"signer_role\":null,\"subject_ref\":\"s_41c9\",\"submitted_at\":\"2026-09-07T11:02:04.318Z\",\"template\":{\"slug\":\"intake\",\"version\":3}}",
+    "sha256": "77d72a2d065c5906cfd8fd4ffedd4e28bcd923a29d6fc7fa1198be1ebd834bda"
+  }
+}

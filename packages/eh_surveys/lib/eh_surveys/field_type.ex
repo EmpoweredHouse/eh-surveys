@@ -14,7 +14,7 @@ defprotocol EhSurveys.FieldType do
   question has regardless of its type — key, label, hint, gate — belongs to
   `EhSurveys.Question` and is a column.
 
-  ## The five functions
+  ## The six functions
 
     * `name/1` — the stable string stored in `questions.type` and written into
       the payload (`spec/canon-v1.md` §6.5). It is part of the record forever,
@@ -22,6 +22,8 @@ defprotocol EhSurveys.FieldType do
       name.
     * `solicits_answer?/1` — false for `statement` and `signature`, which
       produce no entry in `answers` at all (§6.4.2).
+    * `guard_operators/1` — declarative operator-to-literal-kind compatibility
+      for the single flow evaluator; an empty map supports presence only.
     * `cast/2` — a value from a respondent to a value this type accepts.
     * `canonical_value/2` — a cast value to the shape §6.4 requires. Still an
       Elixir term; turning it into bytes is `canon-v1`'s job and arrives with
@@ -61,6 +63,17 @@ defprotocol EhSurveys.FieldType do
   """
   @spec canonical_value(t(), term()) :: term()
   def canonical_value(field, value)
+
+  @doc """
+  Guard compatibility as a map from operator atoms to non-empty lists of literal
+  kinds (`:boolean`, `:integer`, `:decimal`, `:string`). An omitted operator is
+  forbidden. Presence operators are always supported and are not declared.
+  Values must already have the canonical scalar, list or grid shape understood
+  by the flow evaluator; this callback never supplies executable guard code.
+  `EhSurveys.Flow.GuardSupport.validate/1` checks declarations before use.
+  """
+  @spec guard_operators(t()) :: map()
+  def guard_operators(field)
 
   @doc "The options in presentation order, or `nil` for a type without any."
   @spec options(t()) :: [EhSurveys.FieldType.Option.t()] | nil

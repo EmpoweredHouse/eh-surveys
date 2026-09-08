@@ -63,6 +63,18 @@ defmodule EhSurveys.FieldType.Date do
   end
 
   defimpl EhSurveys.FieldType do
+    def guard_operators(_field),
+      do: %{
+        eq: [:string],
+        ne: [:string],
+        lt: [:string],
+        lte: [:string],
+        gt: [:string],
+        gte: [:string],
+        in: [:string],
+        not_in: [:string]
+      }
+
     def name(_field), do: "date"
     def solicits_answer?(_field), do: true
     def options(_field), do: nil

@@ -81,6 +81,15 @@ defmodule EhSurveys.FieldType.Loader do
   @spec built_in() :: [String.t()]
   def built_in, do: Map.keys(@built_in) |> Enum.sort()
 
+  @doc "Resolves a built-in type's guard declaration without requiring a question configuration."
+  @spec guard_operators(term()) :: {:ok, map()} | :unknown
+  def guard_operators(name) do
+    case Map.fetch(@built_in, name) do
+      {:ok, module} -> {:ok, FieldType.guard_operators(struct(module))}
+      :error -> :unknown
+    end
+  end
+
   @doc """
   Whether a type **name** contributes a value to `answers` at all.
 

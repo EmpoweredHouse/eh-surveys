@@ -91,13 +91,16 @@ defmodule EhSurveys.Flow.Graph do
           optional(:type) => String.t() | nil,
           optional(:options) => [String.t()] | nil,
           optional(:gate) => Gate.t() | nil,
+          optional(:guard_operators) => map(),
           edges: [edge_attrs()]
         }
 
   @doc """
   Compiles a graph, or returns every reason it is not one.
 
-  `attrs` carries `:entry` and `:nodes`, a map of key to `t:node_attrs/0`.
+  `attrs` carries only `:entry` and `:nodes`, a map of key to `t:node_attrs/0`.
+  Unknown graph attributes are rejected, including shuffle declarations. The
+  library does not implement the optional shuffle feature (ADR 0011).
 
   Checks run in four passes and stop at the first pass that fails, because each
   needs the one before it to hold: a target cannot be resolved before the
@@ -117,7 +120,8 @@ defmodule EhSurveys.Flow.Graph do
     entry = Map.get(attrs, :entry)
     raw = Map.get(attrs, :nodes)
 
-    with {:ok, nodes} <- shape(entry, raw),
+    with :ok <- attribute_names(attrs),
+         {:ok, nodes} <- shape(entry, raw),
          :ok <- structure(entry, nodes),
          :ok <- acyclic_and_reachable(entry, nodes),
          graph = %__MODULE__{entry: entry, nodes: nodes},
@@ -126,13 +130,22 @@ defmodule EhSurveys.Flow.Graph do
     end
   end
 
+  defp attribute_names(attrs) do
+    errors =
+      for key <- Enum.sort(Map.keys(attrs)), key not in [:entry, :nodes] do
+        {:graph, {"unsupported graph attribute %{attribute}", [attribute: key]}}
+      end
+
+    if errors == [], do: :ok, else: {:error, errors}
+  end
+
   @doc """
   Builds the `:nodes` map `compile/1` expects from edges grouped by their
   source key and the questions of a definition.
 
   This is the one place a `t:EhSurveys.Question.t/0` and a graph node meet: the
-  three things a node knows about its question — the field-type name, the
-  declared option values and the gate — are read off the question here and
+  metadata a node knows about its question — the field-type name, the
+  declared option values, guard compatibility and the gate — are read off the question here and
   nowhere else. A key with no matching question stays untyped.
 
   ## Examples
@@ -171,7 +184,16 @@ defmodule EhSurveys.Flow.Graph do
   """
   @spec metadata(t()) :: %{optional(String.t()) => Expr.metadata()}
   def metadata(%__MODULE__{nodes: nodes}) do
-    Map.new(nodes, fn {key, node} -> {key, %{type: node.type, options: node.options}} end)
+    Map.new(nodes, fn {key, node} ->
+      metadata = %{type: node.type, options: node.options}
+
+      metadata =
+        if node.guard_operators == nil,
+          do: metadata,
+          else: Map.put(metadata, :guard_operators, node.guard_operators)
+
+      {key, metadata}
+    end)
   end
 
   @doc """
@@ -199,6 +221,7 @@ defmodule EhSurveys.Flow.Graph do
       edges: edges,
       type: FieldType.name(question.type),
       options: option_values(FieldType.options(question.type)),
+      guard_operators: FieldType.guard_operators(question.type),
       gate: question.gate
     }
   end
@@ -266,7 +289,8 @@ defmodule EhSurveys.Flow.Graph do
   defp validated_node(key, attrs) do
     errors =
       key_errors(key) ++
-        type_errors(key, attrs) ++ options_errors(key, attrs) ++ gate_errors(key, attrs)
+        type_errors(key, attrs) ++
+        options_errors(key, attrs) ++ gate_errors(key, attrs) ++ support_errors(key, attrs)
 
     case {errors, edges(key, Map.get(attrs, :edges))} do
       {[], {:ok, edges}} ->
@@ -276,6 +300,7 @@ defmodule EhSurveys.Flow.Graph do
            edges: edges,
            type: Map.get(attrs, :type),
            options: Map.get(attrs, :options),
+           guard_operators: Map.get(attrs, :guard_operators),
            gate: Map.get(attrs, :gate)
          }}
 
@@ -318,6 +343,24 @@ defmodule EhSurveys.Flow.Graph do
       other ->
         [{:options, {"the options of %{node} are a list, not %{given}", [node: key, given: other]}}]
     end
+  end
+
+  defp support_errors(key, attrs) do
+    case Map.fetch(attrs, :guard_operators) do
+      :error ->
+        []
+
+      {:ok, support} ->
+        case validate_support(Map.get(attrs, :type), support) do
+          {:ok, _} -> []
+          {:error, {message, opts}} -> [guard_operators: {message, opts ++ [node: key]}]
+        end
+    end
+  end
+
+  defp validate_support(type, support) do
+    with :ok <- EhSurveys.Flow.GuardSupport.validate(support),
+         do: EhSurveys.Flow.GuardSupport.resolve(type, support)
   end
 
   defp gate_errors(key, attrs) do

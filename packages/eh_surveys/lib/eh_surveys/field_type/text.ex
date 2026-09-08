@@ -50,6 +50,9 @@ defmodule EhSurveys.FieldType.Text do
   end
 
   defimpl EhSurveys.FieldType do
+    def guard_operators(_field),
+      do: %{eq: [:string], ne: [:string], in: [:string], not_in: [:string]}
+
     alias EhSurveys.Validator
 
     def name(_field), do: "text"

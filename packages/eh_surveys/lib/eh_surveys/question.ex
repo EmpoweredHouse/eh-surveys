@@ -194,7 +194,16 @@ defmodule EhSurveys.Question do
 
   defp validate_type(%__MODULE__{type: type}) do
     if is_struct(type) and not is_nil(FieldType.impl_for(type)) do
-      []
+      with :ok <- EhSurveys.Flow.GuardSupport.validate(FieldType.guard_operators(type)),
+           {:ok, _} <-
+             EhSurveys.Flow.GuardSupport.resolve(
+               FieldType.name(type),
+               FieldType.guard_operators(type)
+             ) do
+        []
+      else
+        {:error, error} -> [guard_operators: error]
+      end
     else
       [type: {"must be a struct implementing %{protocol}", [protocol: FieldType]}]
     end

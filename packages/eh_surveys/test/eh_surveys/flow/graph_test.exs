@@ -27,6 +27,14 @@ defmodule EhSurveys.Flow.GraphTest do
   defp messages(attrs),
     do: attrs |> errors() |> Enum.map(fn {_field, {message, _opts}} -> message end)
 
+  test "unsupported graph attributes are rejected instead of silently dropping requested behavior" do
+    for key <- [:shuffle_groups, :permutations, "shuffle_groups", :unknown],
+        value <- [%{"group" => ["a", "b"]}, %{}, [], nil, false, 42] do
+      assert {:error, [graph: {"unsupported graph attribute %{attribute}", [attribute: ^key]}]} =
+               compile(Map.put(linear(), key, value))
+    end
+  end
+
   describe "a graph that compiles" do
     test "keeps the edges in the order they were given, with their ordinals" do
       attrs =

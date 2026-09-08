@@ -15,15 +15,9 @@ Three states, and only the third is a defect:
 | | count |
 |---|---|
 | clauses | 111 |
-| covered | 47 |
-| not testable by a fixture | 61 |
-| **gaps** | **3** |
-
-Gaps:
-
-- `6.2.3`
-- `6.7.4`
-- `6.7.6`
+| covered | 49 |
+| not testable by a fixture | 62 |
+| **gaps** | **0** |
 
 ## flow-v1
 
@@ -33,6 +27,10 @@ Gaps:
 | covered | 40 |
 | not testable by a fixture | 55 |
 | **gaps** | **6** |
+
+Scope: this library does not implement optional shuffle (ADR 0011).
+The six §7 clauses remain corpus gaps; removing the feature does not
+make those clauses covered or untestable.
 
 Gaps:
 
@@ -45,5 +43,5 @@ Gaps:
 
 ## Totals
 
-87 covered, 116 not testable by a fixture, **9 gaps**, across 83 vectors.
+89 covered, 117 not testable by a fixture, **6 gaps**, across 86 vectors.
 

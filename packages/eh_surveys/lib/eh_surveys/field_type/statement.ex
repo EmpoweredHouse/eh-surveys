@@ -29,6 +29,8 @@ defmodule EhSurveys.FieldType.Statement do
   def from_config(_config), do: {:ok, %__MODULE__{}}
 
   defimpl EhSurveys.FieldType do
+    def guard_operators(_field), do: %{}
+
     # The raise is the point: reaching it means a caller ignored
     # `solicits_answer?/1`, and Dialyzer noting that the function only ever
     # raises is agreement rather than a finding.

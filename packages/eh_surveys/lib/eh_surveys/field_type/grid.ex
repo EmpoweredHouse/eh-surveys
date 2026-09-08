@@ -80,6 +80,8 @@ defmodule EhSurveys.FieldType.Grid do
   defp mode(_other), do: {:error, {"mode must be one of %{modes}", [modes: @modes]}}
 
   defimpl EhSurveys.FieldType do
+    def guard_operators(_field), do: %{contains: [:string]}
+
     alias EhSurveys.FieldType.Option
 
     def name(_field), do: "grid"

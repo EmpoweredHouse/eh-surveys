@@ -52,6 +52,18 @@ defmodule EhSurveys.FieldType.Scale do
   end
 
   defimpl EhSurveys.FieldType do
+    def guard_operators(_field),
+      do: %{
+        eq: [:integer],
+        ne: [:integer],
+        lt: [:integer],
+        lte: [:integer],
+        gt: [:integer],
+        gte: [:integer],
+        in: [:integer],
+        not_in: [:integer]
+      }
+
     alias EhSurveys.Validator
 
     def name(_field), do: "scale"
