@@ -65,7 +65,7 @@ graph and its analyser (`M13`), any database (`M16`).
     ./scripts/core-only.sh
 
 The conformance corpus stays red: nothing in this milestone touches
-canonicalisation. `./scripts/conformance-expected-red.sh` must still pass.
+canonicalisation. `./scripts/conformance.sh` must still pass.
 
 ## Decisions taken
 

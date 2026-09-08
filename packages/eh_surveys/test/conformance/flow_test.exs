@@ -9,6 +9,7 @@ defmodule EhSurveys.Conformance.FlowTest do
   alias EhSurveys.Conformance
 
   @moduletag :conformance
+  @moduletag :flow
 
   vectors = Conformance.load("flow")
 

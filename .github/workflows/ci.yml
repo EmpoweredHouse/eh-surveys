@@ -71,17 +71,17 @@ jobs:
         with: { elixir-version: "1.18", otp-version: "27" }
       - run: ./scripts/core-only.sh
 
-  # Phase 0 asserts the corpus is RED, and red for the right reason. That is
-  # stronger than tolerating a failure: if the vectors vanish, this goes red too.
-  conformance-expected-red:
-    name: conformance (expected red)
+  # Each half of the corpus is asserted to be where it belongs: canon green
+  # since M11, flow red until M13. Stronger than tolerating whatever comes out.
+  conformance:
+    name: conformance (canon green, flow red)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: erlef/setup-beam@v1
         with: { elixir-version: "1.18", otp-version: "27" }
       - run: cd packages/eh_surveys && mix deps.get
-      - run: ./scripts/conformance-expected-red.sh
+      - run: ./scripts/conformance.sh
       # Citations are what makes coverage measurable, so a vector citing a
       # clause that does not exist, or a stale coverage.md, fails the build
       # rather than waiting for somebody to run the script by hand.

@@ -14,6 +14,10 @@ what exists so far.
 - `EhSurveys.Assurance` — the five levels, their ordering, and what each costs
 - `EhSurveys.Definition` — a draft or a frozen published version, and the
   draft / publish / restore / duplicate lifecycle
+- `EhSurveys.Canonical.V1` — the `canon-v1` byte encoding; all 53 canon vectors
+  pass
+- `EhSurveys.Submission` — the record: pruned, canonicalised, digested
+- `EhSurveys.Integrity` — tagged digests and verification
 - `EhSurveys.FieldType` — the protocol, and the fifteen specified types
 - `EhSurveys.Question` — key, label, hint, gate, and the type that decides what
   an answer may be
@@ -25,9 +29,9 @@ what exists so far.
 - `EhSurveys.Key` — identifiers, per `canon-v1` §5.1
 - `EhSurveys.Config` — configuration, resolved once into a struct
 
-The canonical byte encoding and the flow evaluator are specified and frozen in
-`spec/` but not yet implemented; the conformance corpus in this suite is red on
-purpose until they are.
+The canonical byte encoding is implemented and its half of the conformance
+corpus runs in every `mix test`. The flow evaluator is specified and frozen but
+not yet implemented, so its 30 vectors are red on purpose.
 
 ## Running the gates
 

@@ -1,6 +1,6 @@
 # M12 — Ink, Policy, Erasure tombstones
 
-Phase: 1 · Estimate: 3d · Status: todo · Depends on: M11
+Phase: 1 · Estimate: 3d · Status: in-progress · Depends on: M11
 
 ## Goal
 

@@ -6,7 +6,7 @@ guarantees for the forms that have to be provable.
 
 > **Status: pre-alpha. Nothing here is usable yet, and no release exists.**
 > The two specifications and the conformance corpus are written and frozen;
-> the implementation is seven milestones into thirty-one. What exists today is
+> the implementation is eight milestones into thirty-two. What exists today is
 > near the bottom of this file, and `IMPLEMENTATION.md` is the tracker.
 
 ## Why this exists
@@ -80,9 +80,15 @@ formatting and whitespace all change a digest without changing the content,
 which makes "hash the JSON" a defect that surfaces years after it ships.
 `spec/canon-v1.md` defines one canonical encoding in 111 numbered clauses, and
 `spec/vectors/` is a frozen corpus of 83 vectors that any implementation can run
-to prove it conforms. CI executes the corpus and asserts it is **red on
-purpose** until the canonicaliser satisfies it — a corpus nobody runs is a
+to prove it conforms. The canon half — 53 vectors — **passes**, and runs in
+every `mix test`; the flow half is red until the evaluator lands, and CI asserts
+that it is red for that reason rather than any other. A corpus nobody runs is a
 corpus that agrees with everything.
+
+The corpus and the implementation disagreed exactly once, about whether the
+encoder or the producer sorts a multi-select answer. The corpus was right; the
+implementation changed. That rule — a vector is never edited to match the code —
+is what makes the other 82 worth having.
 
 **A blank answer is ambiguous.** Not asked, skipped and declined are three
 different facts, and a form that cannot express a refusal either loses it or
@@ -161,8 +167,11 @@ flowchart TD
 
 Bytes are produced **server-side**, and a client-supplied digest is never
 trusted — the specification forbids a server from accepting one. Verification
-re-encodes from the stored rows and compares, which is embarrassingly parallel
-and therefore streamed across cores rather than looped.
+recomputes the digest over the **stored bytes** and compares; it never rebuilds
+them from the rows, because a reconstruction that has drifted produces a false
+failure or, worse, a false success. Each record verifies on its own, so a run
+across many of them is embarrassingly parallel and is streamed over cores rather
+than looped.
 
 ## A definition's life
 
@@ -269,21 +278,27 @@ proves otherwise.
   draft / publish / restore / duplicate lifecycle, the definition checksum
 - `EhSurveys.FieldType` — a protocol, and the fifteen specified types; a host
   adds a sixteenth with a struct and a `defimpl`, and tells this library nothing
+- `EhSurveys.Canonical.V1` — the frozen byte encoding, satisfying all 53 canon
+  vectors, with decimals through an exact rational rather than a float
+  multiplication
+- `EhSurveys.Submission` — `complete/2`, which prunes, canonicalises and
+  digests together, `correct/3`, and `verify/1` that reads only the stored bytes
+- `EhSurveys.Integrity` — algorithm-tagged digests, from the first record
 - `EhSurveys.Draft` — a fill in progress, which keeps work the record will
   not: an answer on a branch the respondent later abandons survives there, and
   is pruned only at completion
 - `EhSurveys.Question`, `EhSurveys.Gate`, `EhSurveys.Outcome`,
   `EhSurveys.Validator`, `EhSurveys.Key`, `EhSurveys.Config`
 
-Not yet: the canonicaliser, the flow evaluator, persistence, access, rendering,
-signing, timestamping.
+Not yet: the flow evaluator, persistence, access, rendering, signing,
+timestamping.
 
 ## Gates
 
 ```
 cd packages/eh_surveys && mix gates    # format, compile, credo, coverage, dialyzer
 ./scripts/core-only.sh                 # the core builds with no runtime deps
-./scripts/conformance-expected-red.sh  # the corpus runs, and is red for the right reason
+./scripts/conformance.sh               # canon green, flow red for the right reason
 ./scripts/neutrality.sh                # a repository-wide content gate
 ```
 

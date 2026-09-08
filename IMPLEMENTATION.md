@@ -17,6 +17,10 @@ Four milestones are **retired** rather than renumbered: ids are stable and are
 never recycled, so a retired id keeps its row and points at the decision that
 retired it.
 
+For the same reason a milestone added later keeps the next free id and sits in
+the phase it belongs to, not at the end. The table is read top to bottom, not by
+id: `M35` is a phase-3 milestone and is listed among them.
+
 | ID | Milestone | Phase | Est. | Status | Closed by |
 |---|---|---|---|---|---|
 | `M00` | Repo, monorepo wiring, CI spine and gates | 0 | 2d | done | (initial commit) |
@@ -30,8 +34,8 @@ retired it.
 | `M08` | Assurance ladder, Definition, publish | 1 | 3d | done | |
 | `M09` | Field-type protocol and the type set | 1 | 3d | done | |
 | `M10` | Draft | 1 | 2d | done | |
-| `M11` | **GATE** `complete/2`, Canonical, Integrity — the corpus must go green | 1 | 4d | **→ current** | |
-| `M12` | Ink, Policy, Erasure tombstones | 1 | 3d | todo | |
+| `M11` | **GATE** `complete/2`, Canonical, Integrity — the corpus must go green | 1 | 4d | done | |
+| `M12` | Ink, Policy, Erasure tombstones | 1 | 3d | **→ current** | |
 | `M13` | Flow graph, Expr, three-valued evaluator — the flow corpus must go green | 2 | 4d | todo | |
 | `M14` | Publish analyzer and `mix eh_surveys.graph` | 2 | 3d | todo | |
 | `M15` | Gap-closure field types, validators, recorded shuffle | 2 | 3d | todo | |
@@ -40,6 +44,7 @@ retired it.
 | `M18` | `Access`, `Grant`, invitations | 3 | 3d | todo | |
 | `M19` | `Runner`, `Channel`, `Descriptor` and the JSON API | 3 | 4d | todo | |
 | `M20` | `verify`, `orphans`, erasure wiring | 3 | 2d | todo | |
+| `M35` | `Results` — reading answers back, in Elixir and over HTTP | 3 | 3d | todo | |
 | `M21` | Signers and the category gate | 4 | 3d | todo | |
 | `M22` | Evidence bundle | 4 | 3d | todo | |
 | `M23` | HTML render from the record | 5 | 2d | todo | |
@@ -57,10 +62,11 @@ retired it.
 
 ## The two gate milestones
 
-**`M11`** — the canonicaliser must satisfy every frozen canon vector. If it
-cannot, the specification is wrong and phase 0 is reopened rather than patched
-around. Everything downstream of the canonical encoding depends on this holding,
-and the expected-red CI gate flips to expected-green here.
+**`M11`** — **held.** All 53 canon vectors pass. The corpus and the
+implementation disagreed once, about whether the encoder or the producer sorts a
+`select_many`; the corpus was right and the implementation changed. The CI gate
+now asserts the canon half green and the flow half red, so red still means
+something until `M13`.
 
 **`M29`** — a spike with a real no-go branch. If RFC 3161 on the BEAM proves
 worse than expected, `:timestamped` ships as a documented seam with an

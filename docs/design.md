@@ -221,6 +221,53 @@ A definition may declare `retention: {:statutory, years}`, and `erase/2` then
 retention obligation overrides an erasure right, refusing is the correct answer
 and the host needs it in writing.
 
+### 2.7 Reading answers back
+
+Storing answers and being able to read them are not the same deliverable, and
+until `M35` was added only the first was planned. The normalised schema makes
+`SELECT` possible; possible is not the same as offered, and a host left to write
+its own aggregate queries will get the superseded-record rule wrong.
+
+Two surfaces over the same functions, because the host's own reporting is Elixir
+and the host's dashboard is not:
+
+```elixir
+Results.submissions(slug, filters, grant)  :: {:ok, page}
+Results.submission(id, grant)              :: {:ok, record}
+Results.answers(slug, filters, grant)      :: {:ok, page}   # one row per answer
+Results.stream(slug, filters, grant)       :: Enumerable.t
+```
+
+`GET /definitions/:slug/submissions`, `GET /submissions/:id` and
+`GET /definitions/:slug/answers` are those functions and nothing else — the JSON
+API adds no capability the Elixir API lacks, which is what keeps the two from
+diverging. Every call goes through `Access.authorize/2` with `{:read, id}`;
+there is no unauthenticated read path, because there is no authentication here
+at all (§3).
+
+**Filters are columns, not a query language.** Definition version, date range,
+state, `subject_ref`, `scope`, and equality or range on a question key resolved
+through the generated typed columns. A host needing more writes SQL against
+tables it can see; a query language in a library is a second database with a
+worse optimiser.
+
+**A superseded record is excluded by default.** This is the consequential
+decision and the reason this section exists at all: a correction writes a *new*
+submission pointing at the old one (§2.3, `supersedes_id`), so the naive count of
+rows double-counts every corrected response. The default is the current record
+per correction chain; `include: :superseded` returns the chain, and the reader is
+told which it asked for. Getting this backwards produces a report that is wrong
+in a way nobody notices, because the number is plausible.
+
+**Cross-version reads key on `questions.key`, never on `question_id`.** That is
+what the stable key is for (§2.2). A result set spanning three versions of a
+definition carries the version on each row, because a question whose label
+changed is the same key and not the same question to a reader.
+
+Out of scope, and deliberately: aggregation beyond count, charts, scheduled
+reports, and a CSV writer. `Results.stream/3` is what a host builds an export
+on, and a CSV shape is a product decision that differs per host.
+
 ---
 
 ## 3. Identity and access
@@ -239,9 +286,24 @@ model. Three concerns, separated:
 ```
 
 `action` is a library tuple — `{:open_draft, slug}`, `{:continue_draft, id}`,
-`{:complete, id}`, `{:read, id}`, `{:export_evidence, id}`. **`context` is
-`term()` and the library never inspects it.** There is a test for that: the whole
-suite passes with `context` set to an opaque term the library has no clause for.
+`{:complete, id}`, `{:correct, id}`, `{:read, id}`, `{:export_evidence, id}`.
+**`context` is `term()` and the library never inspects it.** There is a test for
+that: the whole suite passes with `context` set to an opaque term the library has
+no clause for.
+
+**`{:correct, id}` is separate from `{:complete, id}` because correcting is a
+different authority from answering.** A respondent may generally submit and
+generally may not revise a record after the fact; an operator may generally not
+answer on someone's behalf and may well be the only party permitted to file a
+correction. Folding the two into one action forces every host into whichever
+answer is wrong for it, and the wrong answer is silent: a host that meant "the
+respondent may fix a typo" gets "the respondent may supersede a signed record",
+and finds out in a dispute. The library does not decide which is right — it
+asks separately, which is the only thing that lets the host give two answers.
+
+Correction supersedes rather than edits (§2.3), so an authorized correction is a
+*write*, not a relaxation of append-only: nothing about `{:correct, id}` can make
+a sealed row mutable.
 
 ```elixir
 %EhSurveys.Grant{

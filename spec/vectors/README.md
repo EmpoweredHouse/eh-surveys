@@ -57,6 +57,12 @@ payload to test a number would obscure what is being tested.
 
 Used for the payload clauses (§6) and for key ordering across a real object.
 
+`kind` names the **entry point**, not merely the shape: a `payload` vector goes
+through whichever function enforces §6, and a `value` vector through the one
+that encodes §3 and §4. Several payload vectors assert a §6 rejection — a
+missing member, an answer not on the path — which a runner that sent them to
+the value entry point would not exercise at all.
+
 ### `kind: "flow"` — a traversal
 
 ```json

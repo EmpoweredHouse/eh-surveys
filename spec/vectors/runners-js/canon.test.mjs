@@ -12,8 +12,15 @@ test("the corpus is present and non-empty", () => {
 
 for (const v of vectors) {
   test(`${v.id}: ${v.description}`, async () => {
-    const encode = await requireModule("./unimplemented/canon.mjs", "encode", "nobody — see docs/adr/0006");
-    const value = v.kind === "value" ? v.input.value : v.input.payload;
+    // `kind` names the entry point: a payload goes through the function that
+    // enforces §6, a value through the one that encodes §3 and §4.
+    const isPayload = v.kind === "payload";
+    const encode = await requireModule(
+      "./unimplemented/canon.mjs",
+      isPayload ? "encodePayload" : "encode",
+      "nobody — see docs/adr/0006",
+    );
+    const value = isPayload ? v.input.payload : v.input.value;
 
     if (v.expect.error) {
       assert.throws(() => encode(value), undefined, v.expect.reason);

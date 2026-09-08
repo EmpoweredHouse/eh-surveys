@@ -2,13 +2,15 @@ defmodule EhSurveys.Conformance.CanonTest do
   @moduledoc """
   Executes every `canon-v1` vector in the shared corpus.
 
-  Red until `M11`. See `EhSurveys.Conformance.require!/4`.
+  Green since `M11`, and tagged `:canon` so that it runs in every `mix test`
+  rather than only when somebody remembers to ask for it.
   """
   use ExUnit.Case, async: true
 
   alias EhSurveys.Conformance
 
   @moduletag :conformance
+  @moduletag :canon
 
   vectors = Conformance.load("canon")
 
@@ -22,10 +24,15 @@ defmodule EhSurveys.Conformance.CanonTest do
     test "#{vector["id"]}: #{vector["description"]}" do
       Conformance.require!(EhSurveys.Canonical.V1, :encode, 1, "M11")
 
-      value =
+      # `kind` names the entry point, which is what the fixture format's two
+      # kinds are for: a payload goes through the function that enforces §6, a
+      # value through the one that encodes §3 and §4. Sending a payload to the
+      # value entry point would test the encoding while skipping every
+      # validation the payload vectors exist to exercise.
+      {function, value} =
         case @vector["kind"] do
-          "value" -> @vector["input"]["value"]
-          "payload" -> @vector["input"]["payload"]
+          "value" -> {:encode, @vector["input"]["value"]}
+          "payload" -> {:encode_payload, @vector["input"]["payload"]}
         end
 
       case @vector["expect"] do
@@ -35,12 +42,12 @@ defmodule EhSurveys.Conformance.CanonTest do
           # rather than a particular failure — so naming a class here would
           # make this runner disagree with the reference runner about whether an
           # implementation conforms.
-          assert catch_error(apply(EhSurveys.Canonical.V1, :encode, [value]))
+          assert catch_error(apply(EhSurveys.Canonical.V1, function, [value]))
 
           _ = e["reason"]
 
         %{"bytes" => bytes, "sha256" => digest} ->
-          encoded = apply(EhSurveys.Canonical.V1, :encode, [value])
+          encoded = apply(EhSurveys.Canonical.V1, function, [value])
           assert IO.iodata_to_binary(encoded) == bytes
           assert Base.encode16(:crypto.hash(:sha256, bytes), case: :lower) == digest
       end

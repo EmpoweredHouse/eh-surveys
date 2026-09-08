@@ -1,8 +1,10 @@
-# The conformance corpus is excluded from the default run because it is red on
-# purpose until the implementation milestones land. `mix test --only conformance`
-# runs it; CI asserts it is red, and for the right reason.
+# The canon half of the conformance corpus runs in every `mix test`: M11
+# implemented the encoder and all 53 canon vectors pass, so excluding them
+# would mean the corpus stopped defending the encoding the day it started
+# working.
 #
-# M11 removes this exclusion: once the Elixir canonicaliser passes the corpus,
-# the corpus belongs in every run.
-ExUnit.configure(exclude: [:conformance])
+# The flow half stays excluded until `M13` implements traversal, and
+# `scripts/conformance.sh` asserts that it is red for that reason rather than
+# for any other. `mix test --only conformance` runs both halves.
+ExUnit.configure(exclude: [:conformance], include: [:canon])
 ExUnit.start()

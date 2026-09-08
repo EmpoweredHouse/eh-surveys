@@ -90,8 +90,16 @@ defmodule EhSurveys.DraftTest do
              """
     end
 
-    test "there is no submission struct to convert into yet" do
-      refute Code.ensure_loaded?(EhSurveys.Submission)
+    test "the conversion exists, and it does not live here" do
+      # Until M11 this asserted that no submission struct existed at all, and it
+      # failed the moment one did — which is what a boundary assertion is for.
+      # The boundary itself has not moved: a draft still does not convert
+      # itself, because pruning and canonicalisation have to happen together.
+      assert function_exported?(EhSurveys.Submission, :complete, 2)
+
+      refute Enum.any?(@public_api, fn {name, _arity} ->
+               name in [:complete, :prune, :seal, :to_submission]
+             end)
     end
 
     test "it is a separate module and a separate struct from the definition", %{draft: draft} do
