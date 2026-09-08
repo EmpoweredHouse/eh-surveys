@@ -14,9 +14,9 @@ Three states, and only the third is a defect:
 
 | | count |
 |---|---|
-| clauses | 103 |
+| clauses | 111 |
 | covered | 47 |
-| not testable by a fixture | 53 |
+| not testable by a fixture | 61 |
 | **gaps** | **3** |
 
 Gaps:
@@ -29,9 +29,9 @@ Gaps:
 
 | | count |
 |---|---|
-| clauses | 95 |
+| clauses | 101 |
 | covered | 40 |
-| not testable by a fixture | 49 |
+| not testable by a fixture | 55 |
 | **gaps** | **6** |
 
 Gaps:
@@ -45,5 +45,5 @@ Gaps:
 
 ## Totals
 
-87 covered, 102 not testable by a fixture, **9 gaps**, across 83 vectors.
+87 covered, 116 not testable by a fixture, **9 gaps**, across 83 vectors.
 

@@ -1,9 +1,17 @@
-import json, glob, io, re, os
-os.chdir("/Users/emil/Projects/ai/eh-surveys")
+import json, glob, io, re, os, sys
+os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
+# `--check` regenerates in memory and fails instead of writing: for CI, where a
+# stale coverage.md and an unresolvable citation must both be build failures.
+CHECK = "--check" in sys.argv[1:]
+
+# A clause number is followed by `**` when the clause is only a number, and by a
+# space when the bold span also carries a title — as every §12 rejected
+# alternative does. Matching only the first form hid fourteen clauses, and would
+# hide a normative one written the same way.
 def clauses_in(path):
     t = io.open(path, encoding="utf-8").read()
-    return [m.group(1) for m in re.finditer(r"^\*\*(\d+(?:\.\d+)*)\*\*", t, re.M)]
+    return [m.group(1) for m in re.finditer(r"^\*\*(\d+(?:\.\d+)+)[ *]", t, re.M)]
 
 # Clauses a fixture cannot test, with the reason. Not gaps: prose, policy, or an
 # obligation on an implementation rather than on the encoding of a value.
@@ -73,6 +81,7 @@ L = ["# Vector coverage", "",
      "- **gap** — testable by a fixture, and no vector does it.", ""]
 tot = {"cov": 0, "nt": 0, "gap": 0}
 gapdetail = {}
+defects = []
 for spec in ("canon-v1", "flow-v1"):
     have, use = specs[spec], cited[spec]
     unknown = sorted(set(use) - set(have))
@@ -90,10 +99,26 @@ for spec in ("canon-v1", "flow-v1"):
     if unknown:
         L += ["**Defect — vectors cite clauses that do not exist in this document:** "
               + ", ".join(unknown), ""]
+        defects.append("%s: vectors cite clauses that do not exist: %s"
+                       % (spec, ", ".join(unknown)))
     if gap:
         L += ["Gaps:", ""] + ["- `%s`" % c for c in gap] + [""]
 L += ["## Totals", "",
       "%d covered, %d not testable by a fixture, **%d gaps**, across %d vectors."
       % (tot["cov"], tot["nt"], tot["gap"], len(files)), ""]
-io.open("spec/vectors/coverage.md", "w", encoding="utf-8").write("\n".join(L) + "\n")
-print("\n".join(L))
+report = "\n".join(L) + "\n"
+target = "spec/vectors/coverage.md"
+
+if CHECK:
+    on_disk = io.open(target, encoding="utf-8").read() if os.path.exists(target) else ""
+    if on_disk != report:
+        defects.append("%s is stale: regenerate it with `python3 scripts/vector-coverage.py`"
+                       % target)
+else:
+    io.open(target, "w", encoding="utf-8").write(report)
+    print(report, end="")
+
+for d in defects:
+    print("COVERAGE DEFECT: %s" % d, file=sys.stderr)
+
+sys.exit(1 if defects else 0)

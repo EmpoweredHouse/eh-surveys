@@ -1,4 +1,5 @@
-// Executes every canon-v1 vector. Red until M04 (JavaScript) / M11 (parity).
+// Executes every canon-v1 vector. Red by design: there is no JavaScript
+// implementation and there will not be one. See docs/adr/0006.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { load, requireModule, sha256Hex, ROOT } from "./corpus.mjs";

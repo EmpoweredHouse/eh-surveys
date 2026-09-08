@@ -37,16 +37,29 @@ if [ -n "${NEUTRALITY_DENYLIST:-}" ]; then
     echo "NEUTRALITY: denylist not readable: $NEUTRALITY_DENYLIST" >&2
     exit 2
   fi
-  while IFS= read -r term; do
+  # `|| [ -n "$term" ]` because `read` returns non-zero on a final line with no
+  # trailing newline, which would silently drop the last name. The denylist
+  # lives outside this repository, so nobody here can see whether it ends in one.
+  while IFS= read -r term || [ -n "$term" ]; do
     case "$term" in '' | \#*) continue ;; esac
-    hits=$(filelist | xargs -0 grep -nlI -i -e "$term" 2>/dev/null) || true
+    # -F: a term is a literal name, not a pattern. Without it, any name
+    # containing a regular-expression metacharacter — `+`, `.`, `(` — is read
+    # as a pattern and stops matching the text it is meant to catch.
+    hits=$(filelist | xargs -0 grep -nlI -i -F -e "$term" 2>/dev/null) || true
     if [ -n "$hits" ]; then
       printf 'NEUTRALITY: denylisted term present in:\n%s\n' "$hits"
       fail=1
     fi
   done < "$NEUTRALITY_DENYLIST"
+elif [ "${NEUTRALITY_NAMES_UNCHECKED:-}" = "1" ]; then
+  echo "NEUTRALITY: names unchecked by explicit request; scheme check only." >&2
 else
-  echo "NEUTRALITY: NEUTRALITY_DENYLIST unset — scheme check only, names unchecked." >&2
+  # Fails closed. This gate protects a public repository against a leak that
+  # cannot be taken back, so "nobody configured the denylist" is not a pass.
+  echo "NEUTRALITY: NEUTRALITY_DENYLIST is unset, so not one name was checked." >&2
+  echo "  Point it at a file of one term per line, or set" >&2
+  echo "  NEUTRALITY_NAMES_UNCHECKED=1 to accept a scheme-only run." >&2
+  fail=1
 fi
 
 if [ "$fail" -eq 0 ]; then echo "NEUTRALITY: clean"; fi

@@ -30,9 +30,12 @@ defmodule EhSurveys.Conformance.CanonTest do
 
       case @vector["expect"] do
         %{"error" => true} = e ->
-          assert_raise ArgumentError, fn ->
-            apply(EhSurveys.Canonical.V1, :encode, [value])
-          end
+          # Any raised error conforms. `spec/vectors/README.md`: error codes are
+          # deliberately not part of the contract, and a runner asserts failure
+          # rather than a particular failure — so naming a class here would
+          # make this runner disagree with the reference runner about whether an
+          # implementation conforms.
+          assert catch_error(apply(EhSurveys.Canonical.V1, :encode, [value]))
 
           _ = e["reason"]
 

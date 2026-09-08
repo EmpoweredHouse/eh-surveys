@@ -84,12 +84,32 @@ jobs:
         with: { node-version: "20" }
       - run: cd packages/eh_surveys && mix deps.get
       - run: ./scripts/conformance-expected-red.sh
+      # Citations are what makes coverage measurable, so a vector citing a
+      # clause that does not exist, or a stale coverage.md, fails the build
+      # rather than waiting for somebody to run the script by hand.
+      - run: python3 scripts/vector-coverage.py --check
 
   neutrality:
     name: neutrality
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # The denylist of names lives outside this repository, so it is written
+      # onto the runner from a secret. Pointing at a path that nothing creates
+      # left the gate green while checking no names at all; an empty secret
+      # now fails the job instead. `printf` supplies the trailing newline the
+      # script used to need.
+      - name: write the denylist
+        env:
+          DENYLIST: ${{ secrets.NEUTRALITY_DENYLIST }}
+        run: |
+          if [ -z "${DENYLIST}" ]; then
+            echo "NEUTRALITY: the NEUTRALITY_DENYLIST secret is empty."
+            echo "  The name half of this gate cannot run, so the job fails"
+            echo "  rather than passing on the scheme check alone."
+            exit 1
+          fi
+          printf '%s\n' "$DENYLIST" > "$RUNNER_TEMP/neutrality-denylist.txt"
       - run: ./scripts/neutrality.sh
         env:
-          NEUTRALITY_DENYLIST: ${{ vars.NEUTRALITY_DENYLIST_PATH }}
+          NEUTRALITY_DENYLIST: ${{ runner.temp }}/neutrality-denylist.txt

@@ -656,7 +656,12 @@ defmodule EhSurveys.Definition do
     published_by = Keyword.get(opts, :published_by)
 
     Enum.concat([
-      if is_nil(published_at) or match?(%DateTime{}, published_at) do
+      # `has_key?`, not `is_nil`: `Keyword.get_lazy/3` returns the stored value
+      # when a key is present with `nil`, so `freeze/2` never reaches its
+      # default and would publish a definition with no publication time at all.
+      # An absent option means "default to now"; an explicit `nil` is a caller
+      # who thinks they have a moment and does not.
+      if not Keyword.has_key?(opts, :published_at) or match?(%DateTime{}, published_at) do
         []
       else
         [published_at: {"must be a %{struct}", [struct: DateTime]}]

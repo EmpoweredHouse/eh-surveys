@@ -20,15 +20,22 @@ defmodule EhSurveys do
   See `IMPLEMENTATION.md` at the repository root for the current milestone.
   """
 
+  # Read at compile time rather than from the application environment:
+  # `Application.spec/2` answers `nil` for an application that has not been
+  # loaded — inside a release before it starts, or from an escript — and
+  # `to_string(nil)` is an empty string, which is the least useful thing a
+  # version function can return to somebody filing a bug report.
+  @version Mix.Project.config()[:version]
+
   @doc """
-  The version of this package.
+  The version of this package, as compiled.
 
   ## Examples
 
-      iex> is_binary(EhSurveys.version())
+      iex> EhSurveys.version() =~ ~r/^\\d+\\.\\d+\\.\\d+/
       true
 
   """
   @spec version() :: String.t()
-  def version, do: Application.spec(:eh_surveys, :vsn) |> to_string()
+  def version, do: @version
 end

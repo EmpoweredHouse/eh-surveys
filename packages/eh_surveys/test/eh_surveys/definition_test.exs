@@ -347,6 +347,19 @@ defmodule EhSurveys.DefinitionTest do
       end
     end
 
+    test "an explicit nil :published_at is refused, not silently defaulted" do
+      {:ok, draft} = Definition.new(@plain)
+
+      # Keyword.get_lazy/3 returns a stored nil rather than evaluating its
+      # default, so this used to freeze a published definition whose
+      # publication time was nil. An absent option still means "now".
+      assert Definition.publish(draft, published_at: nil) ==
+               {:error, [published_at: {"must be a %{struct}", [struct: DateTime]}]}
+
+      assert {:ok, published, []} = Definition.publish(draft)
+      assert %DateTime{} = published.published_at
+    end
+
     test "a :published_by that is not an opaque reference is refused" do
       {:ok, draft} = Definition.new(@plain)
 

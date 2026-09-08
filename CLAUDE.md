@@ -74,11 +74,17 @@ Localised text is content and belongs in example data or locale files.
 
 ## Commands
 
-    mix gates                              # format, compile, credo, coverage, dialyzer
-    ./scripts/neutrality.sh                # client-neutrality over the whole tree
-    ./scripts/core-only.sh                 # the core builds with no runtime deps
-    ./scripts/conformance-expected-red.sh  # the corpus runs, and is red for the right reason
-    python3 scripts/vector-coverage.py     # regenerate spec/vectors/coverage.md
+    mix gates                                  # format, compile, credo, coverage, dialyzer
+    ./scripts/neutrality.sh                    # client-neutrality over the whole tree
+    ./scripts/core-only.sh                     # the core builds with no runtime deps
+    ./scripts/conformance-expected-red.sh      # the corpus runs, and is red for the right reason
+    python3 scripts/vector-coverage.py         # regenerate spec/vectors/coverage.md
+    python3 scripts/vector-coverage.py --check  # fail if it is stale, or a citation is unresolvable
+
+`neutrality.sh` needs `NEUTRALITY_DENYLIST` pointing at the out-of-tree file of
+names, and **fails without it** — a gate protecting a public repository does not
+pass by default. For a local run where only the identifier schemes matter, set
+`NEUTRALITY_NAMES_UNCHECKED=1` and it says so on stderr.
 
 ## Definition of done
 

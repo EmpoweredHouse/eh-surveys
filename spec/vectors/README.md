@@ -71,6 +71,13 @@ Used for the payload clauses (§6) and for key ordering across a real object.
 overrides the outcome for a node that was presented but not answered. A reached
 node in neither is `skipped`.
 
+`expect.answers` is optional and is the **pruned** answer set: what survives
+completion, per `flow-v1.md` §6.4.2. A vector carries it when the input holds a
+draft answer to a node the traversal does not present, which is the one thing
+that vector exists to assert — so a runner that reads only `path` and
+`terminal` would pass an implementation that carries the abandoned answer
+straight into the record.
+
 ### Rejection vectors
 
 ```json
