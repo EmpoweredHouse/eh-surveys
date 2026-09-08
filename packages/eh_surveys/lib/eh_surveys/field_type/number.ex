@@ -87,8 +87,13 @@ defmodule EhSurveys.FieldType.Number do
       end
     end
 
+    # Divide rather than multiply. `abs(value) * 10_000` overflows the float
+    # range for a large input, and Erlang raises `badarith` on float overflow
+    # instead of producing an infinity — so the multiplication turned a value
+    # this clause exists to *refuse* into an exception out of a function
+    # documented to return an error tuple.
     defp encodable(value) do
-      if abs(value) * Number.scale() <= Number.max_magnitude() do
+      if abs(value) <= Number.max_magnitude() / Number.scale() do
         :ok
       else
         {:error, {"exceeds what scale %{scale} can carry exactly", [scale: 4]}}

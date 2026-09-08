@@ -86,3 +86,25 @@ Every milestone's own checklist, plus three implicit criteria that are never
 restated: all gates green, no `TODO` or `FIXME` in shipped code, and no public
 function without documentation. A red gate means not done, whatever the
 checklist says.
+
+## Closing a milestone
+
+In this order, and the review is not optional:
+
+1. All gates green — `mix gates`, and the three scripts above.
+2. **Run `/code-review` over the milestone's changes, before committing.** The
+   gates prove the code compiles, is covered and type-checks; they do not read
+   it. Every finding is either fixed or answered in writing under "Decisions
+   taken" — a finding left neither fixed nor argued with is an open defect,
+   and the commit waits. What the gates cannot see is exactly what a review
+   catches: a function documented to return an error tuple that raises
+   instead, an attribute nobody validated, a message that names the wrong
+   cause.
+3. Fill in "Decisions taken" in the milestone file. Anything contradicting
+   `docs/design.md` gets an ADR **and** a correction to that document, never a
+   note in the milestone file alone.
+4. Flip the status in the milestone file and in `IMPLEMENTATION.md`, and move
+   the `→ current` pointer to the next milestone, setting its file to
+   `in-progress`.
+5. Commit, with a message that says what was decided and why — not what was
+   added.

@@ -150,6 +150,24 @@ defmodule EhSurveys.FieldType.TypesTest do
                FieldType.cast(number, 1.0e15)
     end
 
+    test "refuses a huge float rather than overflowing while measuring it" do
+      {:ok, number} = FieldType.Number.from_config(%{})
+
+      # Regression: the bound used to be tested as `abs(value) * 10_000`, which
+      # overflows the float range — and Erlang raises `badarith` on float
+      # overflow instead of producing an infinity. So the very values this
+      # clause exists to refuse crashed a function documented to return an
+      # error tuple.
+      for value <- [1.0e305, 1.0e308, -1.0e308] do
+        assert {:error, {"exceeds what scale %{scale} can carry exactly", [scale: 4]}} =
+                 FieldType.cast(number, value)
+      end
+
+      # And the boundary itself still behaves: 2^53-1 at scale 4.
+      assert {:ok, _value} = FieldType.cast(number, 900_719_925_474.0)
+      assert {:error, _error} = FieldType.cast(number, 900_719_925_475.0)
+    end
+
     test "refuses a malformed configuration" do
       assert FieldType.Number.from_config(%{"min" => "0"}) ==
                {:error, {"%{key} must be a number", [key: "min"]}}
@@ -372,6 +390,35 @@ defmodule EhSurveys.FieldType.TypesTest do
 
       assert FieldType.cast(select, ["a", "b"]) ==
                {:error, {"allows at most %{max} selected", [max: 1]}}
+    end
+
+    test "refuses counts the options cannot satisfy, as ranking does for top_n" do
+      options = [%{"value" => "a", "label" => "A"}, %{"value" => "b", "label" => "B"}]
+
+      # Regression: `min_selected: 5` with two options used to build fine, and
+      # then refused every possible answer — the respondent finding out for us.
+      assert FieldType.SelectMany.from_config(%{"options" => options, "min_selected" => 5}) ==
+               {:error,
+                {"%{key} must be between %{floor} and %{count}",
+                 [key: "min_selected", floor: 0, count: 2]}}
+
+      assert FieldType.SelectMany.from_config(%{"options" => options, "max_selected" => 3}) ==
+               {:error,
+                {"%{key} must be between %{floor} and %{count}",
+                 [key: "max_selected", floor: 1, count: 2]}}
+
+      assert FieldType.SelectMany.from_config(%{"options" => options, "max_selected" => 0}) ==
+               {:error,
+                {"%{key} must be between %{floor} and %{count}",
+                 [key: "max_selected", floor: 1, count: 2]}}
+
+      # The satisfiable ones still build: none selected is a legitimate floor.
+      assert {:ok, _type} =
+               FieldType.SelectMany.from_config(%{
+                 "options" => options,
+                 "min_selected" => 0,
+                 "max_selected" => 2
+               })
     end
 
     test "an empty selection is an answer when nothing requires one", %{select: select} do

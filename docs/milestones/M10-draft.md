@@ -113,3 +113,42 @@ next. Persistence (`M16`).
   together in `M11`, because pruning is what makes the record truthful and
   canonicalisation is what makes it provable, and doing either without the
   other produces something worse than neither.
+
+## Amendment — the first code review, and the nine defects it found
+
+`CLAUDE.md` now requires `/code-review` over a milestone's changes **before the
+commit**, with every finding either fixed or answered in writing. That rule
+exists because of this review, which was run after `M08`–`M10` were already
+committed and found nine real defects in code that had passed every gate:
+green format, compile-with-warnings-as-errors, credo, dialyzer, and 100%
+coverage. The gates prove the code compiles, is covered and type-checks. They
+do not read it.
+
+**One pattern accounts for six of the nine.** A function documented to return
+`{:ok, _} | {:error, [error]}` had a silent third outcome — an exception —
+always on the one attribute nobody validated, sitting beside attributes that
+were all validated carefully. 100% coverage did not catch a single one, because
+every test passed a value of the right type. Coverage measures which lines ran,
+not which inputs reached them.
+
+| Fixed | Was |
+|---|---|
+| `Number` refuses a large float | `abs(value) * 10_000` overflowed the float range, and Erlang raises `badarith` on float overflow rather than yielding infinity — so `cast/2` **raised** for exactly the values that clause exists to refuse, from about 1.8e304 upward. The bound is now a division. |
+| `Draft.new/1` validates `started_at` | fed straight to `DateTime.add/3`, so a string — how a moment arrives from JSON — raised `FunctionClauseError`. |
+| `Draft.new/1` validates a falsy reference | the check was a comprehension truthiness filter, so `subject_ref: false` read as *absent*, skipped validation, and was then copied into the struct by `Map.take/2`, where the declared type is `String.t() \| nil`. |
+| `Draft.new/1` names a wrong `expires_at` type | a non-`DateTime` fell through to the both-given clause and was reported as a conflict with a `:ttl` the caller never passed. |
+| `publish/2` refuses a draft as `:previous` | an unpublished predecessor could block a publish on the version rule, and silence or invent the assurance-lowered warning against a level that was never in force. |
+| `publish/2` validates `:published_at` and `:published_by` | `published_at: "yesterday"` was written into the struct that is frozen forever. |
+| `publish/2` refuses a non-`%Config{}` `:config` | raised `FunctionClauseError` from inside a function whose contract is an error tuple. |
+| `SelectMany.from_config/1` bounds the counts by the option count | `min_selected: 5` with two options built happily and then refused every possible answer. `Ranking` already guarded exactly this for `top_n`, so the two types disagreed about whether an impossible configuration is an error. |
+| `Draft.progress/1` returns `0.0` for no questions | `recorded / questions` raised `ArithmeticError`; `new/1` prevents an empty set, but the struct is public and `M17`'s store will hold one before its questions are loaded. |
+
+Each fix carries a regression test that fails against the old code, and each
+one says in a comment what the old behaviour was — a fix whose reason is not
+written down is a fix somebody reinstates.
+
+**What the review did not find is worth recording too.** No wrong condition, no
+off-by-one, no dropped error, and nothing wrong in the parts that were argued
+about in the decisions above. The defects were all at the edges, in the
+handling of input nobody expected to be wrong — which is the argument for
+running the review while the milestone is still open rather than after it.

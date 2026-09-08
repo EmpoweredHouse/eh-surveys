@@ -306,6 +306,72 @@ defmodule EhSurveys.DefinitionTest do
     end
   end
 
+  describe "the publish options nobody validated" do
+    # publish/2 is the one moment a definition is frozen forever, which makes
+    # its options the worst place to take a value on trust.
+
+    test "a :config that is not a %Config{} is an error, not a FunctionClauseError" do
+      {:ok, draft} = Definition.new(@plain)
+
+      for config <- [%{}, [timestamp_client: FakeTimestampClient], :default] do
+        assert Definition.publish(draft, config: config) ==
+                 {:error, [config: {"must be an %{struct}", [struct: Config]}]}
+      end
+    end
+
+    test "a :previous that is not a definition is refused" do
+      {:ok, draft} = Definition.new(@plain)
+
+      for previous <- [:v1, %{slug: "satisfaction", version: 1}, 1] do
+        assert Definition.publish(draft, previous: previous) ==
+                 {:error, [previous: {"must be an %{struct}, or absent", [struct: Definition]}]}
+      end
+    end
+
+    test "a :previous that was never published is refused" do
+      # It could otherwise block a publish on the version rule, and silence or
+      # invent the assurance-lowered warning against a level never in force.
+      {:ok, unpublished} = Definition.new(Keyword.merge(@plain, assurance: :signed, version: 3))
+      {:ok, next} = Definition.new(Keyword.put(@plain, :version, 4))
+
+      assert Definition.publish(next, previous: unpublished) ==
+               {:error, [previous: {"is a draft; only a published version precedes another", []}]}
+    end
+
+    test "a :published_at that is not a DateTime is refused" do
+      {:ok, draft} = Definition.new(@plain)
+
+      for published_at <- ["yesterday", ~D[2026-09-07], 0] do
+        assert Definition.publish(draft, published_at: published_at) ==
+                 {:error, [published_at: {"must be a %{struct}", [struct: DateTime]}]}
+      end
+    end
+
+    test "a :published_by that is not an opaque reference is refused" do
+      {:ok, draft} = Definition.new(@plain)
+
+      for published_by <- ["", :op_1, 7] do
+        assert Definition.publish(draft, published_by: published_by) ==
+                 {:error, [published_by: {"must be an opaque reference, or absent", []}]}
+      end
+    end
+
+    test "and the valid ones still publish" do
+      {:ok, draft} = Definition.new(@plain)
+
+      assert {:ok, published, []} =
+               Definition.publish(draft,
+                 config: Config.resolve(),
+                 previous: nil,
+                 published_at: ~U[2026-09-07 09:00:00Z],
+                 published_by: "op-1"
+               )
+
+      assert published.published_at == ~U[2026-09-07 09:00:00Z]
+      assert published.published_by == "op-1"
+    end
+  end
+
   describe "freezing" do
     test "no public function mutates a published version" do
       {:ok, draft} = Definition.new(@signed)

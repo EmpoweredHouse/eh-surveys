@@ -53,14 +53,33 @@ defmodule EhSurveys.FieldType.SelectMany do
   @doc """
   Builds the type from `questions.config`: `options`, `min_selected`,
   `max_selected`.
+
+  Both counts are checked against the number of options, the same way
+  `EhSurveys.FieldType.Ranking` checks `top_n`. A `min_selected` above the
+  option count is a question no answer can satisfy, and the respondent should
+  not be the one who discovers that.
   """
   @spec from_config(map()) :: {:ok, t()} | {:error, {String.t(), keyword()}}
   def from_config(config) do
     with {:ok, options} <- Option.list(Map.get(config, "options")),
          {:ok, min} <- Config.integer(config, "min_selected"),
          {:ok, max} <- Config.integer(config, "max_selected"),
-         :ok <- Config.ordered(min, max, "min_selected", "max_selected") do
+         :ok <- Config.ordered(min, max, "min_selected", "max_selected"),
+         :ok <- within_options("min_selected", min, 0, options),
+         :ok <- within_options("max_selected", max, 1, options) do
       {:ok, %__MODULE__{options: options, min_selected: min, max_selected: max}}
+    end
+  end
+
+  defp within_options(_key, nil, _floor, _options), do: :ok
+
+  defp within_options(key, count, floor, options) do
+    if count >= floor and count <= length(options) do
+      :ok
+    else
+      {:error,
+       {"%{key} must be between %{floor} and %{count}",
+        [key: key, floor: floor, count: length(options)]}}
     end
   end
 

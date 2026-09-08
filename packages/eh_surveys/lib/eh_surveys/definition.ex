@@ -246,19 +246,21 @@ defmodule EhSurveys.Definition do
   def publish(definition, opts \\ [])
 
   def publish(%__MODULE__{} = definition, opts) do
-    config = Keyword.get_lazy(opts, :config, fn -> Config.resolve() end)
     previous = Keyword.get(opts, :previous)
 
-    errors =
-      validate_publishable(definition) ++
-        validate(definition) ++
-        validate_configured(definition, config) ++
-        validate_gate_satisfiable(definition) ++
-        validate_previous(definition, previous)
+    with {:ok, config} <- take_config(opts) do
+      errors =
+        validate_publishable(definition) ++
+          validate(definition) ++
+          validate_options(opts) ++
+          validate_configured(definition, config) ++
+          validate_gate_satisfiable(definition) ++
+          validate_previous(definition, previous)
 
-    case errors do
-      [] -> {:ok, freeze(definition, opts), warnings(definition, previous)}
-      errors -> {:error, errors}
+      case errors do
+        [] -> {:ok, freeze(definition, opts), warnings(definition, previous)}
+        errors -> {:error, errors}
+      end
     end
   end
 
@@ -610,6 +612,13 @@ defmodule EhSurveys.Definition do
 
   defp validate_previous(%__MODULE__{} = definition, %__MODULE__{} = previous) do
     cond do
+      not published?(previous) ->
+        # A version nobody could answer is not a predecessor. Left unchecked, a
+        # draft could both block a publish on the version rule and silence — or
+        # invent — the assurance-lowered warning, against a level that was
+        # never in force.
+        [previous: {"is a draft; only a published version precedes another", []}]
+
       previous.slug != definition.slug ->
         [
           previous:
@@ -625,6 +634,39 @@ defmodule EhSurveys.Definition do
       true ->
         []
     end
+  end
+
+  defp validate_previous(%__MODULE__{}, _other) do
+    [previous: {"must be an %{struct}, or absent", [struct: __MODULE__]}]
+  end
+
+  # The options are the last unvalidated input into the one moment a definition
+  # is frozen forever, which makes them the worst place to accept a value
+  # nobody checked.
+  defp take_config(opts) do
+    case Keyword.get(opts, :config) do
+      nil -> {:ok, Config.resolve()}
+      %Config{} = config -> {:ok, config}
+      _other -> {:error, [config: {"must be an %{struct}", [struct: Config]}]}
+    end
+  end
+
+  defp validate_options(opts) do
+    published_at = Keyword.get(opts, :published_at)
+    published_by = Keyword.get(opts, :published_by)
+
+    Enum.concat([
+      if is_nil(published_at) or match?(%DateTime{}, published_at) do
+        []
+      else
+        [published_at: {"must be a %{struct}", [struct: DateTime]}]
+      end,
+      if is_nil(published_by) or (is_binary(published_by) and published_by != "") do
+        []
+      else
+        [published_by: {"must be an opaque reference, or absent", []}]
+      end
+    ])
   end
 
   defp identifier_error do

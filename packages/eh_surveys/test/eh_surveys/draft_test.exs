@@ -315,6 +315,85 @@ defmodule EhSurveys.DraftTest do
     end
   end
 
+  describe "attributes nobody validated" do
+    # Every finding here is the same shape: an attribute fed straight into a
+    # DateTime function or copied into the struct, in a function whose contract
+    # is {:ok, t} | {:error, [error]}. Uniform validation, or a uniform lie.
+
+    test "a started_at that is not a DateTime is an error, not a crash", %{
+      definition: definition,
+      questions: questions
+    } do
+      for started_at <- ["2026-09-07", 0, ~D[2026-09-07]] do
+        assert {:error, [started_at: {"must be a %{struct}, or absent", [struct: DateTime]}]} =
+                 Draft.new(%{
+                   definition: definition,
+                   questions: questions,
+                   ttl: {:hours, 1},
+                   started_at: started_at
+                 }),
+               "#{inspect(started_at)} was accepted or raised"
+      end
+
+      # And with :expires_at instead of :ttl, which reaches DateTime.compare/2.
+      assert {:error, [started_at: _error]} =
+               Draft.new(%{
+                 definition: definition,
+                 questions: questions,
+                 expires_at: ~U[2027-01-01 00:00:00Z],
+                 started_at: "2026-09-07"
+               })
+    end
+
+    test "an expires_at of the wrong type says so, rather than inventing a conflict", %{
+      definition: definition,
+      questions: questions
+    } do
+      # Regression: this fell through to the both-given clause and reported
+      # "is already set by :ttl" — a conflict with an option nobody passed.
+      assert Draft.new(%{
+               definition: definition,
+               questions: questions,
+               expires_at: "2026-09-08"
+             }) == {:error, [expires_at: {"must be a %{struct}", [struct: DateTime]}]}
+
+      assert {:error, [expires_at: {"is already set by %{options}", [options: ":ttl"]}]} =
+               Draft.new(%{
+                 definition: definition,
+                 questions: questions,
+                 ttl: {:hours, 1},
+                 expires_at: ~U[2027-01-01 00:00:00Z]
+               })
+    end
+
+    test "a falsy reference is validated, not mistaken for an absent one", %{
+      definition: definition,
+      questions: questions
+    } do
+      # Regression: the check was a comprehension truthiness filter, so `false`
+      # read as "absent", skipped validation, and was then copied into the
+      # struct — where the declared type is String.t() | nil.
+      for ref <- [:subject_ref, :operator_ref, :device_ref] do
+        attrs =
+          Map.put(%{definition: definition, questions: questions, ttl: {:hours, 1}}, ref, false)
+
+        assert {:error, [{^ref, {"must be an opaque reference, or absent", []}}]} =
+                 Draft.new(attrs)
+      end
+
+      # An explicit nil still means absent, which is what the filter got right.
+      assert {:ok, draft} =
+               Draft.new(%{
+                 definition: definition,
+                 questions: questions,
+                 ttl: {:hours, 1},
+                 subject_ref: nil
+               })
+
+      assert draft.subject_ref == nil
+    end
+  end
+
   describe "put_answer/4" do
     test "casts and validates through the field-type protocol", %{draft: draft} do
       {:ok, draft} = Draft.put_answer(draft, "has_allergies", "true")
@@ -527,6 +606,26 @@ defmodule EhSurveys.DraftTest do
 
       assert doc =~ "estimate"
       assert doc =~ "no fixed length"
+    end
+
+    test "is zero, not an ArithmeticError, when there are no questions" do
+      # `new/1` refuses an empty question set, but the struct is public and a
+      # store rebuilding a draft from a row holds one before its questions are
+      # loaded. `recorded / questions` used to raise.
+      draft =
+        struct!(Draft,
+          definition_slug: "intake",
+          definition_version: 1,
+          questions: %{},
+          expires_at: ~U[2027-01-01 00:00:00Z]
+        )
+
+      assert Draft.progress(draft) == %{
+               questions: 0,
+               recorded: 0,
+               answered: 0,
+               fraction: 0.0
+             }
     end
 
     test "an answer that becomes a refusal stays counted as recorded", %{draft: draft} do

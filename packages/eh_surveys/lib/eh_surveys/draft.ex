@@ -136,9 +136,9 @@ defmodule EhSurveys.Draft do
   @spec new(map() | keyword()) :: {:ok, t()} | {:error, [error()]}
   def new(attrs) do
     attrs = Map.new(attrs)
-    started_at = Map.get(attrs, :started_at) || DateTime.utc_now()
 
-    with {:ok, definition} <- take_definition(attrs),
+    with {:ok, started_at} <- take_started_at(attrs),
+         {:ok, definition} <- take_definition(attrs),
          {:ok, questions} <- take_questions(attrs),
          {:ok, expires_at} <- take_expiry(attrs, started_at),
          {:ok, refs} <- take_refs(attrs) do
@@ -298,21 +298,38 @@ defmodule EhSurveys.Draft do
   answered, and `recorded / questions` as a fraction.
   """
   @spec progress(t()) :: %{
-          questions: pos_integer(),
+          questions: non_neg_integer(),
           recorded: non_neg_integer(),
           answered: non_neg_integer(),
           fraction: float()
         }
   def progress(%__MODULE__{} = draft) do
     questions = map_size(draft.questions)
-    recorded = map_size(draft.outcomes)
 
     %{
       questions: questions,
-      recorded: recorded,
+      recorded: map_size(draft.outcomes),
       answered: map_size(draft.answers),
-      fraction: recorded / questions
+      fraction: fraction(map_size(draft.outcomes), questions)
     }
+  end
+
+  # `new/1` refuses an empty question set, but the struct is public and a store
+  # rebuilding a draft from a row may hold one before the questions are loaded.
+  # Nothing about that deserves an ArithmeticError.
+  defp fraction(_recorded, 0), do: 0.0
+  defp fraction(recorded, questions), do: recorded / questions
+
+  # Validated like every other attribute, and for a specific reason: it is fed
+  # straight to `DateTime.add/3` and `DateTime.compare/2`, so a string — which
+  # is how a moment arrives from JSON or a query string — used to raise out of
+  # a function that returns an error list for everything else.
+  defp take_started_at(attrs) do
+    case Map.get(attrs, :started_at) do
+      nil -> {:ok, DateTime.utc_now()}
+      %DateTime{} = started_at -> {:ok, started_at}
+      _other -> {:error, [started_at: {"must be a %{struct}, or absent", [struct: DateTime]}]}
+    end
   end
 
   defp take_definition(attrs) do
@@ -368,6 +385,12 @@ defmodule EhSurveys.Draft do
       {nil, nil} ->
         {:error, [expires_at: {"needs %{options}", [options: ":ttl or :expires_at"]}]}
 
+      # Before the catch-all, so that a wrong *type* is reported as a wrong
+      # type. It used to fall through and be reported as a conflict with a
+      # `:ttl` the caller had not passed.
+      {nil, _other} ->
+        {:error, [expires_at: {"must be a %{struct}", [struct: DateTime]}]}
+
       {ttl, nil} ->
         wrap(expiry_from_ttl(ttl, started_at))
 
@@ -397,11 +420,18 @@ defmodule EhSurveys.Draft do
   end
 
   defp take_refs(attrs) do
+    # Absence is `Map.fetch/2` returning `:error`, or an explicit `nil` — not
+    # "the value is falsy". Written as a truthiness filter, this skipped
+    # validation for `false` and then copied it into the struct.
     errors =
-      for ref <- [:subject_ref, :operator_ref, :device_ref],
-          value = Map.get(attrs, ref),
-          not (is_binary(value) and value != ""),
-          do: {ref, {"must be an opaque reference, or absent", []}}
+      Enum.flat_map([:subject_ref, :operator_ref, :device_ref], fn ref ->
+        case Map.fetch(attrs, ref) do
+          :error -> []
+          {:ok, nil} -> []
+          {:ok, value} when is_binary(value) and value != "" -> []
+          {:ok, _value} -> [{ref, {"must be an opaque reference, or absent", []}}]
+        end
+      end)
 
     scope = Map.get(attrs, :scope)
 
