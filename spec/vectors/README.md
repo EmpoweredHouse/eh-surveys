@@ -1,7 +1,7 @@
 # spec/vectors — the conformance corpus
 
-The corpus is the contract. Both implementations are built to satisfy it; it is
-not a description of either of them.
+The corpus is the contract. Any implementation is built to satisfy it; it is not
+a description of one.
 
 **A vector is never edited.** If a vector and an implementation disagree, the
 implementation is wrong until an accepted decision record establishes otherwise.
@@ -9,8 +9,8 @@ A correction to a mistaken vector is a *new* vector plus an ADR retiring the old
 one by id — never a change in place, because a corpus that can be edited to match
 an implementation provides no guarantee at all.
 
-Both test suites **discover these files** rather than holding copies. There is one
-corpus, so the two languages cannot drift apart by someone editing one side.
+A runner **discovers these files** rather than holding copies. There is one
+corpus, so no implementation can drift from it by editing its own copy.
 
 ## How the expected values were produced
 
@@ -89,26 +89,27 @@ advisory, for the reader.
 
 **Error codes are deliberately not part of the contract.** The specifications say
 an implementation MUST reject; how it reports that is its own business, and
-standardising messages across two languages would constrain implementations for
-no gain. A runner asserts failure, not a particular failure.
+standardising messages across languages would constrain implementations for no
+gain. A runner asserts failure, not a particular failure.
 
 ## What the corpus cannot carry
 
-A shared corpus can only hold inputs **both** languages can load, and two rules
-of `canon-v1` fall outside that. Each must be tested at the API level in each
-implementation's own suite, and each is classified as not-testable-by-fixture in
-`coverage.md` with this reason.
+A portable corpus can only hold inputs **every** conforming runtime can load, and
+two rules of `canon-v1` fall outside that. Each must be tested at the API level in
+an implementation's own suite, and each is classified as not-testable-by-fixture
+in `coverage.md` with this reason.
 
 **A lone surrogate (§3.4.3).** Found by trying it: a JSON escape for an unpaired
 surrogate parses in a UTF-16 language and is refused by a UTF-8 one, because it
 has no valid UTF-8 representation. A vector carrying one is not merely useless as
-a shared vector, it makes the whole corpus unloadable on one side.
+a portable vector, it makes the whole corpus unloadable in half the runtimes that
+might run it.
 
 **A duplicate key (§4.1.5).** No JSON parser preserves one; by the time a fixture
 is loaded the duplicate is gone.
 
 The general point is worth stating because it will come up again: the fixture
-format is a *lowest common denominator* of the two runtimes' JSON, and a rule
+format is a *lowest common denominator* of what JSON parsers agree on, and a rule
 about input the format cannot express does not stop being a rule.
 
 ## Coverage

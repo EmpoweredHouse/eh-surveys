@@ -141,20 +141,6 @@ without read-modify-write. `jsonb` is permitted in exactly **five** places, each
 with a stated reason; the rule underneath them is that `jsonb` is for data the
 database has no reason to understand.
 
-### The process
-
-**One deployment's constraints becoming a library's architecture.** The plan
-began with a JavaScript package built first, justified by one prospective
-consumer's measured network: evidence honestly cited and applied at the wrong
-scope, which is harder to catch than a stray mistake because it looks like
-diligence. Four milestones were retired, and the test that catches it next time
-is written down — *would this still be the right shape for the third consumer,
-who has a good network and no tablet?* (`docs/adr/0006`)
-
-**A design document that disagrees with itself.** It happens; the failure is
-picking a side silently. `docs/adr/0007` records a case where two sections
-specified the same field differently, which one won, and why.
-
 ## How a record is produced
 
 ```mermaid
@@ -247,8 +233,8 @@ reviewer does not have to file it as a defect to find out.
 
 **It is an Elixir library**, and the payload is produced server-side. `spec/` is
 deliberately language-neutral, so an implementation in another language can
-conform and prove it against the corpus — but this project does not ship one.
-See `docs/adr/0006`.
+conform and prove itself against the corpus — but this project ships one
+implementation and only one.
 
 **If you need to collect a few answers and read them in a spreadsheet, use a
 hosted form product.** It is free and finished. Use this when a form has to be

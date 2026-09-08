@@ -12,11 +12,11 @@ project deliberately does not ship one (`docs/adr/0006`).
 | `flow-v1.md` | `M02` | normative, **frozen** — 101 clauses |
 | `vectors/v1/` | `M03` | **frozen corpus** — 83 vectors: 53 canon, 30 flow |
 | `vectors/coverage.md` | `M03` | regenerated, not maintained — `python3 scripts/vector-coverage.py` |
-| `vectors/runners-js/` | `M03` | a reference runner in a second language, red by design |
+| `vectors/runners-js/` | `M03` | a reference runner in a second language — run by hand, not by CI |
 
-Every vector cites the clause it exercises. Both the Elixir suite and the
-reference runner read these files directly — there are no copies, so two
-implementations cannot drift apart by someone editing one side.
+Every vector cites the clause it exercises. Every runner reads these files
+directly — there are no copies, so an implementation cannot drift from the corpus
+by editing its own copy of it.
 
 Two rules govern everything here.
 

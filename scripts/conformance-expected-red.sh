@@ -4,7 +4,12 @@
 # deletes the vectors, or the loader silently finds nothing, this goes red too.
 #
 # M11 replaces the Elixir half of this with an assertion that it is GREEN.
-# The second-language runner stays red by design; see docs/adr/0006.
+#
+# The reference runner in a second language is NOT run here. It can never go
+# green — nothing is implemented on that side and nothing will be (docs/adr/0006)
+# — and a suite that cannot pass is documentation wearing a test's clothes. It
+# teaches a reader to expect red, which is the habit this gate exists to prevent.
+# It stays in the tree, run by hand; see spec/vectors/runners-js/README.md.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -32,10 +37,6 @@ expect_red() {
 
 expect_red "elixir conformance" env MIX_ENV=test sh -c \
   'cd packages/eh_surveys && mix test --only conformance'
-# The second-language reference runner (docs/adr/0006): red forever by design,
-# kept to show the corpus is executable outside Elixir.
-expect_red "reference runner (second language)" sh -c \
-  'node --test spec/vectors/runners-js/*.test.mjs'
 
 # and the corpus must not be empty, independently of either runner
 n=$(find spec/vectors/v1 -name '*.json' | wc -l | tr -d ' ')

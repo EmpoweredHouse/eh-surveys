@@ -53,3 +53,15 @@ it is already published, and regenerate. A vector is never edited.
 
     cd packages/eh_surveys && MIX_ENV=test mix test --only conformance
     ./scripts/conformance-expected-red.sh
+
+## Decisions taken
+
+- **The reference runner in a second language left CI.** `docs/adr/0006` kept
+  `spec/vectors/runners-js/` to *demonstrate* that the corpus is executable
+  outside Elixir; it did not say the demonstration had to be repeated on every
+  build. `conformance-expected-red.sh` was asserting a suite red that can never
+  be anything else, because nothing is implemented on that side and nothing will
+  be — which is not a test, and which trains a reader to expect red from the one
+  gate whose entire job is to make red mean something. The runner stays in the
+  tree, documented as run by hand. The Node toolchain step went with it, since
+  it existed for nothing else.

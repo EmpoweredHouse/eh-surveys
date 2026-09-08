@@ -4,8 +4,10 @@ The library is Elixir (`docs/adr/0006`). This runner exists for one reason: to
 **demonstrate** that the corpus is genuinely executable by an implementation in
 another language, rather than asserting it.
 
-It is not a published package, it has no dependencies, and nothing in the build
-depends on it passing. Run it with a bare Node installation:
+It is not a published package, it has no dependencies, and **CI does not run
+it** — a suite that can never pass is not a test, and one kept red on purpose in
+a build teaches everyone reading that build to expect red. Run it by hand, with
+a bare Node installation:
 
     node --test spec/vectors/runners-js/*.test.mjs
 
