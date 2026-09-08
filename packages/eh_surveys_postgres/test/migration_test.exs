@@ -1,0 +1,674 @@
+defmodule EhSurveys.Postgres.MigrationTest do
+  use ExUnit.Case, async: false
+  @moduletag :capture_log
+  alias EhSurveys.Postgres.TestRepo, as: Repo
+
+  defmodule Initial do
+    use Ecto.Migration
+    def up, do: EhSurveys.Migration.up(prefix: prefix() || "public")
+    def down, do: EhSurveys.Migration.down(prefix: prefix() || "public")
+  end
+
+  defmodule Repeated do
+    use Ecto.Migration
+    def up, do: EhSurveys.Migration.up(version: 1, prefix: prefix() || "public")
+    def down, do: :ok
+  end
+
+  defp sql(query, params \\ []), do: Ecto.Adapters.SQL.query!(Repo, query, params)
+  defp table(p, name), do: ~s("#{p}".eh_surveys_#{name})
+
+  setup do
+    p = "m16_#{System.unique_integer([:positive])}"
+    sql(~s(CREATE SCHEMA "#{p}"))
+    on_exit(fn -> sql(~s(DROP SCHEMA "#{p}" CASCADE)) end)
+    assert :ok = Ecto.Migrator.up(Repo, 1, Initial, prefix: p, log: false)
+    %{p: p}
+  end
+
+  defp definition(p, assurance \\ "sealed", slug \\ "survey") do
+    [[id]] =
+      sql(
+        "INSERT INTO #{table(p, "definitions")}
+      (slug,version,kind,assurance,signature_required) VALUES ($1,1,'survey',$2,'none') RETURNING id",
+        [slug, assurance]
+      ).rows
+
+    sql(
+      "INSERT INTO #{table(p, "questions")} (definition_id,key,position,type,label,gate)
+      VALUES ($1,'a',0,'number','A','optional'),($1,'b',1,'signature','B','optional'),($1,'c',2,'select_many','C','optional')",
+      [id]
+    )
+
+    sql(
+      "INSERT INTO #{table(p, "flow_edges")} (definition_id,from_key,position,to_key,terminal)
+      VALUES ($1,'a',0,'b',NULL),($1,'b',0,'c',NULL),($1,'c',0,NULL,'done')",
+      [id]
+    )
+
+    sql(
+      "INSERT INTO #{table(p, "question_options")} (definition_id,question_key,kind,position,value,label)
+      VALUES ($1,'c','choice',0,'x','X')",
+      [id]
+    )
+
+    id
+  end
+
+  defp publish(p, id) do
+    sql(
+      "UPDATE #{table(p, "definitions")} SET status='published',entry_key='a',
+      published_at=now(),checksum='d2-sha256:test' WHERE id=$1",
+      [id]
+    )
+  end
+
+  defp begin_submission(p, def_id, id) do
+    sql(
+      "INSERT INTO #{table(p, "submissions")} (id,definition_id,definition_slug,
+      definition_version,assurance,channel,identity_method,submitted_at,canon_version,flow_version)
+      SELECT $2,id,slug,version,assurance,'browser','session',now(),'canon-v1','flow-v1'
+      FROM #{table(p, "definitions")} WHERE id=$1",
+      [def_id, id]
+    )
+  end
+
+  defp contents(p, def_id, id) do
+    sql(
+      "INSERT INTO #{table(p, "submission_path")} (submission_id,definition_id,position,question_key,edge_position,outcome)
+      VALUES ($1,$2,0,'a',0,'answered'),($1,$2,1,'b',0,'answered'),($1,$2,2,'c',0,'answered')",
+      [id, def_id]
+    )
+
+    sql(
+      "INSERT INTO #{table(p, "answers")} (submission_id,definition_id,question_key,question_type,value)
+      VALUES ($1,$2,'a','number','12.5'),($1,$2,'c','select_many','[\"x\"]')",
+      [id, def_id]
+    )
+
+    sql(
+      "INSERT INTO #{table(p, "answer_selections")} (submission_id,definition_id,question_key,position,option_value)
+      VALUES ($1,$2,'c',0,'x')",
+      [id, def_id]
+    )
+
+    sql(
+      "INSERT INTO #{table(p, "submission_ink")} (submission_id,definition_id,question_key,strokes,w,h)
+      VALUES ($1,$2,'b','[[[0,0],[1,1]]]',200,100)",
+      [id, def_id]
+    )
+  end
+
+  defp finalize(p, id, sealed) do
+    if sealed do
+      sql("INSERT INTO #{table(p, "submission_hashes")} VALUES ($1,'sha256',$2,now())", [
+        id,
+        <<1, 2, 3>>
+      ])
+    end
+
+    sql(
+      "UPDATE #{table(p, "submissions")} SET signed_payload=$2,storage_state='finalized' WHERE id=$1",
+      [id, if(sealed, do: <<0, 255, 10>>, else: nil)]
+    )
+  end
+
+  defp record(p, def_id, id, sealed \\ true) do
+    {:ok, _} =
+      Repo.transaction(fn ->
+        begin_submission(p, def_id, id)
+        contents(p, def_id, id)
+        finalize(p, id, sealed)
+      end)
+  end
+
+  defp refused(query, params \\ [], code \\ :check_violation) do
+    error = assert_raise Postgrex.Error, fn -> sql(query, params) end
+    assert error.postgres.code == code
+  end
+
+  test "fresh, repeated up and empty down preserve the host schema", %{p: p} do
+    assert :ok = Ecto.Migrator.up(Repo, 2, Repeated, prefix: p, log: false)
+    assert [[1]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+    assert :ok = Ecto.Migrator.down(Repo, 2, Repeated, prefix: p, log: false)
+    assert :ok = Ecto.Migrator.down(Repo, 1, Initial, prefix: p, log: false)
+    assert [[nil]] = sql("SELECT to_regclass($1)", [table(p, "definitions")]).rows
+    assert [[true]] = sql("SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname=$1)", [p]).rows
+    assert :ok = Ecto.Migrator.up(Repo, 1, Initial, prefix: p, log: false)
+  end
+
+  test "exactly five JSONB locations and bytea for canonical bytes", %{p: p} do
+    columns =
+      sql(
+        "SELECT table_name,column_name FROM information_schema.columns
+      WHERE table_schema=$1 AND data_type='jsonb' ORDER BY table_name",
+        [p]
+      ).rows
+
+    assert columns == [
+             ["eh_surveys_answers", "value"],
+             ["eh_surveys_drafts", "state"],
+             ["eh_surveys_flow_edges", "guard"],
+             ["eh_surveys_questions", "config"],
+             ["eh_surveys_submission_ink", "strokes"]
+           ]
+
+    assert [["bytea"]] =
+             sql(
+               "SELECT data_type FROM information_schema.columns
+      WHERE table_schema=$1 AND table_name='eh_surveys_submissions' AND column_name='signed_payload'",
+               [p]
+             ).rows
+  end
+
+  test "keys, edge targets, entry and dependencies stay in the same definition", %{p: p} do
+    id = definition(p)
+    other = definition(p, "plain", "other")
+
+    refused(
+      "UPDATE #{table(p, "flow_edges")} SET terminal='done' WHERE definition_id=$1 AND from_key='a'",
+      [id]
+    )
+
+    refused(
+      "UPDATE #{table(p, "flow_edges")} SET to_key=NULL,terminal=NULL WHERE definition_id=$1",
+      [id]
+    )
+
+    refused(
+      "UPDATE #{table(p, "flow_edges")} SET to_key='missing' WHERE definition_id=$1 AND from_key='a'",
+      [id],
+      :foreign_key_violation
+    )
+
+    refused(
+      "UPDATE #{table(p, "questions")} SET position=0 WHERE definition_id=$1 AND key='b'",
+      [id],
+      :unique_violation
+    )
+
+    refused(
+      "UPDATE #{table(p, "questions")} SET key='Bad Key' WHERE definition_id=$1 AND key='b'",
+      [id]
+    )
+
+    refused(
+      "UPDATE #{table(p, "definitions")} SET entry_key='missing' WHERE id=$1",
+      [id],
+      :foreign_key_violation
+    )
+
+    sql(
+      "INSERT INTO #{table(p, "questions")} VALUES ($1,'only_other',3,NULL,'text','Other',NULL,'optional','{}',false)",
+      [other]
+    )
+
+    refused(
+      "INSERT INTO #{table(p, "flow_edge_deps")} VALUES ($1,'a',0,'only_other')",
+      [id],
+      :foreign_key_violation
+    )
+
+    refused(
+      "UPDATE #{table(p, "flow_edges")} SET to_key='only_other' WHERE definition_id=$1 AND from_key='a'",
+      [id],
+      :foreign_key_violation
+    )
+  end
+
+  test "published definition children cannot mutate, append, delete or move parents", %{p: p} do
+    id = definition(p)
+    other = definition(p, "plain", "other")
+    sql("INSERT INTO #{table(p, "sections")} VALUES ($1,0,'Section',NULL)", [id])
+    sql("INSERT INTO #{table(p, "question_options")} VALUES ($1,'a','choice',0,'x','X')", [id])
+    sql("INSERT INTO #{table(p, "flow_edge_deps")} VALUES ($1,'a',0,'a')", [id])
+    publish(p, id)
+    refused("UPDATE #{table(p, "definitions")} SET status='draft' WHERE id=$1", [id])
+    refused("DELETE FROM #{table(p, "definitions")} WHERE id=$1", [id])
+
+    for t <- ~w(sections questions question_options flow_edges flow_edge_deps) do
+      refused("UPDATE #{table(p, t)} SET definition_id=$2 WHERE definition_id=$1", [id, other])
+      refused("DELETE FROM #{table(p, t)} WHERE definition_id=$1", [id])
+    end
+
+    refused(
+      "INSERT INTO #{table(p, "questions")} (definition_id,key,position,type,label,gate)
+      VALUES ($1,'late',3,'text','Late','optional')",
+      [id]
+    )
+
+    refused("UPDATE #{table(p, "questions")} SET definition_id=$2 WHERE definition_id=$1", [
+      other,
+      id
+    ])
+  end
+
+  test "sealed children and bytes are immutable; new algorithm hashes are append-only", %{p: p} do
+    id = definition(p)
+    plain = definition(p, "plain", "plain")
+    publish(p, id)
+    publish(p, plain)
+    record(p, id, "sealed")
+    record(p, plain, "plain", false)
+
+    assert_raise Ecto.MigrationError, ~r/containing data/, fn ->
+      Ecto.Migrator.down(Repo, 1, Initial, prefix: p, log: false)
+    end
+
+    assert [[<<0, 255, 10>>]] =
+             sql("SELECT signed_payload FROM #{table(p, "submissions")} WHERE id='sealed'").rows
+
+    for t <- ~w(answers answer_selections submission_path submission_ink submission_hashes) do
+      refused("UPDATE #{table(p, t)} SET submission_id='plain' WHERE submission_id='sealed'")
+      refused("DELETE FROM #{table(p, t)} WHERE submission_id='sealed'")
+    end
+
+    refused(
+      "UPDATE #{table(p, "answers")} SET submission_id='sealed' WHERE submission_id='plain'"
+    )
+
+    refused("UPDATE #{table(p, "submissions")} SET assurance='plain' WHERE id='sealed'")
+    refused("DELETE FROM #{table(p, "submissions")} WHERE id='sealed'")
+
+    refused("INSERT INTO #{table(p, "submission_ink")} VALUES ('sealed',$1,'a','[]',1,1,NULL)", [
+      id
+    ])
+
+    sql("INSERT INTO #{table(p, "submission_hashes")} VALUES ('sealed','sha512',$1,now())", [
+      <<4>>
+    ])
+
+    refused(
+      "INSERT INTO #{table(p, "submission_hashes")} VALUES ('sealed','sha512',$1,now())",
+      [<<5>>],
+      :unique_violation
+    )
+
+    sql(
+      "UPDATE #{table(p, "answers")} SET value='4' WHERE submission_id='plain' AND question_key='a'"
+    )
+
+    assert [[Decimal.new("4")]] ==
+             sql(
+               "SELECT value_number FROM #{table(p, "answers")} WHERE submission_id='plain' AND question_key='a'"
+             ).rows
+  end
+
+  test "incomplete assembly and missing digests roll back the entire transaction", %{p: p} do
+    id = definition(p)
+    publish(p, id)
+
+    assert_raise Postgrex.Error, fn ->
+      Repo.transaction(fn -> begin_submission(p, id, "incomplete") end)
+    end
+
+    assert [[0]] = sql("SELECT count(*) FROM #{table(p, "submissions")}").rows
+
+    assert_raise Postgrex.Error, fn ->
+      Repo.transaction(fn ->
+        begin_submission(p, id, "no_digest")
+        contents(p, id, "no_digest")
+
+        sql("UPDATE #{table(p, "submissions")} SET storage_state='finalized',signed_payload=$1", [
+          <<1>>
+        ])
+      end)
+    end
+
+    assert [[0]] = sql("SELECT count(*) FROM #{table(p, "answers")}").rows
+  end
+
+  test "down refuses any populated library schema", %{p: p} do
+    definition(p)
+
+    assert_raise Ecto.MigrationError, ~r/containing data/, fn ->
+      Ecto.Migrator.down(Repo, 1, Initial, prefix: p, log: false)
+    end
+
+    assert [[1]] = sql("SELECT count(*) FROM #{table(p, "definitions")}").rows
+  end
+
+  test "malformed migration options fail before accessing the migration runner" do
+    for opts <- [
+          nil,
+          false,
+          %{},
+          [1],
+          [prefix: nil],
+          [prefix: "a\";DROP SCHEMA public;--"],
+          [prefix: String.duplicate("a", 64)],
+          [version: 2],
+          [version: "1"],
+          [unknown: true],
+          [prefix: "a", prefix: "b"],
+          [:bad | :tail]
+        ] do
+      assert_raise ArgumentError, fn -> EhSurveys.Migration.up(opts) end
+    end
+
+    assert_raise ArgumentError, fn -> EhSurveys.Migration.down(version: 1) end
+  end
+
+  test "non-owner role cannot update, delete, reparent, append or truncate protected content", %{
+    p: p
+  } do
+    role = "m16_app_#{System.unique_integer([:positive])}"
+    sql("CREATE ROLE #{role} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE")
+    sql(~s(GRANT USAGE ON SCHEMA "#{p}" TO #{role}))
+
+    for t <- EhSurveys.Postgres.Schema.tables(),
+        do: sql(~s(GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON "#{p}".#{t} TO #{role}))
+
+    sql(~s(GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA "#{p}" TO #{role}))
+
+    on_exit(fn ->
+      sql("DROP OWNED BY #{role}")
+      sql("DROP ROLE #{role}")
+    end)
+
+    id = definition(p)
+    plain = definition(p, "plain", "other")
+    publish(p, id)
+    publish(p, plain)
+    # The actual write path works with application privileges too.
+    assert {:ok, _} =
+             Repo.transaction(fn ->
+               sql("SET LOCAL ROLE #{role}")
+               begin_submission(p, id, "sealed")
+               contents(p, id, "sealed")
+               finalize(p, "sealed", true)
+             end)
+
+    record(p, plain, "plain", false)
+
+    for command <- [
+          "UPDATE #{table(p, "submissions")} SET state='withdrawn' WHERE id='sealed'",
+          "DELETE FROM #{table(p, "submissions")} WHERE id='sealed'",
+          "UPDATE #{table(p, "answers")} SET submission_id='plain' WHERE submission_id='sealed'",
+          "UPDATE #{table(p, "answer_selections")} SET submission_id='plain' WHERE submission_id='sealed'",
+          "UPDATE #{table(p, "submission_path")} SET submission_id='plain' WHERE submission_id='sealed'",
+          "UPDATE #{table(p, "submission_ink")} SET submission_id='plain' WHERE submission_id='sealed'",
+          "UPDATE #{table(p, "submission_hashes")} SET submission_id='plain' WHERE submission_id='sealed'",
+          "DELETE FROM #{table(p, "answers")} WHERE submission_id='sealed'",
+          "UPDATE #{table(p, "questions")} SET label='Changed' WHERE definition_id=#{id}",
+          "INSERT INTO #{table(p, "questions")} (definition_id,key,position,type,label,gate) VALUES (#{id},'late',9,'text','Late','optional')",
+          "TRUNCATE #{table(p, "submissions")} CASCADE",
+          "TRUNCATE #{table(p, "questions")} CASCADE"
+        ] do
+      error =
+        assert_raise Postgrex.Error, fn ->
+          Repo.transaction(fn ->
+            sql("SET LOCAL ROLE #{role}")
+            sql(command)
+          end)
+        end
+
+      assert error.postgres.code == :check_violation
+    end
+
+    assert_raise Postgrex.Error, fn ->
+      Repo.transaction(fn ->
+        sql("SET LOCAL ROLE #{role}")
+        sql("ALTER TABLE #{table(p, "submissions")} DISABLE TRIGGER ALL")
+      end)
+    end
+  end
+
+  test "publication serializes with edits and a waiting edit observes immutable status", %{p: p} do
+    id = definition(p)
+    parent = self()
+
+    holder =
+      Task.async(fn ->
+        Repo.transaction(fn ->
+          publish(p, id)
+          send(parent, :published_uncommitted)
+
+          receive do
+            :release -> :ok
+          after
+            5000 -> raise "lock timeout"
+          end
+        end)
+      end)
+
+    assert_receive :published_uncommitted, 2_000
+
+    writer =
+      Task.async(fn ->
+        Repo.checkout(fn ->
+          [[pid]] = sql("SELECT pg_backend_pid()").rows
+          send(parent, {:writer_pid, pid})
+
+          Ecto.Adapters.SQL.query(
+            Repo,
+            "UPDATE #{table(p, "questions")} SET label='Too late' WHERE definition_id=$1",
+            [id]
+          )
+        end)
+      end)
+
+    assert_receive {:writer_pid, pid}, 2_000
+    await_blocked(pid)
+    send(holder.pid, :release)
+    assert {:ok, :ok} = Task.await(holder)
+    assert {:error, %Postgrex.Error{postgres: %{code: :check_violation}}} = Task.await(writer)
+
+    assert [["A"]] =
+             sql(
+               "SELECT label FROM #{table(p, "questions")} WHERE definition_id=$1 AND key='a'",
+               [id]
+             ).rows
+  end
+
+  test "a parent invisible to another transaction cannot acquire late sealed children", %{p: p} do
+    id = definition(p)
+    publish(p, id)
+    parent = self()
+
+    holder =
+      Task.async(fn ->
+        Repo.transaction(fn ->
+          begin_submission(p, id, "not_visible")
+          contents(p, id, "not_visible")
+          finalize(p, "not_visible", true)
+          send(parent, :assembled_uncommitted)
+
+          receive do
+            :release -> :ok
+          after
+            5000 -> raise "lock timeout"
+          end
+        end)
+      end)
+
+    assert_receive :assembled_uncommitted, 2_000
+    # A plain FK would wait for commit and then accept this late child. The
+    # immutability trigger must reject a parent it cannot inspect and lock.
+    refused(
+      "INSERT INTO #{table(p, "submission_ink")} VALUES ('not_visible',$1,'a','[]',1,1,NULL)",
+      [id],
+      :foreign_key_violation
+    )
+
+    send(holder.pid, :release)
+    assert {:ok, :ok} = Task.await(holder)
+  end
+
+  defp await_blocked(pid) do
+    deadline = System.monotonic_time(:millisecond) + 3000
+    await_blocked(pid, deadline)
+  end
+
+  defp await_blocked(pid, deadline) do
+    if sql("SELECT cardinality(pg_blocking_pids($1)) > 0", [pid]).rows == [[true]] do
+      :ok
+    else
+      assert System.monotonic_time(:millisecond) < deadline, "writer did not wait on parent lock"
+      Process.sleep(10)
+      await_blocked(pid, deadline)
+    end
+  end
+
+  test "schema prefixes isolate identical identifiers", %{p: p} do
+    other = "m16_other_#{System.unique_integer([:positive])}"
+    sql(~s(CREATE SCHEMA "#{other}"))
+    on_exit(fn -> sql(~s(DROP SCHEMA "#{other}" CASCADE)) end)
+    Ecto.Migrator.up(Repo, 1, Initial, prefix: other, log: false)
+    id = definition(p)
+    other_id = definition(other)
+    publish(p, id)
+
+    sql("UPDATE #{table(other, "questions")} SET label='Different' WHERE definition_id=$1", [
+      other_id
+    ])
+
+    assert [["A"]] =
+             sql(
+               "SELECT label FROM #{table(p, "questions")} WHERE definition_id=$1 AND key='a'",
+               [id]
+             ).rows
+
+    assert [["Different"]] =
+             sql(
+               "SELECT label FROM #{table(other, "questions")} WHERE definition_id=$1 AND key='a'",
+               [other_id]
+             ).rows
+  end
+
+  defmodule DefaultPrefix do
+    use Ecto.Migration
+    def up, do: EhSurveys.Migration.up()
+    def down, do: EhSurveys.Migration.down()
+  end
+
+  defmodule NoTransaction do
+    use Ecto.Migration
+    @disable_ddl_transaction true
+    def up, do: EhSurveys.Migration.up(prefix: prefix())
+  end
+
+  test "default public prefix coexists with host tables and rolls back only library objects" do
+    assert [[nil]] = sql("SELECT to_regclass('public.eh_surveys_schema_version')").rows
+    host = "m16_host_#{System.unique_integer([:positive])}"
+    sql("CREATE TABLE public.#{host} (id integer)")
+    on_exit(fn -> sql("DROP TABLE public.#{host}") end)
+    assert :ok = Ecto.Migrator.up(Repo, 9_010_001, DefaultPrefix, log: false)
+    assert [[1]] = sql("SELECT version FROM public.eh_surveys_schema_version").rows
+    assert :ok = Ecto.Migrator.down(Repo, 9_010_001, DefaultPrefix, log: false)
+    assert [[true]] = sql("SELECT to_regclass($1) IS NOT NULL", ["public." <> host]).rows
+  end
+
+  test "migrations reject disabled transactions and corrupt version markers", %{p: p} do
+    assert_raise Ecto.MigrationError, ~r/require a transaction/, fn ->
+      Ecto.Migrator.up(Repo, 3, NoTransaction, prefix: p, log: false)
+    end
+
+    sql("DELETE FROM #{table(p, "schema_version")}")
+
+    assert_raise Ecto.MigrationError, ~r/unsupported stored/, fn ->
+      Ecto.Migrator.up(Repo, 2, Repeated, prefix: p, log: false)
+    end
+  end
+
+  test "a migration collision rolls back every preceding library object", %{p: p} do
+    # Start with only an unrelated object occupying a library-reserved name.
+    assert :ok = Ecto.Migrator.down(Repo, 1, Initial, prefix: p, log: false)
+    sql("CREATE TABLE #{table(p, "questions")} (host_data text)")
+
+    assert_raise Postgrex.Error, fn ->
+      Ecto.Migrator.up(Repo, 1, Initial, prefix: p, log: false)
+    end
+
+    assert [[nil]] = sql("SELECT to_regclass($1)", [table(p, "definitions")]).rows
+
+    assert [["host_data"]] =
+             sql(
+               "SELECT column_name FROM information_schema.columns
+      WHERE table_schema=$1 AND table_name='eh_surveys_questions'",
+               [p]
+             ).rows
+  end
+
+  test "question configuration has one owner for built-in options", %{p: p} do
+    id = definition(p)
+
+    refused(
+      "UPDATE #{table(p, "questions")} SET config='{\"options\":[]}' WHERE definition_id=$1 AND key='c'",
+      [id]
+    )
+
+    refused(
+      "UPDATE #{table(p, "questions")} SET type='grid',config='{\"columns\":[]}' WHERE definition_id=$1 AND key='c'",
+      [id]
+    )
+
+    refused(
+      "INSERT INTO #{table(p, "question_options")} VALUES ($1,'c','choice',0,'y','Y')",
+      [id],
+      :unique_violation
+    )
+  end
+
+  test "typed projections do not cast unrelated host strings and selected options are referenced",
+       %{p: p} do
+    id = definition(p, "plain")
+
+    sql(
+      "INSERT INTO #{table(p, "questions")} (definition_id,key,position,type,label,gate) VALUES
+      ($1,'date',3,'date','Date','optional'),($1,'bool',4,'boolean','Bool','optional'),($1,'host',5,'host_type','Host','optional')",
+      [id]
+    )
+
+    for key <- ~w(date bool host),
+        do:
+          sql("INSERT INTO #{table(p, "flow_edges")} VALUES ($1,$2,0,NULL,'done',NULL)", [id, key])
+
+    publish(p, id)
+    record(p, id, "plain", false)
+
+    Repo.transaction(fn ->
+      for {key, type, value, position} <- [
+            {"date", "date", ~s("2026-09-08"), 3},
+            {"bool", "boolean", "true", 4},
+            {"host", "host_type", ~s("not a date or number"), 5}
+          ] do
+        sql("INSERT INTO #{table(p, "submission_path")} VALUES ('plain',$1,$2,$3,0,'answered')", [
+          id,
+          position,
+          key
+        ])
+
+        sql(
+          "INSERT INTO #{table(p, "answers")} (submission_id,definition_id,question_key,question_type,value)
+          VALUES ('plain',$1,$2,$3,$4::jsonb)",
+          [id, key, type, Jason.decode!(value)]
+        )
+      end
+    end)
+
+    assert [[~D[2026-09-08]]] =
+             sql("SELECT value_date FROM #{table(p, "answers")} WHERE question_key='date'").rows
+
+    assert [[true]] =
+             sql("SELECT value_bool FROM #{table(p, "answers")} WHERE question_key='bool'").rows
+
+    assert [[nil, nil, nil]] =
+             sql(
+               "SELECT value_number,value_bool,value_date FROM #{table(p, "answers")} WHERE question_key='host'"
+             ).rows
+
+    refused(
+      "INSERT INTO #{table(p, "answer_selections")} (submission_id,definition_id,question_key,position,option_value)
+      VALUES ('plain',$1,'c',1,'not_declared')",
+      [id],
+      :foreign_key_violation
+    )
+
+    refused(
+      "UPDATE #{table(p, "submission_path")} SET edge_position=99 WHERE submission_id='plain' AND question_key='a'",
+      [],
+      :foreign_key_violation
+    )
+  end
+end

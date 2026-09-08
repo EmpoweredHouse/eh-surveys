@@ -111,3 +111,41 @@ jobs:
       - run: ./scripts/neutrality.sh
         env:
           NEUTRALITY_DENYLIST: ${{ runner.temp }}/neutrality-denylist.txt
+
+  postgres:
+    name: postgres ${{ matrix.postgres }} (elixir ${{ matrix.elixir }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { postgres: "16", elixir: "1.16", otp: "26" }
+          - { postgres: "18", elixir: "1.18", otp: "27" }
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: eh_surveys_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with:
+          elixir-version: ${{ matrix.elixir }}
+          otp-version: ${{ matrix.otp }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            packages/eh_surveys_postgres/deps
+            packages/eh_surveys_postgres/_build
+          key: postgres-${{ matrix.otp }}-${{ matrix.elixir }}-${{ hashFiles('packages/eh_surveys_postgres/mix.lock') }}
+      - run: ./scripts/postgres.sh
+        env:
+          EH_SURVEYS_DATABASE_URL: ecto://postgres:postgres@127.0.0.1:5432/eh_surveys_test

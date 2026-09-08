@@ -6,7 +6,7 @@ guarantees for the forms that have to be provable.
 
 > **Status: pre-alpha. Nothing here is usable yet, and no release exists.**
 > The two specifications and the conformance corpus are written and frozen;
-> phase 1 is complete, and phase 2 now includes publish-time graph analysis. What exists today is
+> phases 1–2 are complete, and phase 3 starts with optional PostgreSQL migrations. What exists today is
 > near the bottom of this file, and `IMPLEMENTATION.md` is the tracker.
 
 ## Why this exists
@@ -79,8 +79,8 @@ any table. (`spec/canon-v1.md` §6.5.1)
 formatting and whitespace all change a digest without changing the content,
 which makes "hash the JSON" a defect that surfaces years after it ships.
 `spec/canon-v1.md` defines one canonical encoding in 111 numbered clauses, and
-`spec/vectors/` is a frozen corpus of 83 vectors that any implementation can run
-to prove it conforms. **Both halves pass** — 53 canon vectors and 30 flow ones —
+`spec/vectors/` is a corpus of 86 immutable vectors that any implementation can run
+to prove it conforms. **Both halves pass** — 56 canon vectors and 30 flow ones —
 and both run in every `mix test`, with CI asserting each half separately so that
 one of them silently ceasing to run is a red build. A corpus nobody runs is a
 corpus that agrees with everything.
@@ -88,7 +88,7 @@ corpus that agrees with everything.
 The corpus and the implementation disagreed exactly once, about whether the
 encoder or the producer sorts a multi-select answer. The corpus was right; the
 implementation changed. That rule — a vector is never edited to match the code —
-is what makes the other 82 worth having.
+is what makes the other 85 worth having.
 
 **A blank answer is ambiguous.** Not asked, skipped and declined are three
 different facts, and a form that cannot express a refusal either loses it or
@@ -206,7 +206,7 @@ flowchart TB
         CSEAM["behaviours: Access · Store · Channel"]
     end
     subgraph opt["optional packages — install only what you need"]
-        OECTO["eh_surveys_ecto"]
+        OECTO["eh_surveys_postgres"]
         OSIGN["eh_surveys_sign"]
         OTSA["eh_surveys_tsa"]
         OREST["_render · _oban · _phoenix"]
@@ -271,14 +271,14 @@ proves otherwise.
 
 ## What exists today
 
-- `spec/canon-v1.md`, `spec/flow-v1.md` and the 83-vector corpus — written,
+- `spec/canon-v1.md`, `spec/flow-v1.md` and the 86-vector corpus — written,
   frozen, and green in CI, both halves
 - `EhSurveys.Assurance` — the five levels, their ordering, what each costs
 - `EhSurveys.Definition` — drafts and frozen published versions, the
   draft / publish / restore / duplicate lifecycle, the definition checksum
 - `EhSurveys.FieldType` — a protocol, and the fifteen specified types; a host
   adds a sixteenth with a struct and a `defimpl`, and tells this library nothing
-- `EhSurveys.Canonical.V1` — the frozen byte encoding, satisfying all 53 canon
+- `EhSurveys.Canonical.V1` — the frozen byte encoding, satisfying all 56 canon
   vectors, with decimals through an exact rational rather than a float
   multiplication
 - `EhSurveys.Submission` — `complete/2`, which prunes, canonicalises and
@@ -299,9 +299,11 @@ proves otherwise.
   absent, skipped and refused three distinct facts
 - `EhSurveys.Question`, `EhSurveys.Gate`, `EhSurveys.Outcome`,
   `EhSurveys.Validator`, `EhSurveys.Key`, `EhSurveys.Config`
+- Publish-time graph analysis and `mix eh_surveys.graph`
+- The optional [PostgreSQL package](packages/eh_surveys_postgres/README.md) —
+  versioned migrations and database immutability enforcement; it starts no Repo
 
-Not yet: the publish-time graph analysis, persistence, access, rendering,
-signing, timestamping.
+Not yet: Store operations (M17), access, rendering, signing, timestamping.
 
 ## Gates
 

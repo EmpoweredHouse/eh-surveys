@@ -1,6 +1,6 @@
 # M17 — Store, DraftStore and the conformance suite
 
-Phase: 3 · Estimate: 3d · Status: todo · Depends on: M16
+Phase: 3 · Estimate: 3d · Status: in-progress · Depends on: M16
 
 ## Goal
 

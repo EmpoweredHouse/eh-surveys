@@ -104,8 +104,8 @@ transaction scopes, and the bug that follows is always the same.
 Versioned migrations the library continues to own, not a one-shot generator:
 
 ```elixir
-def up,   do: EhSurveys.Migration.up(version: 3)
-def down, do: EhSurveys.Migration.down(version: 1)
+def up,   do: EhSurveys.Migration.up(version: 1, prefix: "public")
+def down, do: EhSurveys.Migration.down(version: 0, prefix: "public")
 ```
 
 A generated file the host then owns means the library can never ship a schema
@@ -127,40 +127,53 @@ The canonical bytes are a **separate, additional artifact** rather than the
 record. They exist only at `:sealed`+, are written in the same transaction from
 the same in-memory struct, and are never read to reconstruct anything.
 
-```
-definitions      id · slug · version · status · kind · assurance
-                 signature_required · validity · retention
-                 published_at · published_by · checksum      unique(slug, version)
-sections         id · definition_id · position · title · description
-questions        id · definition_id · section_id · key · position · type
-                 label · hint · gate · config jsonb          unique(definition_id, key)
-question_options id · question_id · position · value · label
-flow_edges       id · definition_id · from_question_id · to_question_id
-                 position · guard jsonb
-flow_edge_deps   edge_id · question_id
+M16 implements this in the optional `eh_surveys_postgres` package. Physical
+names start with `eh_surveys_`; the host supplies both the existing PostgreSQL
+schema and Repo. Migration targets are 1 (installed) and 0 (absent). Removing
+version 1 refuses any nonempty data table. ADR 0012 records the reconciliation
+with the implemented core structs and the full schema is in the versioned SQL.
 
-requirements     id · definition_slug · context_ref · blocking · validity_override
-
-submissions      id (client uuid) · definition_id · definition_slug
-                 definition_version · assurance · state
-                 subject_ref · operator_ref · device_ref · scope · channel
-                 signer_role · identity_method · submitted_at · received_at
-                 supersedes_id · superseded_reason
-                 signed_payload bytea · canon_version · flow_version
-submission_hashes submission_id · algo · digest · computed_at   unique(submission_id, algo)
-answers          id · submission_id · question_id · question_key
-                 value jsonb · value_text · value_number · value_bool · value_date
-                 origin                                       unique(submission_id, question_key)
-answer_selections answer_id · option_value · position
-submission_path  submission_id · position · question_id · question_key
-                 edge_id · outcome
-submission_ink   submission_id · question_key · strokes jsonb · w · h · captured_with
-submission_timestamps submission_id · provider · token · cert_chain · obtained_at · purpose
-tombstones       what remains after an erasure
-drafts           id · definition_id · subject_ref · operator_ref · device_ref
-                 scope · state jsonb · started_at · updated_at · expires_at
-answer_facts     OPTIONAL derived analytics projection, rebuildable
 ```
+definitions       id · slug · version · status · kind · assurance
+                  signature_required · validity_days · retention_years
+                  entry_key · published_at · published_by · checksum
+sections          definition_id · position · title · description
+questions         definition_id · key · position · section_position · type
+                  label · hint · gate · config jsonb · options_present
+question_options  definition_id · question_key · kind (choice/row)
+                  position · value · label
+flow_edges        definition_id · from_key · position · to_key OR terminal · guard jsonb
+flow_edge_deps    definition_id · from_key · edge_position · question_key
+
+submissions       id (opaque text) · definition_id · definition_slug · definition_version
+                  assurance · state · storage_state (building/finalized)
+                  subject_ref · operator_ref · device_ref · scope bytea · channel
+                  signer_role · identity_method · submitted_at · received_at
+                  supersedes_id · superseded_reason
+                  signed_payload bytea · canon_version · flow_version
+submission_hashes submission_id · algo · digest bytea · computed_at
+answers           submission_id · definition_id · question_key · question_type
+                  value jsonb · generated value_text/value_number/value_bool/value_date
+answer_selections submission_id · definition_id · question_key · position · option_value
+submission_path   submission_id · definition_id · position · question_key · edge_position · outcome
+submission_ink    submission_id · definition_id · question_key · strokes jsonb · w · h · captured_with
+drafts            id · definition_id · subject_ref · operator_ref · device_ref
+                  scope bytea · state jsonb · lock_version · started_at · updated_at · expires_at
+```
+
+Built-in option arrays are reconstructed from ordered option rows, not duplicated
+in config. Grid rows and columns use separate option kinds. Scope is opaque host
+metadata: a nullable, deterministic, version-tagged ETF map envelope, with a safe
+data-only codec to be implemented by M17. Equality is over the whole scope;
+arbitrary host keys are not a library query language. No survey structure or
+response is hidden in this binary column, and no sixth JSONB location is added.
+
+Requirements (M27), invitations (M18), tombstones (M20), submission timestamps
+(M30) and optional answer_facts are reserved for their owning milestones. M20
+must resolve the erasure/append-only contradiction before defining a destructive
+storage operation; its current pure tombstone needs only identity of the record,
+definition, assurance, digest, relevant timestamps and ground.
+
 
 Four things this buys that a `schema jsonb` column cannot: referential integrity
 for free, so an edge pointing at a non-existent question is impossible rather
@@ -181,12 +194,18 @@ cannot add a table to rows you are forbidden to touch.
 
 ### 2.3 Append-only
 
-A `BEFORE UPDATE OR DELETE` trigger on `submissions` and its children, raising
-when the owning submission's assurance is not `:plain`. A host whose every
-definition is `:sealed`+ can run the migration with `--strict`, adding
-`REVOKE UPDATE, DELETE`. Published `definitions`, `sections`, `questions`,
-`question_options` and `flow_edges` rows are `REVOKE`d unconditionally — a fill
-pinned to a version that can still change means nothing.
+Parent and content triggers lock old and new owners and reject writes involving
+published definitions or finalized sealed submissions, including inserts and
+child reassignment. Statement triggers also reject TRUNCATE. The application
+role is a non-owner; migrations grant no blanket permissions or role exemptions.
+DDL and trigger management belong only to a trusted deployment role.
+
+A submission is built and finalized within one transaction. Deferred constraints
+refuse an unfinished commit, and sealed finalization requires bytes and hashes.
+After finalization its content is immutable; new digest algorithms may append
+hash rows for the same immutable bytes. M17 must verify canonical agreement and
+hold the definition lock before analysis/publication. ADR 0012 documents the
+concurrent invisible-parent case that an ordinary FK does not prevent.
 
 ### 2.4 Every place `jsonb` is permitted
 

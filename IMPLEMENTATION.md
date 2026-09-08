@@ -39,8 +39,8 @@ id: `M35` is a phase-3 milestone and is listed among them.
 | `M13` | **GATE** Flow graph, Expr, three-valued evaluator — the flow corpus must go green | 2 | 4d | done | |
 | `M14` | Publish analyzer and `mix eh_surveys.graph` | 2 | 3d | done | |
 | `M15` | Guardable host field types, validators and corpus gaps | 2 | 3d | done | |
-| `M16` | Migrations and the table set | 3 | 3d | **→ current** | |
-| `M17` | `Store`/`DraftStore` and the conformance suite | 3 | 3d | todo | |
+| `M16` | Migrations and the table set | 3 | 3d | done | |
+| `M17` | `Store`/`DraftStore` and the conformance suite | 3 | 3d | **→ current** | |
 | `M18` | `Access`, `Grant`, invitations | 3 | 3d | todo | |
 | `M19` | `Runner`, `Channel`, `Descriptor` and the JSON API | 3 | 4d | todo | |
 | `M20` | `verify`, `orphans`, erasure wiring | 3 | 2d | todo | |
