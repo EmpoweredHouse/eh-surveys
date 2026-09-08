@@ -22,7 +22,8 @@ defmodule EhSurveys.Gate do
 
   A gate constrains outcomes, never traversal: an edge out of a node is chosen
   by the flow graph, not by the gate. The outcome vocabulary itself is
-  `EhSurveys.Outcome`; traversal lands in `M13`.
+  `EhSurveys.Outcome`, and the traversal that applies this rule at the moment
+  an outcome is recorded is `EhSurveys.Flow.traverse/3`.
   """
 
   @gates [:optional, :required, :blocking]

@@ -1,20 +1,25 @@
 #!/usr/bin/env bash
-# The conformance corpus runs, and each half is where it is supposed to be.
+# The conformance corpus runs, and both halves are green.
 #
-# Asserting the state of both halves is stronger than running the suite and
-# tolerating whatever comes out: if the vectors vanish, if the loader silently
-# finds nothing, or if a milestone closes without moving this gate, the build
-# goes red.
+# Asserting the state of each half separately is stronger than running the
+# suite and tolerating whatever comes out: if the vectors vanish, if the loader
+# silently finds nothing, or if one half stops being executed, the build goes
+# red rather than quietly proving less than it did yesterday.
 #
 #   canon (53 vectors) — GREEN since M11 implemented the encoder
-#   flow  (30 vectors) — RED until M13 implements the evaluator
+#   flow  (30 vectors) — GREEN since M13 implemented the graph and the evaluator
+#
+# Neither half is allowed to be red for any reason. Until M13 this gate also
+# asserted that the flow half was red *for the right reason*, which is the only
+# honest way to run a suite nothing implements yet; that scaffolding is gone
+# with the thing it described.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
 fail=0
 
-# Guarded: this gate's whole job is to make red mean something, and the message
-# below must never fire for an environment problem.
+# Guarded: this gate's whole job is to make red mean something, and the
+# messages below must never fire for an environment problem.
 if ! cd packages/eh_surveys; then
   echo "CONFORMANCE: cannot enter packages/eh_surveys."
   exit 1
@@ -22,49 +27,44 @@ fi
 
 if ! MIX_ENV=test mix compile >/dev/null; then
   echo "CONFORMANCE: the suite could not be built, so nothing was asserted."
-  echo "  Run `mix deps.get` and look at the compile output. This is not a"
+  echo "  Run 'mix deps.get' and look at the compile output. This is not a"
   echo "  statement about the corpus."
   exit 1
 fi
 
-echo "CONFORMANCE: canon must be green."
-if ! MIX_ENV=test mix test --only canon; then
-  echo "CONFORMANCE: the canon corpus is red, and it built and ran."
-  echo "  canon-v1 is frozen and the corpus is frozen, so this is the"
-  echo "  implementation's problem: docs/milestones/M11 says the specification"
-  echo "  is reopened only through an ADR, and a vector is never edited."
-  fail=1
-fi
+for half in canon flow; do
+  echo "CONFORMANCE: $half must be green."
 
-echo "CONFORMANCE: flow must be red, and red for the right reason."
-out=$(MIX_ENV=test mix test --only flow 2>&1)
-status=$?
-
-if [ "$status" -eq 0 ]; then
-  echo "CONFORMANCE: the flow corpus passed, and nothing implements traversal yet."
-  echo "  Either the corpus is not being executed, or M13 closed without"
-  echo "  updating this gate. Both are defects."
-  fail=1
-elif case "$out" in *"not implemented"*) false ;; *) true ;; esac; then
-  # No pipe here on purpose: `printf ... | grep -q` is a trap under pipefail,
-  # because grep exits on its first match, printf takes SIGPIPE, and the
-  # pipeline reports failure precisely when the phrase WAS found.
-  echo "CONFORMANCE: flow is red for the wrong reason:"
-  printf '%s\n' "$out" | tail -20
-  fail=1
-else
-  echo "CONFORMANCE: flow is red, and names the unimplemented function. Good."
-fi
+  # `--only` exits non-zero when it selects nothing, so a half that stopped
+  # being executed fails here rather than passing vacuously.
+  if ! MIX_ENV=test mix test --only "$half"; then
+    echo "CONFORMANCE: the $half corpus is red, and it built and ran."
+    echo "  The specification is frozen and the corpus is frozen, so this is"
+    echo "  the implementation's problem: a vector is never edited, and"
+    echo "  reopening a specification takes an ADR. See CLAUDE.md."
+    fail=1
+  fi
+done
 
 cd ../..
 
-# And the corpus must not be empty, independently of either runner.
-n=$(find spec/vectors/v1 -name '*.json' | wc -l | tr -d ' ')
-if [ "$n" -lt 50 ]; then
-  echo "CONFORMANCE: only $n vectors found; the corpus looks truncated."
-  fail=1
-else
-  echo "CONFORMANCE: $n vectors present."
-fi
+# And each half must be the size it was frozen at, independently of the runner.
+# M15 may add vectors for the clauses spec/vectors/coverage.md reports as gaps;
+# nothing may ever remove one.
+check_size() {
+  half="$1"
+  least="$2"
+  found=$(find "spec/vectors/v1/$half" -name '*.json' | wc -l | tr -d ' ')
+
+  if [ "$found" -lt "$least" ]; then
+    echo "CONFORMANCE: $found $half vectors found, and the frozen corpus has $least."
+    fail=1
+  else
+    echo "CONFORMANCE: $found $half vectors present."
+  fi
+}
+
+check_size canon 53
+check_size flow 30
 
 exit "$fail"

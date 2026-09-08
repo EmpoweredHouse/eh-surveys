@@ -91,8 +91,9 @@ defmodule EhSurveys.Submission do
 
   @typedoc """
   One node as presented, in presentation order: the question's key, the
-  zero-based ordinal of the edge taken out of it, and its outcome. This is the
-  shape `M13`'s traversal produces.
+  zero-based ordinal of the edge taken out of it, and its outcome. An
+  `EhSurveys.Flow.Step` is one, so a traversal's path is handed to `complete/2`
+  unchanged.
   """
   @type step :: %{question: String.t(), edge: non_neg_integer(), outcome: Outcome.t()}
 
@@ -134,9 +135,9 @@ defmodule EhSurveys.Submission do
     * `:definition` — the published definition the draft was opened against.
       Required, and its slug and version must match what the draft pinned.
     * `:path` — the nodes presented, in order, as `step/0`. Required: the path
-      is what makes a blank answer meaningful, and it comes from traversal
-      (`M13`) rather than from the draft, because an edge ordinal is a property
-      of the graph.
+      is what makes a blank answer meaningful, and it comes from
+      `EhSurveys.Flow.traverse/3` rather than from the draft, because an edge
+      ordinal is a property of the graph.
     * `:channel` — the medium the form was presented through (`canon-v1`
       §6.2.1). Required, and never null: a host with one medium still names it.
     * `:identity_method` — how the host identified the respondent. Required,

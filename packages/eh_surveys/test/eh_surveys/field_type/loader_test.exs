@@ -80,6 +80,32 @@ defmodule EhSurveys.FieldType.LoaderTest do
       end
     end
 
+    test "solicits_value?/1 agrees with the protocol for every built-in type" do
+      # The name-keyed answer exists because a flow graph works in names
+      # (`EhSurveys.Flow.Node`), and two answers to one question drift unless
+      # something asserts they do not. This is that something.
+      config = %{
+        "grid" => %{
+          "rows" => [%{"value" => "a", "label" => "A"}],
+          "columns" => [%{"value" => "y", "label" => "Y"}]
+        },
+        "ranking" => %{"options" => [%{"value" => "a", "label" => "A"}]},
+        "select_many" => %{"options" => [%{"value" => "a", "label" => "A"}]},
+        "select_one" => %{"options" => [%{"value" => "a", "label" => "A"}]}
+      }
+
+      for type <- Loader.built_in() do
+        {:ok, field} = Loader.load(%{"type" => type, "config" => Map.get(config, type, %{})})
+
+        assert Loader.solicits_value?(type) == FieldType.solicits_answer?(field),
+               "#{type} disagrees with its own protocol implementation"
+      end
+    end
+
+    test "a name this registry does not own is assumed to solicit a value" do
+      assert Loader.solicits_value?("host_colour_picker")
+    end
+
     test "a missing config is an empty one, not a failure" do
       assert Loader.load(%{"type" => "text"}) == {:ok, %FieldType.Text{}}
       assert Loader.load(%{"type" => "text", "config" => nil}) == {:ok, %FieldType.Text{}}

@@ -36,8 +36,8 @@ id: `M35` is a phase-3 milestone and is listed among them.
 | `M10` | Draft | 1 | 2d | done | |
 | `M11` | **GATE** `complete/2`, Canonical, Integrity — the corpus must go green | 1 | 4d | done | |
 | `M12` | Ink, Policy, Erasure tombstones | 1 | 3d | done | |
-| `M13` | Flow graph, Expr, three-valued evaluator — the flow corpus must go green | 2 | 4d | **→ current** | |
-| `M14` | Publish analyzer and `mix eh_surveys.graph` | 2 | 3d | todo | |
+| `M13` | **GATE** Flow graph, Expr, three-valued evaluator — the flow corpus must go green | 2 | 4d | done | |
+| `M14` | Publish analyzer and `mix eh_surveys.graph` | 2 | 3d | **→ current** | |
 | `M15` | Gap-closure field types, validators, recorded shuffle | 2 | 3d | todo | |
 | `M16` | Migrations and the table set | 3 | 3d | todo | |
 | `M17` | `Store`/`DraftStore` and the conformance suite | 3 | 3d | todo | |
@@ -60,13 +60,21 @@ id: `M35` is a phase-3 milestone and is listed among them.
 | `M33` | README, `LEGAL.md`, ADR set, `CONTRIBUTING.md` | 8 | 2d | todo | |
 | `M34` | Hex publish and the adoption test | 8 | 1d | todo | |
 
-## The two gate milestones
+## The gate milestones
+
+Three: `M11` and `M13` are the two halves of the corpus, and `M29` is the spike.
 
 **`M11`** — **held.** All 53 canon vectors pass. The corpus and the
 implementation disagreed once, about whether the encoder or the producer sorts a
-`select_many`; the corpus was right and the implementation changed. The CI gate
-now asserts the canon half green and the flow half red, so red still means
-something until `M13`.
+`select_many`; the corpus was right and the implementation changed.
+
+**`M13`** — **held, and showed its own limit.** All 30 flow vectors pass, and
+CI now asserts each half of the corpus green separately, so a half that quietly
+stops being executed is a red build. The vectors were green before three real
+defects were fixed — including the `unknown`-collapses-to-`false` that
+`flow-v1` §5.1.3 names as the likeliest way to get this wrong — every one of
+them found by a unit test the corpus does not contain. 83 vectors are a floor,
+not a suite.
 
 **`M29`** — a spike with a real no-go branch. If RFC 3161 on the BEAM proves
 worse than expected, `:timestamped` ships as a documented seam with an

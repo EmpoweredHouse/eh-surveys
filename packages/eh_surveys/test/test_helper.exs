@@ -1,10 +1,9 @@
-# The canon half of the conformance corpus runs in every `mix test`: M11
-# implemented the encoder and all 53 canon vectors pass, so excluding them
-# would mean the corpus stopped defending the encoding the day it started
-# working.
+# Both halves of the conformance corpus run in every `mix test`. The canon half
+# has been green since `M11` and the flow half since `M13`, so there is nothing
+# left to exclude: a corpus that only runs when somebody asks for it stops
+# defending the thing it was written to defend.
 #
-# The flow half stays excluded until `M13` implements traversal, and
-# `scripts/conformance.sh` asserts that it is red for that reason rather than
-# for any other. `mix test --only conformance` runs both halves.
-ExUnit.configure(exclude: [:conformance], include: [:canon])
+# `mix test --only conformance` still selects just the corpus, and
+# `scripts/conformance.sh` uses `--only canon` and `--only flow` to assert each
+# half separately.
 ExUnit.start()

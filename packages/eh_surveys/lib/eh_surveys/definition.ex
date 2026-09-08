@@ -43,9 +43,11 @@ defmodule EhSurveys.Definition do
 
   ## What is not here yet
 
-  Content — sections, questions, options, edges. Field types land in `M09` and
-  the flow graph in `M13`; the publish checks that need the graph, such as
-  reachability, land with the analyser in `M14`. Everything in this module is
+  Content — sections, questions, options, edges. Field types are
+  `EhSurveys.FieldType` and the graph is `EhSurveys.Flow.Graph`, but a
+  definition does not carry either yet: the publish checks that need the graph,
+  such as reachability, land with the analyser in `M14`, and that is the
+  milestone that joins them. Everything in this module is
   structs and pure functions: no database, no processes, no I/O.
   """
 

@@ -50,6 +50,10 @@ defmodule EhSurveys.FieldType.Loader do
     "time" => FieldType.Time
   }
 
+  # `canon-v1` §6.4.2: a statement solicits nothing and a signature's geometry
+  # is recorded in `ink`, so neither contributes a member to `answers`.
+  @value_less ~w(signature statement)
+
   @typedoc """
   What a loader answers: the struct, `:unknown` when the name is not its
   business, or the reason a configuration it does recognise is malformed.
@@ -76,6 +80,32 @@ defmodule EhSurveys.FieldType.Loader do
   """
   @spec built_in() :: [String.t()]
   def built_in, do: Map.keys(@built_in) |> Enum.sort()
+
+  @doc """
+  Whether a type **name** contributes a value to `answers` at all.
+
+  The same question `EhSurveys.FieldType.solicits_answer?/1` answers about a
+  struct, asked of the name a stored row carries. It exists because a flow
+  graph works in names — `EhSurveys.Flow.Node` holds one so that a guard can be
+  checked against `flow-v1` §4.3.1 — and pruning at completion needs the answer
+  before anything has been loaded into a struct (`canon-v1` §6.4.2).
+
+  A name this registry does not own is assumed to solicit a value, because a
+  host type that solicits nothing is the rare case and the record it would
+  produce is caught by `EhSurveys.Submission.complete/2` either way. The two
+  answers are asserted to agree for all fifteen built-in types by a test.
+
+  ## Examples
+
+      iex> EhSurveys.FieldType.Loader.solicits_value?("signature")
+      false
+
+      iex> EhSurveys.FieldType.Loader.solicits_value?("select_many")
+      true
+
+  """
+  @spec solicits_value?(String.t()) :: boolean()
+  def solicits_value?(name) when is_binary(name), do: name not in @value_less
 
   @doc """
   Loads a field type from a stored row, consulting the built-in types first and

@@ -71,10 +71,10 @@ jobs:
         with: { elixir-version: "1.18", otp-version: "27" }
       - run: ./scripts/core-only.sh
 
-  # Each half of the corpus is asserted to be where it belongs: canon green
-  # since M11, flow red until M13. Stronger than tolerating whatever comes out.
+  # Each half of the corpus is asserted separately: canon green since M11, flow
+  # green since M13. Stronger than tolerating whatever comes out of one run.
   conformance:
-    name: conformance (canon green, flow red)
+    name: conformance (both halves green)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

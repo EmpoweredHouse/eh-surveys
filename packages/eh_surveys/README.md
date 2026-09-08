@@ -27,15 +27,18 @@ what exists so far.
 - `EhSurveys.Policy` — validity, withdrawal, and what becomes of an abandoned
   draft
 - `EhSurveys.Erasure` — tombstones and the statutory refusal
+- `EhSurveys.Flow` — the graph, the guard language and the three-valued
+  evaluator; `compile/1` refuses a definition `flow-v1` §9.1 says must not be
+  publishable, and `traverse/3` produces the path
 - `EhSurveys.Gate` — how strongly a question is required
 - `EhSurveys.Outcome` — answered, skipped, refused, presented
 - `EhSurveys.Validator` — the three shipped rules: length, range, pattern
 - `EhSurveys.Key` — identifiers, per `canon-v1` §5.1
 - `EhSurveys.Config` — configuration, resolved once into a struct
 
-The canonical byte encoding is implemented and its half of the conformance
-corpus runs in every `mix test`. The flow evaluator is specified and frozen but
-not yet implemented, so its 30 vectors are red on purpose.
+The canonical byte encoding and the flow evaluator are both implemented, and
+the whole conformance corpus — 53 canon vectors and 30 flow vectors — runs in
+every `mix test`.
 
 ## Running the gates
 

@@ -80,9 +80,9 @@ formatting and whitespace all change a digest without changing the content,
 which makes "hash the JSON" a defect that surfaces years after it ships.
 `spec/canon-v1.md` defines one canonical encoding in 111 numbered clauses, and
 `spec/vectors/` is a frozen corpus of 83 vectors that any implementation can run
-to prove it conforms. The canon half — 53 vectors — **passes**, and runs in
-every `mix test`; the flow half is red until the evaluator lands, and CI asserts
-that it is red for that reason rather than any other. A corpus nobody runs is a
+to prove it conforms. **Both halves pass** — 53 canon vectors and 30 flow ones —
+and both run in every `mix test`, with CI asserting each half separately so that
+one of them silently ceasing to run is a red build. A corpus nobody runs is a
 corpus that agrees with everything.
 
 The corpus and the implementation disagreed exactly once, about whether the
@@ -272,7 +272,7 @@ proves otherwise.
 ## What exists today
 
 - `spec/canon-v1.md`, `spec/flow-v1.md` and the 83-vector corpus — written,
-  frozen, and executed by CI as expected-red
+  frozen, and green in CI, both halves
 - `EhSurveys.Assurance` — the five levels, their ordering, what each costs
 - `EhSurveys.Definition` — drafts and frozen published versions, the
   draft / publish / restore / duplicate lifecycle, the definition checksum
@@ -293,18 +293,22 @@ proves otherwise.
   in the two shapes a sealed record permits
 - `EhSurveys.Erasure` — tombstones, and the statutory refusal that answers the
   retention-versus-erasure conflict in writing
+- `EhSurveys.Flow` — the graph, the guard language and the three-valued
+  evaluator satisfying all 30 flow vectors: ordered edges with a mandatory
+  default, `unknown` that never collapses to `false`, and a path that keeps
+  absent, skipped and refused three distinct facts
 - `EhSurveys.Question`, `EhSurveys.Gate`, `EhSurveys.Outcome`,
   `EhSurveys.Validator`, `EhSurveys.Key`, `EhSurveys.Config`
 
-Not yet: the flow evaluator, persistence, access, rendering, signing,
-timestamping.
+Not yet: the publish-time graph analysis, persistence, access, rendering,
+signing, timestamping.
 
 ## Gates
 
 ```
 cd packages/eh_surveys && mix gates    # format, compile, credo, coverage, dialyzer
 ./scripts/core-only.sh                 # the core builds with no runtime deps
-./scripts/conformance.sh               # canon green, flow red for the right reason
+./scripts/conformance.sh               # both halves of the corpus are green
 ./scripts/neutrality.sh                # a repository-wide content gate
 ```
 

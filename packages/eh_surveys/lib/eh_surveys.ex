@@ -3,11 +3,12 @@ defmodule EhSurveys do
   Surveys and forms: versioned definitions, answer-driven branching, and an
   optional tier of evidentiary guarantees on top.
 
-  Pre-alpha. Definitions and the assurance ladder exist —
-  `EhSurveys.Definition`, `EhSurveys.Assurance`, `EhSurveys.Gate`,
-  `EhSurveys.Config`. Nothing that produces a record does: the canonical
-  encoding and the flow evaluator are specified and frozen, and not yet
-  implemented.
+  Pre-alpha, and pure: structs and functions, no database, no processes, no
+  I/O. A record can be produced and verified — `EhSurveys.Definition`,
+  `EhSurveys.Draft`, `EhSurveys.Flow`, `EhSurveys.Submission`,
+  `EhSurveys.Canonical.V1`, `EhSurveys.Integrity` — and both frozen
+  specifications are satisfied by their conformance corpus. Storing a record,
+  authorising a fill and rendering one are not here yet.
 
   The specifications this package must satisfy were written first, and live
   outside it:
