@@ -35,8 +35,8 @@ id: `M35` is a phase-3 milestone and is listed among them.
 | `M09` | Field-type protocol and the type set | 1 | 3d | done | |
 | `M10` | Draft | 1 | 2d | done | |
 | `M11` | **GATE** `complete/2`, Canonical, Integrity — the corpus must go green | 1 | 4d | done | |
-| `M12` | Ink, Policy, Erasure tombstones | 1 | 3d | **→ current** | |
-| `M13` | Flow graph, Expr, three-valued evaluator — the flow corpus must go green | 2 | 4d | todo | |
+| `M12` | Ink, Policy, Erasure tombstones | 1 | 3d | done | |
+| `M13` | Flow graph, Expr, three-valued evaluator — the flow corpus must go green | 2 | 4d | **→ current** | |
 | `M14` | Publish analyzer and `mix eh_surveys.graph` | 2 | 3d | todo | |
 | `M15` | Gap-closure field types, validators, recorded shuffle | 2 | 3d | todo | |
 | `M16` | Migrations and the table set | 3 | 3d | todo | |

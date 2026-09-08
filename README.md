@@ -6,7 +6,7 @@ guarantees for the forms that have to be provable.
 
 > **Status: pre-alpha. Nothing here is usable yet, and no release exists.**
 > The two specifications and the conformance corpus are written and frozen;
-> the implementation is eight milestones into thirty-two. What exists today is
+> the implementation is nine milestones into thirty-two, and phase 1 is complete. What exists today is
 > near the bottom of this file, and `IMPLEMENTATION.md` is the tracker.
 
 ## Why this exists
@@ -287,6 +287,12 @@ proves otherwise.
 - `EhSurveys.Draft` — a fill in progress, which keeps work the record will
   not: an answer on a branch the respondent later abandons survives there, and
   is pruned only at completion
+- `EhSurveys.Ink` — signature geometry, normalised so it redraws at any size,
+  with an idempotent point reduction and no dynamic property recorded
+- `EhSurveys.Policy` — validity that prompts and never blocks, and withdrawal
+  in the two shapes a sealed record permits
+- `EhSurveys.Erasure` — tombstones, and the statutory refusal that answers the
+  retention-versus-erasure conflict in writing
 - `EhSurveys.Question`, `EhSurveys.Gate`, `EhSurveys.Outcome`,
   `EhSurveys.Validator`, `EhSurveys.Key`, `EhSurveys.Config`
 

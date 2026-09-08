@@ -123,7 +123,7 @@ defmodule EhSurveys.Submission do
             flow_version: String.t() | nil,
             supersedes_id: String.t() | nil,
             superseded_reason: String.t() | nil,
-            state: :complete
+            state: :complete | :withdrawn
           }
 
   @doc """
@@ -245,6 +245,87 @@ defmodule EhSurveys.Submission do
   @doc "The path, in presentation order."
   @spec path(t()) :: [step()]
   def path(%__MODULE__{} = submission), do: submission.path
+
+  @doc """
+  The record's own identity and pin, read through functions because `t/0` is
+  opaque: a module that reached into these fields would be coupled to the
+  struct's shape, and the shape is this module's business.
+  """
+  @spec id(t()) :: String.t() | nil
+  def id(%__MODULE__{} = submission), do: submission.id
+
+  @doc """
+  Whether a term is a record.
+
+  Other modules ask through this rather than matching `%Submission{}`: `t/0` is
+  opaque, so a pattern match on it from outside couples that module to this
+  struct's shape — and Dialyzer says so.
+
+  ## Examples
+
+      iex> EhSurveys.Submission.submission?(~U[2026-09-07 09:00:00Z])
+      false
+
+  """
+  @spec submission?(term()) :: boolean()
+  def submission?(term), do: is_struct(term, __MODULE__)
+
+  @doc "The slug of the definition version this record was made against."
+  @spec definition_slug(t()) :: String.t()
+  def definition_slug(%__MODULE__{} = submission), do: submission.definition_slug
+
+  @doc "The version of the definition this record was made against."
+  @spec definition_version(t()) :: pos_integer()
+  def definition_version(%__MODULE__{} = submission), do: submission.definition_version
+
+  @doc "The level this record was sealed at."
+  @spec assurance(t()) :: Assurance.level()
+  def assurance(%__MODULE__{} = submission), do: submission.assurance
+
+  @doc "The moment of completion, as observed by the producer (`canon-v1` §6.8.1)."
+  @spec submitted_at(t()) :: DateTime.t()
+  def submitted_at(%__MODULE__{} = submission), do: submission.submitted_at
+
+  @doc "The moment this record was received, which may differ from the fill."
+  @spec received_at(t()) :: DateTime.t()
+  def received_at(%__MODULE__{} = submission), do: submission.received_at
+
+  @doc """
+  Whether this record has been withdrawn.
+
+  A withdrawn record is still a record of what happened; what it is not is
+  operative. See `EhSurveys.Policy`.
+  """
+  @spec withdrawn?(t()) :: boolean()
+  def withdrawn?(%__MODULE__{} = submission), do: submission.state == :withdrawn
+
+  @doc """
+  Marks an unsealed record as withdrawn.
+
+  **The only mutation any record permits, and only below `:sealed`.** A
+  `:plain` record is ordinary data, so a withdrawal is a state change on it.
+  From `:sealed` up this refuses: the row cannot be touched without breaking
+  the digest that is the reason it exists, and a withdrawal there is a new
+  record — `EhSurveys.Policy.withdraw/2` produces the right one either way.
+  """
+  @spec withdraw(t()) :: {:ok, t()} | {:error, [error()]}
+  def withdraw(%__MODULE__{} = submission) do
+    cond do
+      sealed?(submission) ->
+        {:error,
+         [
+           state:
+             {"a %{level} record cannot be altered; a withdrawal of one is a new record",
+              [level: submission.assurance]}
+         ]}
+
+      submission.state == :withdrawn ->
+        {:error, [state: {"is already withdrawn", []}]}
+
+      true ->
+        {:ok, %{submission | state: :withdrawn}}
+    end
+  end
 
   @doc """
   What this record supersedes, and why, or `nil` for a record that corrects
