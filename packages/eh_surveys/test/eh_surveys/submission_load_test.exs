@@ -112,14 +112,42 @@ defmodule EhSurveys.SubmissionLoadTest do
       assert {:error, [digest: _]} = Submission.load(%{members | digest: "sha256:00"})
     end
 
-    test "a payload the encoder refuses is an error rather than an exception" do
+    test "a payload the encoder refuses names the clause, and never the value" do
+      # The encoder's own §2.4 message interpolates the value it refused, and
+      # here that value is somebody's stored answer being read back by somebody
+      # who did not write it — and reported onward by `EhSurveys.Verification`
+      # to an operator and a `mix` command. So the read path carries the clause
+      # and not the message. `complete/2` still carries the message, because
+      # there the caller supplied the value a moment ago.
+      definition = published()
+      members = members(Fixtures.record(definition), definition)
+      key = members.answers |> Map.keys() |> Enum.sort() |> hd()
+      answers = Map.put(members.answers, key, {:no, :encoding, "penicillin allergy"})
+
+      assert {:error, [payload: {message, [clause: clause]}]} =
+               Submission.load(%{members | answers: answers})
+
+      assert clause == "2.4"
+      assert message =~ "cannot be encoded under canon-v1 §%{clause}"
+      refute message =~ "penicillin"
+    end
+
+    test "a record naming a canon version this release cannot encode loads" do
+      # §7.5's reading of an unknown digest algorithm, applied to the encoder:
+      # re-encoding a later version's projection with the canon-v1 encoder
+      # produces different bytes, and reporting that as a disagreement would
+      # raise an incident about a record that is fine. The digest is still
+      # checked, because hashing needs no encoder.
       definition = published()
       members = members(Fixtures.record(definition), definition)
 
-      assert {:error, [payload: {_message, [clause: clause]}]} =
-               Submission.load(%{members | canon_version: "canon-v9"})
+      assert {:ok, loaded} = Submission.load(%{members | canon_version: "canon-v9"})
+      assert Submission.versions(loaded).canon == "canon-v9"
+      assert Submission.verify(loaded) == :ok
 
-      assert clause == "6.3"
+      # And the half that was not answered is reported as unanswered rather
+      # than lost: EhSurveys.Verification calls it `:not_checked`.
+      refute EhSurveys.Canonical.encodable?("canon-v9")
     end
   end
 

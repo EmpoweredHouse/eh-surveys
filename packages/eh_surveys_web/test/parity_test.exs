@@ -210,7 +210,7 @@ defmodule EhSurveys.Web.ParityTest do
       refute source =~ ~r/\bRunner\.[a-z_]+\(/
     end
 
-    test "and every route asks one of the library's nine actions", %{mount: mount} do
+    test "and every route asks one of the library's ten actions", %{mount: mount} do
       # Recorded from a real run rather than read out of the source: what a
       # route asks is what its `Access` adapter was asked, and an action the
       # library does not know would have been refused before the adapter saw it
@@ -286,8 +286,12 @@ defmodule EhSurveys.Web.ParityTest do
       assert {:complete, "h_draft"} in asked
       assert {:correct, "h_record"} in asked
 
-      # Not the router's business, and never asked by it.
-      refute Enum.any?(asked, &(elem(&1, 0) in [:read, :export_evidence]))
+      # Not the router's business, and never asked by it. `:erase` is on that
+      # list deliberately: an erasure is irreversible and is carried out on a
+      # determination somebody made about one person's request, so the shipped
+      # router does not turn it into a `DELETE` (ADR 0023). A host that wants
+      # one mounts a route of its own around `EhSurveys.Erasure.execute/2`.
+      refute Enum.any?(asked, &(elem(&1, 0) in [:read, :export_evidence, :erase]))
     end
   end
 end

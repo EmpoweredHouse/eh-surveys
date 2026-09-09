@@ -66,12 +66,15 @@ defmodule EhSurveys.Store.Conformance do
 
   alias EhSurveys.Definition
   alias EhSurveys.Draft
+  alias EhSurveys.Erasure.Tombstone
   alias EhSurveys.Flow
   alias EhSurveys.Grant
   alias EhSurveys.Invitation
+  alias EhSurveys.Orphans.Reference
   alias EhSurveys.Store
   alias EhSurveys.Store.Conformance.Fixtures
   alias EhSurveys.Submission
+  alias EhSurveys.Verification
 
   @checks [
     {"a definition draft round-trips through rows, with every type", :definition_round_trip},
@@ -103,6 +106,16 @@ defmodule EhSurveys.Store.Conformance do
     {"a second successor conflicts and leaves nothing behind", :record_double_successor},
     {"a record with no successor has none", :record_no_successor},
     {"withdrawal changes a plain record and refuses a sealed one", :record_withdraw},
+    {"erasing a plain record removes it and leaves a tombstone", :record_erase},
+    {"erasing a sealed record conflicts and leaves it there", :record_erase_sealed},
+    {"an unlapsed statutory retention conflicts", :record_erase_retained},
+    {"erasing a corrected record conflicts", :record_erase_superseded},
+    {"a tombstone describing another record is a validation error", :record_erase_mismatched},
+    {"erasing an absent record is not found, and so is its tombstone", :record_erase_absent},
+    {"an erased id cannot be claimed by a new record", :record_erase_id_spent},
+    {"seals page by id, and a sealed record's bytes verify", :seals_page},
+    {"a plain record's seal carries no bytes and no digest", :seals_plain},
+    {"references come back distinct, counted and ascending", :references_page},
     {"a draft round-trips, holding an answer of every type", :draft_round_trip},
     {"a draft holds signature geometry, and a refusal clears it", :draft_ink},
     {"a stale write cannot overwrite a newer fill", :draft_stale},
@@ -540,6 +553,239 @@ defmodule EhSurveys.Store.Conformance do
 
     kept = ok!(store(ctx, :fetch_submission, ["sealed-w"]))
     same!(kept, record, "a refused withdrawal must not have changed the record")
+  end
+
+  # --- erasure ---------------------------------------------------------------
+
+  # `@erased` is after every fixture's statutory retention lapses, so a check
+  # about erasure is about erasure and not about the calendar. The one check
+  # that *is* about the calendar names its own moment.
+  @erased ~U[2034-01-01 00:00:00.000000Z]
+
+  defp run(:record_erase, ctx) do
+    definition = published!(ctx, slug: "erasable", assurance: :plain, retention: nil)
+    record = Fixtures.record(definition, id: "erase-1")
+    _stored = ok!(store(ctx, :put_submission, [record]))
+
+    tombstone = Tombstone.of(record, "the subject asked", @erased)
+    written = ok!(store(ctx, :erase_submission, ["erase-1", tombstone]))
+
+    same!(written, tombstone, "an erasure must return the tombstone it wrote")
+
+    same!(
+      ok!(store(ctx, :fetch_tombstone, ["erase-1"])),
+      tombstone,
+      "an erasure must return what the next read returns"
+    )
+
+    error!(store(ctx, :fetch_submission, ["erase-1"]), :not_found)
+
+    ensure!(
+      Enum.all?(ok!(store(ctx, :list_seals, [nil, 100])), &(&1.id != "erase-1")),
+      "an erased record must be gone from the store, children and all"
+    )
+  end
+
+  defp run(:record_erase_sealed, ctx) do
+    definition = published!(ctx, slug: "unerasable", retention: nil)
+    record = Fixtures.record(definition, id: "erase-sealed")
+    _stored = ok!(store(ctx, :put_submission, [record]))
+
+    # The rule is `EhSurveys.Store.Erasure.check/3`'s and every store applies
+    # the same one, whatever the caller decided (ADR 0022).
+    conflict!(
+      store(ctx, :erase_submission, ["erase-sealed", Tombstone.of(record, "asked", @erased)]),
+      :sealed_record
+    )
+
+    same!(
+      ok!(store(ctx, :fetch_submission, ["erase-sealed"])),
+      record,
+      "a refused erasure must not have touched the record"
+    )
+  end
+
+  defp run(:record_erase_retained, ctx) do
+    definition = published!(ctx, slug: "retained", assurance: :plain)
+    record = Fixtures.record(definition, id: "erase-retained")
+    _stored = ok!(store(ctx, :put_submission, [record]))
+
+    # The fixture declares seven years from a fill in September 2026, so this
+    # moment is inside the obligation and `@erased` is outside it.
+    early = Tombstone.of(record, "asked", ~U[2030-01-01 00:00:00.000000Z])
+
+    conflict!(store(ctx, :erase_submission, ["erase-retained", early]), :retained)
+
+    ensure!(
+      match?({:ok, _record}, store(ctx, :fetch_submission, ["erase-retained"])),
+      "a retained record must still be there"
+    )
+
+    _erased =
+      ok!(store(ctx, :erase_submission, ["erase-retained", Tombstone.of(record, "asked", @erased)]))
+
+    error!(store(ctx, :fetch_submission, ["erase-retained"]), :not_found)
+  end
+
+  defp run(:record_erase_superseded, ctx) do
+    definition = published!(ctx, slug: "correctable", assurance: :plain, retention: nil)
+    original = Fixtures.record(definition, id: "erase-original")
+    _stored = ok!(store(ctx, :put_submission, [original]))
+
+    {:ok, correction} = correction(definition, original, "erase-successor", "a typo")
+    _stored = ok!(store(ctx, :put_submission, [correction]))
+
+    # Erasing the predecessor would leave the correction naming nothing, so a
+    # chain is erased newest first.
+    conflict!(
+      store(ctx, :erase_submission, ["erase-original", Tombstone.of(original, "asked", @erased)]),
+      :already_superseded
+    )
+
+    _successor =
+      ok!(
+        store(ctx, :erase_submission, [
+          "erase-successor",
+          Tombstone.of(correction, "asked", @erased)
+        ])
+      )
+
+    _predecessor =
+      ok!(
+        store(ctx, :erase_submission, [
+          "erase-original",
+          Tombstone.of(original, "asked", @erased)
+        ])
+      )
+  end
+
+  defp run(:record_erase_mismatched, ctx) do
+    definition = published!(ctx, slug: "mismatched", assurance: :plain, retention: nil)
+    record = Fixtures.record(definition, id: "erase-mine")
+    other = Fixtures.record(definition, id: "erase-yours")
+
+    _stored = ok!(store(ctx, :put_submission, [record]))
+    _stored = ok!(store(ctx, :put_submission, [other]))
+
+    # A store writing a tombstone it was handed is writing an assertion about
+    # the record it is deleting, and it is the last party able to check it.
+    validation!(
+      store(ctx, :erase_submission, ["erase-mine", Tombstone.of(other, "asked", @erased)])
+    )
+
+    same!(
+      ok!(store(ctx, :fetch_submission, ["erase-mine"])),
+      record,
+      "a refused erasure must not have removed anything"
+    )
+  end
+
+  defp run(:record_erase_absent, ctx) do
+    definition = published!(ctx, slug: "absent_erase", assurance: :plain, retention: nil)
+    record = Fixtures.record(definition, id: "never-stored")
+
+    error!(store(ctx, :fetch_tombstone, ["never-stored"]), :not_found)
+
+    error!(
+      store(ctx, :erase_submission, ["never-stored", Tombstone.of(record, "asked", @erased)]),
+      :not_found
+    )
+  end
+
+  defp run(:record_erase_id_spent, ctx) do
+    definition = published!(ctx, slug: "spent", assurance: :plain, retention: nil)
+    record = Fixtures.record(definition, id: "erase-spent")
+    _stored = ok!(store(ctx, :put_submission, [record]))
+
+    _erased =
+      ok!(store(ctx, :erase_submission, ["erase-spent", Tombstone.of(record, "asked", @erased)]))
+
+    # A tombstone is written once and says the record with that id is gone. A
+    # new record under the same id would make it a permanent, undeletable
+    # assertion about a record that is there.
+    conflict!(store(ctx, :put_submission, [record]), :erased)
+
+    other = Fixtures.record(definition, id: "erase-spent", subject_ref: "somebody-else")
+    conflict!(store(ctx, :put_submission, [other]), :erased)
+  end
+
+  # --- sweeps ----------------------------------------------------------------
+
+  defp run(:seals_page, ctx) do
+    definition = published!(ctx, slug: "sweepable")
+
+    for id <- ["seal-1", "seal-2", "seal-3"] do
+      ok!(store(ctx, :put_submission, [Fixtures.record(definition, id: id)]))
+    end
+
+    first = ok!(store(ctx, :list_seals, [nil, 2]))
+    ensure!(length(first) == 2, "a page must hold at most the limit")
+
+    ids = Enum.map(first, & &1.id)
+    ensure!(ids == Enum.sort(ids), "seals must come back ascending by id")
+
+    rest = ok!(store(ctx, :list_seals, [List.last(ids), 2]))
+    after_ids = Enum.map(rest, & &1.id)
+
+    ensure!(
+      Enum.all?(after_ids, &(&1 > List.last(ids))),
+      "the id a page resumes after is exclusive"
+    )
+
+    ensure!(
+      ok!(store(ctx, :list_seals, [List.last(after_ids), 2])) == [],
+      "a page beyond the last record must be empty"
+    )
+
+    # The point of a seal: the stored bytes hash to the stored digest, checked
+    # without touching the projection (`canon-v1` §8.2).
+    for seal <- first ++ rest do
+      same!(Verification.check(seal), :ok, "a stored sealed record must verify from its own bytes")
+    end
+  end
+
+  defp run(:seals_plain, ctx) do
+    definition = published!(ctx, slug: "plain_seals", assurance: :plain)
+    _stored = ok!(store(ctx, :put_submission, [Fixtures.record(definition, id: "plain-seal")]))
+
+    [seal] = ok!(store(ctx, :list_seals, [nil, 10]))
+
+    same!(seal.assurance, :plain, "a seal must carry the level the record was made at")
+    same!(seal.bytes, nil, "a plain record has no bytes")
+    same!(seal.digest, nil, "a plain record has no digest")
+    same!(Verification.check(seal), :not_sealed, "and that is not a failure")
+  end
+
+  defp run(:references_page, ctx) do
+    definition = published!(ctx, slug: "referenced", assurance: :plain, retention: nil)
+
+    _one = ok!(store(ctx, :put_submission, [Fixtures.record(definition, id: "ref-1")]))
+
+    anonymous =
+      Fixtures.record(definition,
+        draft: Fixtures.draft(definition, id: "anon", subject_ref: nil),
+        id: "ref-2"
+      )
+
+    _two = ok!(store(ctx, :put_submission, [anonymous]))
+    _draft = ok!(drafts(ctx, :insert_draft, [Fixtures.draft(definition, id: "ref-draft")]))
+
+    subjects = ok!(store(ctx, :list_references, [:subject, nil, 100]))
+
+    same!(
+      subjects,
+      [%Reference{kind: :subject, ref: "subject-1", submissions: 1, drafts: 1}],
+      "one entry per distinct reference, counted across records and drafts, " <>
+        "and a null reference is not a reference"
+    )
+
+    refs = Enum.map(ok!(store(ctx, :list_references, [:device, nil, 100])), & &1.ref)
+    ensure!(refs == Enum.sort(refs), "references must come back ascending")
+
+    ensure!(
+      ok!(store(ctx, :list_references, [:subject, "subject-1", 100])) == [],
+      "the reference a page resumes after is exclusive"
+    )
   end
 
   # --- drafts ----------------------------------------------------------------

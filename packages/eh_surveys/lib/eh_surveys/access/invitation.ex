@@ -34,10 +34,10 @@ defmodule EhSurveys.Access.Invitation do
   everything else, including the three authoring actions, for the reason
   `EhSurveys.Access.Public` refuses them: those are a different authority, and
   a link in an email is not how a host decides who may supersede a signed
-  record, read everybody's answers or publish a form.
+  record, read everybody's answers, erase one or publish a form.
 
   It refuses by allow-list, so an action added later is refused here without
-  this file being edited.
+  this file being edited — which is how `:erase` arrived refused (ADR 0023).
 
   ## A use is spent per authorisation
 

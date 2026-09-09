@@ -14,7 +14,7 @@ Add this package alongside the core, then call it from an Ecto migration:
 defmodule MyApp.Repo.Migrations.InstallSurveys do
   use Ecto.Migration
 
-  def up, do: EhSurveys.Migration.up(version: 2, prefix: "public")
+  def up, do: EhSurveys.Migration.up(version: 3, prefix: "public")
   def down, do: EhSurveys.Migration.down(version: 0, prefix: "public")
 end
 ```
@@ -25,20 +25,24 @@ host tables named `questions` or `submissions` do not collide. Ecto's migration
 prefix and the explicit prefix should agree for per-schema migration tracking.
 Keep Ecto's DDL transaction enabled. Targets name the **state**, not a step: 0
 is absent, 1 is the initial schema, 2 adds invitations and the
-one-response-per-person slot. Asking for a target several versions away applies
-every step in between, so a fresh database at `version: 2` runs both files.
+one-response-per-person slot, and 3 adds the tombstone table an erasure leaves
+behind. Asking for a target several versions away applies every step in
+between, so a fresh database at `version: 3` runs all three files.
 Omitting `:version` means the newest this release knows, which is what an
 unpinned request means; a target already reached — or passed — is a no-op rather
 than a downgrade. An unknown version fails.
 
 Down to 0 refuses **any populated library table**. Down to 1 refuses if any
 invitation is stored or any record occupies a slot: dropping the column that
-records which would erase a fact about rows this library may not change.
-Neither ever drops the host schema or uses `CASCADE`.
+records which would erase a fact about rows this library may not change. Down
+to 2 refuses if any tombstone is stored, for the same reason at one remove —
+a tombstone is the only remaining evidence that the record it names ever
+existed. None of them ever drops the host schema or uses `CASCADE`.
 
 The SQL for an installed version must remain unchanged. `v01.sql` is
-byte-identical to the day it shipped; version 2's changes live in `v02.sql`,
-including the one `ALTER` it needs to the migration marker — whose own
+byte-identical to the day it shipped, and each later version's changes live in
+its own file: version 2's in `v02.sql` and version 3's in `v03.sql`. Each of
+those includes the one `ALTER` it needs to the migration marker, whose own
 `CHECK (version = 1)` would otherwise forbid recording that anything else was
 ever installed. The marker holds bookkeeping rather than data, so widening it
 is not a change to a row anybody may not touch.
@@ -193,14 +197,19 @@ definition: `definition_slug` names a slug rather than a version, and a slug is
 not unique in `eh_surveys_definitions`. Its shape is checked instead, with the
 same identifier rule the rest of the library uses.
 
-Tables reserved for later milestones: tombstones (M20, after resolving the
-erasure invariant), submission timestamps (M30) and optional answer facts (only
-if needed by later analytics). No requirements table is reserved — ADR 0016
-retired the obligations model. Version 1 introduces no
-speculative columns for those future contracts. Tombstones already have a pure struct:
-submission ID, definition slug/version, assurance, digest, submitted/received/
-erased timestamps and ground; their future schema needs no answer content or
-JSONB. Invitation persistence belongs to M18. No shuffle tables are planned.
+Version 3 adds `eh_surveys_tombstones`: submission id, definition slug and
+version, assurance, digest, the submitted, received and erased moments, and the
+ground. Nine columns, none of them `jsonb`, no answer content and no foreign
+key to `eh_surveys_submissions` — the record it names is gone, which is the
+whole point of it. It is written once: its own trigger refuses `UPDATE` and
+`DELETE`, and the shared one refuses `TRUNCATE`. ADR 0022 says why the library
+writes one only for a `:plain` record, and why the digest column is `nil` in
+every tombstone it writes.
+
+Tables reserved for later milestones: submission timestamps (M30) and optional
+answer facts (only if needed by later analytics). No requirements table is
+reserved — ADR 0016 retired the obligations model, and no shuffle tables are
+planned. Version 1 introduces no speculative columns for any of them.
 
 ## Verification
 

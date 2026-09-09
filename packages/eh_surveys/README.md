@@ -15,8 +15,9 @@ what exists so far.
 - `EhSurveys.Assurance` — the five levels, their ordering, and what each costs
 - `EhSurveys.Definition` — a draft or a frozen published version, and the
   draft / publish / restore / duplicate lifecycle
-- `EhSurveys.Canonical.V1` — the `canon-v1` byte encoding; all 53 canon vectors
-  pass
+- `EhSurveys.Canonical.V1` — the `canon-v1` byte encoding; all 56 canon vectors
+  pass. `EhSurveys.Canonical` says which versions this release can encode, so a
+  record naming a later one is read honestly rather than reported as broken
 - `EhSurveys.Submission` — the record: pruned, canonicalised, digested
 - `EhSurveys.Integrity` — tagged digests and verification
 - `EhSurveys.FieldType` — the protocol, and the fifteen specified types
@@ -27,7 +28,9 @@ what exists so far.
 - `EhSurveys.Ink` — signature geometry, and the reduction that runs once
 - `EhSurveys.Policy` — validity, withdrawal, and what becomes of an abandoned
   draft
-- `EhSurveys.Erasure` — tombstones and the statutory refusal
+- `EhSurveys.Erasure` — the erasure decision and the operation: it erases at
+  `:plain`, refuses a sealed record and a statutory retention with a reason,
+  and documents what a host answers instead (ADR 0022)
 - `EhSurveys.Flow` — the graph, the guard language and the three-valued
   evaluator; `compile/1` refuses a definition `flow-v1` §9.1 says must not be
   publishable, and `traverse/3` produces the path
@@ -56,9 +59,18 @@ what exists so far.
   adapters cannot normalise a definition two ways
 - `EhSurveys.Store.Scope` — the version-tagged, deterministic, data-only
   envelope the `scope` column holds
+- `EhSurveys.Verification` — verifying stored records against their own bytes,
+  keeping the digest question and the projection question apart, paged and
+  parallel and called from the host's worker; `mix eh_surveys.verify` is the
+  command over it
+- `EhSurveys.References` and `EhSurveys.Orphans` — the seam that answers
+  whether a host reference still resolves, and the report of the ones that do
+  not; `mix eh_surveys.orphans` is the command over it
+- `EhSurveys.Deployment` — where a `mix` command gets the options this library
+  cannot invent
 
 The canonical byte encoding and the flow evaluator are both implemented, and
-the whole conformance corpus — 53 canon vectors and 30 flow vectors — runs in
+the whole conformance corpus — 56 canon vectors and 30 flow vectors — runs in
 every `mix test`.
 
 ## Authoring and inspecting a definition

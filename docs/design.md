@@ -317,19 +317,46 @@ version from the configured store, so a host that wants a compiled registry
 implements `EhSurveys.Store` over it rather than the library growing a second
 seam to combine two.
 
+`M20` supplies the other half of the promise. **Whether a reference still
+resolves is a question only the host can answer**, so `EhSurveys.References` is
+an explicit seam: the library hands over a batch of `subject_ref`,
+`operator_ref` or `device_ref` values and is told which of them are still
+known. It never reads a host table and never guesses the shape of a session.
+An orphan report is the audit trail of an unlinking (§2.6) as much as it is a
+report of a bad deployment, which is why it counts rows per reference and reads
+no answer.
+
 ### 2.6 Erasure against an append-only store
 
-The one place two obligations point in opposite directions. **You cannot redact a
-sealed record** — altering the content breaks the digest, destroying the property
-the record exists for. So erasure is not redaction: `Erasure.erase/2` **deletes
-the row and writes a tombstone** carrying the digest, the definition reference,
-the timestamps and the ground for erasure. The content is gone; the fact of prior
-existence and its digest remain, and a digest is not usefully personal data.
+The one place two obligations point in opposite directions, and the resolution
+is ADR 0022. **You cannot redact a sealed record** — altering the content breaks
+the digest, destroying the property the record exists for — so erasure is not
+redaction. What this section said before was that erasure therefore *deletes the
+row*, which was an operation the schema has never permitted: the append-only
+triggers refuse `DELETE` on a finalized row above `:plain`, and have since M16.
+
+**`Erasure.erase/2` refuses a record from `:sealed` up, and the library supports
+erasure at `:plain`.** At `:plain` there are no bytes and no digest, so deleting
+the record destroys no proof; `Erasure.execute/2` removes it and its children and
+writes a tombstone — the definition reference, the timestamps and the ground —
+in one transaction, behind `{:erase, id}` (§3).
+
+The refusal is **not** justified by the storage model. A system may not answer an
+erasure request with its own schema, and ADR 0022 records the guidance that says
+so along with the three moves that are actually open to a host: **unlink** —
+delete the mapping from `subject_ref` to the person, which lives in the host's
+tables and never in these (§3), leaving a record naming a token nobody can
+resolve, with `mix eh_surveys.orphans` as the audit of it; **wait, with a date**,
+which is the statutory case below; or **decide, and act with the database
+owner's authority**, where the controller has determined the erasure right
+prevails. The last of those is deliberately not reachable from the application
+role, because a store whose request handler can delete sealed rows has no sealed
+rows.
 
 A definition may declare `retention: {:statutory, years}`, and `erase/2` then
 **refuses with a reason** rather than silently complying — because where a
 retention obligation overrides an erasure right, refusing is the correct answer
-and the host needs it in writing.
+and the host needs it in writing, with the date it lapses.
 
 ### 2.7 Reading answers back
 
@@ -408,11 +435,12 @@ model. Three concerns, separated:
 @callback authorize(action, context) :: {:ok, EhSurveys.Grant.t()} | {:error, term()}
 ```
 
-`action` is a library tuple, and there are nine — three about a definition,
+`action` is a library tuple, and there are ten — three about a definition,
 `{:create_definition, slug}`, `{:edit_definition, slug}` and
-`{:publish_definition, slug}`; and six about a fill or a record,
+`{:publish_definition, slug}`; and seven about a fill or a record,
 `{:open_draft, slug}`, `{:continue_draft, id}`, `{:complete, id}`,
-`{:correct, id}`, `{:read, id}` and `{:export_evidence, id}`.
+`{:correct, id}`, `{:read, id}`, `{:export_evidence, id}` and
+`{:erase, id}` (§2.6).
 **`context` is `term()` and the library never inspects it.** There is a test for
 that: the whole suite passes with `context` set to an opaque term the library has
 no clause for.
@@ -424,6 +452,14 @@ each host into whichever answer is wrong for it. There is deliberately no
 action for **reading a definition back**: reads are §2.7's, with the filters,
 the paging and the scope isolation a read path needs, and one added here would
 have none of them. ADR 0021 records both.
+
+**`{:erase, id}` is the tenth, and the only one added since.** Nothing about
+permission to answer, revise or export implies permission to remove, and
+erasure is the one irreversible operation here. Verification and orphan
+reporting ask **nothing**: they name no fill and no actor, they are whole-store
+sweeps a host runs from its own worker, and they return verdicts and reference
+counts rather than answers. `EhSurveys.Fill.sweep/2` established that reading
+and ADR 0023 records this one.
 
 **`{:correct, id}` is separate from `{:complete, id}` because correcting is a
 different authority from answering.** A respondent may generally submit and
@@ -647,10 +683,15 @@ line or an error tracker would print health answers. `defimpl Inspect` redacts
 an explicit allowlist. Two implementations, and they prevent the most likely real
 leak in the design — which is not an attacker, it is the error tracker.
 
-**Verification is a stream, and it is parallel.** `Repo.stream/2` in a
-transaction, chunked into `Task.async_stream/3` with bounded concurrency. Digest
-verification is embarrassingly parallel and this is the platform's actual
-advantage rather than a slogan about it.
+**Verification is paged, and it is parallel.** Chunked into
+`Task.async_stream/3` with bounded concurrency: digest verification is
+embarrassingly parallel and this is the platform's actual advantage rather than
+a slogan about it. The chunks come from **keyset paging on the record id**, not
+from `Repo.stream/2` in a transaction as this paragraph first said —
+`EhSurveys.Store` is a behaviour two unrelated implementations satisfy, and a
+lazy cursor whose validity depends on an open transaction is not a shape a
+contract can carry. Paging is also the better answer for the operation: a sweep
+over a large table holds no transaction open while it hashes. ADR 0023.
 
 **Supervision and configuration.** `EhSurveys.Supervisor` is added to the
 **host's** tree; the library starts nothing and owns no pool. Configuration is
@@ -686,7 +727,7 @@ reviewer filing it as a defect.
   §6.5.1) and `M22` hands out its projection as data; markup and page geometry
   are the host's, and a PDF is a derived view like a CSV shape (§2.7). ADR 0016.
 - **No background jobs and no scheduler.** The library starts nothing — no pool,
-  no queue, no timer. Verification is streamed and parallel and is called from
+  no queue, no timer. Verification is paged and parallel and is called from
   the host's worker.
 - **No obligations model.** No requirement entity, no per-subject schedule and
   no `outstanding/3`. `Policy` says whether one record has gone stale; which

@@ -64,18 +64,28 @@ defmodule EhSurveys.Store do
 
   ## Immutability is the store's job too
 
-  Published definitions and sealed records are never updated (`CLAUDE.md`).
-  This behaviour says so as outcomes: a write touching either answers
-  `{:conflict, :published_definition}` or `{:conflict, :sealed_record}`. A
-  correction is a *new* record naming its predecessor, which is
+  Published definitions and sealed records are never updated **or deleted**
+  (`CLAUDE.md`). This behaviour says so as outcomes: a write touching either
+  answers `{:conflict, :published_definition}` or `{:conflict, :sealed_record}`.
+  A correction is a *new* record naming its predecessor, which is
   `EhSurveys.Submission.correct/3` and then an ordinary `put_submission/2`; the
   predecessor is not read, not locked for update, and not changed.
+
+  `erase_submission/3` is the one operation that removes a record, and it is
+  bound by the same rule: it erases at `:plain` and answers
+  `{:conflict, :sealed_record}` above it. ADR 0022 records why the library
+  refuses rather than growing a privileged path, and what a host answers to the
+  person who asked.
   """
 
   alias EhSurveys.Definition
+  alias EhSurveys.Erasure.Tombstone
   alias EhSurveys.Grant
   alias EhSurveys.Invitation
+  alias EhSurveys.Orphans.Reference
+  alias EhSurveys.References
   alias EhSurveys.Submission
+  alias EhSurveys.Verification.Seal
 
   @typedoc """
   Why a store refuses a write that is, in itself, well formed.
@@ -88,9 +98,19 @@ defmodule EhSurveys.Store do
     * `:published_definition` — the definition version named is published, and
       a published version is immutable. A change is a new version.
     * `:sealed_record` — the record named is sealed, and its rows cannot be
-      touched without destroying the digest they exist for.
+      touched without destroying the digest they exist for. An erasure meets
+      this too: the library erases at `:plain` and refuses above it (ADR 0022).
+    * `:retained` — the record named is under a statutory retention that has
+      not lapsed, so it cannot be erased yet. It is a conflict rather than a
+      validation error because it is a state that ends on a date;
+      `EhSurveys.Erasure.execute/2` refuses first and names the date, and this
+      is the store refusing independently of it.
     * `:unpublished_definition` — a record or a draft names a definition
       version that is not published. A fill is pinned to a frozen version.
+    * `:erased` — the id names a record that was erased, and the tombstone
+      standing over it says so. An erased id is spent: storing a new record
+      under it would leave a permanent, undeletable row asserting that a record
+      with that id is gone while one is there.
     * `:missing_predecessor` — a correction names a record that is not stored,
       so nothing could link the two.
     * `:already_superseded` — the record a correction names already has a
@@ -109,7 +129,9 @@ defmodule EhSurveys.Store do
           | :stale
           | :published_definition
           | :sealed_record
+          | :retained
           | :unpublished_definition
+          | :erased
           | :missing_predecessor
           | :already_superseded
           | :already_answered
@@ -235,6 +257,15 @@ defmodule EhSurveys.Store do
   A correction carries no key by construction, because the record it supersedes
   already holds the slot.
 
+  ## An erased id is spent
+
+  `{:error, {:conflict, :erased}}` when a tombstone stands over the id. A
+  tombstone is written once and never removed, and it asserts that the record
+  with that id existed and is gone; a new record under the same id would make
+  that assertion false and there would be no way to correct it. Host-chosen ids
+  are the host's to keep unique, and this is the one case where reusing one is
+  not merely confusing but unrepairable.
+
   ## The definition it pins
 
   `{:error, :not_found}` when the definition version the record names is not
@@ -285,6 +316,103 @@ defmodule EhSurveys.Store do
   @callback fetch_successor(String.t(), opts()) :: {:ok, Submission.t()} | {:error, error()}
 
   @doc """
+  Erases a stored record and writes its tombstone, **in one transaction**.
+
+  `EhSurveys.Erasure.execute/2` is the whole operation — authorisation, then
+  the decision, then this — and `EhSurveys.Store.Erasure.check/3` is the rule
+  every implementation applies before deleting anything, so that two of them
+  cannot disagree about it.
+
+  The record and every child row go, and the tombstone is written. A failure at
+  any stage leaves the record intact: there is no half-erased record and no
+  tombstone standing over a record that is still there.
+
+  ## What it refuses
+
+    * `{:conflict, :sealed_record}` — the record is above `:plain`. The library
+      erases at `:plain` and refuses above it (ADR 0022), independently of
+      whatever the caller decided.
+    * `{:conflict, :retained}` — a statutory retention has not lapsed by the
+      tombstone's `erased_at`.
+    * `{:conflict, :already_superseded}` — a correction names this record, and
+      erasing it would leave the successor pointing at nothing. A chain is
+      erased newest first.
+    * `{:validation, errors}` — the tombstone does not describe the record it
+      names. A store is the last party able to check that, and writing an
+      assertion about a record while deleting a different one is the only way
+      this operation could lose a record silently.
+
+  ## Idempotency
+
+  A record that is already erased is `{:error, :not_found}` here; the caller's
+  idempotent answer comes from `fetch_tombstone/2`, which
+  `EhSurveys.Erasure.execute/2` asks. Keeping the two apart means a store never
+  has to guess whether an id it cannot find was erased or never existed.
+
+  ## Operational requirements
+
+  The application role needs `DELETE` on the record and its child tables and
+  `INSERT` on the tombstone table, and needs nothing else new: erasing a
+  `:plain` record is an ordinary delete that the append-only triggers already
+  permit. No role exemption, no trigger is dropped, and no grant over a sealed
+  row is required or given.
+  """
+  @callback erase_submission(String.t(), Tombstone.t(), opts()) ::
+              {:ok, Tombstone.t()} | {:error, error()}
+
+  @doc """
+  Reads the tombstone of an erased record.
+
+  `{:error, :not_found}` when the id names no tombstone — which for an id that
+  also names no record is the honest "this was never here".
+
+  A tombstone is written once and never updated: it is the residue of a record
+  that is gone, and a residue somebody can edit answers nothing.
+  """
+  @callback fetch_tombstone(String.t(), opts()) :: {:ok, Tombstone.t()} | {:error, error()}
+
+  @doc """
+  Reads a page of record seals, ascending by id, for verification.
+
+  `after_id` is exclusive and `nil` starts at the beginning; the answer holds at
+  most `limit` seals and an empty list means there are no more. Ids must be
+  **strictly ascending** and strictly greater than `after_id`, because that is
+  what lets a sweep resume and what stops it looping — `EhSurveys.Verification`
+  checks it rather than assuming it.
+
+  ## It carries bytes, and that is not a read surface
+
+  A seal holds the canonical bytes because a digest cannot be checked without
+  them and `canon-v1` §8.2 forbids checking one against a reconstruction. The
+  bytes go to `EhSurveys.Verification`, which hashes them and discards them; no
+  answer, projection or byte leaves a sweep (ADR 0023). Reading answers back is
+  `M35`'s, behind `{:read, id}`.
+
+  This is deliberately **not** a general listing: there is no filter, no
+  ordering choice and no projection, so it cannot become the read path that
+  arrives before the one with scope isolation in it.
+  """
+  @callback list_seals(String.t() | nil, pos_integer(), opts()) ::
+              {:ok, [Seal.t()]} | {:error, error()}
+
+  @doc """
+  Reads a page of the distinct host references the stored rows carry, with how
+  many rows carry each.
+
+  One `EhSurveys.Orphans.Reference` per distinct value of the named column
+  across records **and** drafts, ascending by the reference, `after_ref`
+  exclusive. The same ordering rule as `list_seals/3`, for the same reason.
+
+  `nil` references are not references and do not appear: an anonymous record
+  carries no subject, and a subject nobody supplied cannot fail to resolve.
+
+  Counts, not rows: a subject with forty records is one reference to resolve
+  and forty rows to worry about, and `EhSurveys.Orphans` reports both.
+  """
+  @callback list_references(References.kind(), String.t() | nil, pos_integer(), opts()) ::
+              {:ok, [Reference.t()]} | {:error, error()}
+
+  @doc """
   Whether a term is one of the four documented outcomes.
 
   Written for the conformance suite, which asserts it about every result of
@@ -319,7 +447,9 @@ defmodule EhSurveys.Store do
       :stale,
       :published_definition,
       :sealed_record,
+      :retained,
       :unpublished_definition,
+      :erased,
       :missing_predecessor,
       :already_superseded,
       :already_answered,

@@ -238,6 +238,13 @@ defmodule EhSurveys.Submission do
   meeting a newer algorithm can say "this cannot be checked here" — which is
   what `verify/1` then answers — and must not say "this record is broken".
 
+  A record naming a **canon version** this release cannot encode loads for the
+  same reason, and is not re-encoded: comparing `canon-v2` bytes with what the
+  `canon-v1` encoder produces would report a record that is fine as a
+  disagreement. `EhSurveys.Canonical.encodable?/1` decides, its digest is still
+  checked against its stored bytes, and `EhSurveys.Verification` is where the
+  unanswered half is reported as `:not_checked` rather than lost.
+
   The comparison direction is deliberate. §8.2 forbids verifying a record
   against a reconstruction, and nothing here does: the digest is verified
   against the **stored** bytes. The re-encoding is a second, separate question
@@ -426,7 +433,21 @@ defmodule EhSurveys.Submission do
     end
   end
 
+  # A record naming a canon version this release cannot encode is **not**
+  # re-encoded: doing it with the `canon-v1` encoder would produce different
+  # bytes and report a record that is fine as a disagreement, during exactly
+  # the upgrade when nobody needs that. The digest is still verified against
+  # the stored bytes, which needs no encoder — §7.5's reading of an unknown
+  # algorithm, applied to the version (`EhSurveys.Canonical`).
   defp reencoded(%__MODULE__{} = submission) do
+    if Canonical.encodable?(submission.canon_version) do
+      compared(submission)
+    else
+      digest_readable(submission)
+    end
+  end
+
+  defp compared(%__MODULE__{} = submission) do
     bytes = submission |> payload() |> Canonical.V1.encode_payload() |> IO.iodata_to_binary()
 
     if bytes == submission.signed_payload do
@@ -440,8 +461,21 @@ defmodule EhSurveys.Submission do
        ]}
     end
   rescue
+    # The **clause**, not the encoder's message. `complete/2` carries the whole
+    # message because the caller just supplied the values it names; this is the
+    # read path, where the values are somebody's stored answers and the reader
+    # is not the person who wrote them — and `EhSurveys.Verification` reports
+    # this error onward to an operator and a `mix` command. §2.4 rejections
+    # interpolate the offending value, so passing the message on here is how an
+    # answer reaches a terminal. The clause and the record's id are what a
+    # reader needs, and the answer is one authorised read away.
     error in Canonical.Error ->
-      {:error, [payload: {error.message, [clause: error.clause]}]}
+      {:error,
+       [
+         payload:
+           {"cannot be encoded under canon-v1 §%{clause}, so the stored rows cannot be " <>
+              "compared with the bytes", [clause: error.clause]}
+       ]}
   end
 
   defp digest_readable(%__MODULE__{} = submission) do

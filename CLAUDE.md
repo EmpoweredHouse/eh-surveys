@@ -36,7 +36,10 @@ present. A break there is a design defect, not a build error: something leaked a
 optional module into a core code path.
 
 **Sealed rows are never updated, deleted or backfilled.** Not by a migration, not
-by a "harmless" data fix. Schema changes touching them are additive only, with
+by a "harmless" data fix, and not by an erasure: `Erasure.erase/2` refuses a
+record from `:sealed` up and the library supports erasure at `:plain` only —
+ADR 0022 says what a host answers instead, and it is not "our storage does not
+support that". Schema changes touching sealed rows are additive only, with
 nullable columns and a defined "absent means" semantics. A correction is a new
 record that supersedes the old one.
 

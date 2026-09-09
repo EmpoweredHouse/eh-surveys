@@ -482,6 +482,20 @@ defmodule EhSurveys.AuthoringTest do
 
       @impl EhSurveys.Store
       def withdraw_submission(id, opts), do: MemoryStore.withdraw_submission(id, opts)
+
+      @impl EhSurveys.Store
+      def erase_submission(id, tombstone, opts),
+        do: MemoryStore.erase_submission(id, tombstone, opts)
+
+      @impl EhSurveys.Store
+      def fetch_tombstone(id, opts), do: MemoryStore.fetch_tombstone(id, opts)
+
+      @impl EhSurveys.Store
+      def list_seals(after_id, limit, opts), do: MemoryStore.list_seals(after_id, limit, opts)
+
+      @impl EhSurveys.Store
+      def list_references(kind, after_ref, limit, opts),
+        do: MemoryStore.list_references(kind, after_ref, limit, opts)
     end
 
     test "an error that is neither found nor absent travels back untouched" do

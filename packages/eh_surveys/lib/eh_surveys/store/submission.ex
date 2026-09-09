@@ -69,6 +69,7 @@ defmodule EhSurveys.Store.Submission do
   alias EhSurveys.Store.Normalize
   alias EhSurveys.Store.Scope
   alias EhSurveys.Submission
+  alias EhSurveys.Verification.Seal
 
   @typedoc "One `submission_path` row, in presentation order."
   @type path_row :: %{
@@ -509,6 +510,50 @@ defmodule EhSurveys.Store.Submission do
   end
 
   defp path_from_rows(_rows), do: {:error, [path: {"must be a list of stored rows", []}]}
+
+  @typedoc """
+  The columns a seal is built from: the identity, the level, the versions, the
+  bytes and the hash rows. A subset of `t/0`, named so that a store reading only
+  these can say so in a specification.
+  """
+  @type seal_rows :: %{
+          id: String.t(),
+          assurance: Assurance.level(),
+          canon_version: String.t(),
+          flow_version: String.t() | nil,
+          signed_payload: binary() | nil,
+          hashes: [hash_row()]
+        }
+
+  @doc """
+  Builds the verification seal of a stored record.
+
+  Here rather than in each store, because *which* hash row is the record's
+  digest is a rule with a §7.5 reading in it — prefer one this release can
+  compute, and never call an unknown algorithm corruption — and two
+  implementations answering that separately is two places to get it wrong. It
+  is the same rule `from_rows/3` applies, reached from the same function.
+
+  A store reads six columns for this and no others: no answers, no path and no
+  ink. `EhSurveys.Verification.Seal` says why the bytes are among them and how
+  far they travel.
+  """
+  @spec to_seal(seal_rows()) :: {:ok, Seal.t()} | {:error, [Submission.error()]}
+  def to_seal(rows) do
+    with {:ok, assurance} <-
+           Normalize.member(rows.assurance, Assurance.levels(), :assurance),
+         {:ok, digest} <- digest_from_rows(rows.hashes) do
+      {:ok,
+       %Seal{
+         id: rows.id,
+         assurance: assurance,
+         canon_version: rows.canon_version,
+         flow_version: rows.flow_version,
+         digest: digest,
+         bytes: rows.signed_payload
+       }}
+    end
+  end
 
   # §7.5 and §8.1: a record names the algorithm it was written with, and a
   # release meeting one it cannot compute must say so rather than call the

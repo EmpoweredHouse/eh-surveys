@@ -58,6 +58,7 @@ defmodule EhSurveys.Postgres.Store do
   alias EhSurveys.Definition
   alias EhSurveys.Draft
   alias EhSurveys.Invitation
+  alias EhSurveys.Orphans.Reference
   alias EhSurveys.Postgres.Json
   alias EhSurveys.Store
   alias EhSurveys.Submission
@@ -72,6 +73,9 @@ defmodule EhSurveys.Postgres.Store do
 
   @draft_columns ~w(id definition_id subject_ref operator_ref device_ref scope
     state lock_version started_at updated_at expires_at)
+
+  @tombstone_columns ~w(submission_id definition_slug definition_version assurance digest
+    submitted_at received_at erased_at ground)
 
   # --- definitions -----------------------------------------------------------
 
@@ -442,6 +446,7 @@ defmodule EhSurveys.Postgres.Store do
 
         case stored_rows(ctx, rows.id) do
           nil ->
+            :ok = unerased!(ctx, rows)
             :ok = linkable!(ctx, rows)
             :ok = write_submission(ctx, definition_id!(ctx, rows), rows)
             read_submission!(ctx, rows.id)
@@ -561,6 +566,21 @@ defmodule EhSurveys.Postgres.Store do
   # a concurrent pair, and this refuses the second writer of a sequential one
   # with a reason that names the chain rather than the constraint.
   @spec linkable!(map(), map()) :: :ok
+  # Checked while the id's own advisory lock is held, so it cannot be claimed
+  # between this and the insert. The tombstone's primary key would refuse the
+  # *second erasure* of a reused id with a constraint violation, which is not
+  # one of the four outcomes and arrives long after the mistake — so the reuse
+  # is refused instead, at the moment it is made.
+  @spec unerased!(map(), map()) :: :ok
+  defp unerased!(ctx, rows) do
+    case query!(ctx, "SELECT 1 FROM #{table(ctx, "tombstones")} WHERE submission_id = $1", [
+           rows.id
+         ]).rows do
+      [] -> :ok
+      _tombstone -> rollback({:conflict, :erased})
+    end
+  end
+
   defp linkable!(_ctx, %{supersedes_id: nil}), do: :ok
 
   defp linkable!(ctx, rows) do
@@ -835,6 +855,221 @@ defmodule EhSurveys.Postgres.Store do
           {:error, errors} -> rollback({:validation, errors})
         end
     end
+  end
+
+  # --- erasure ---------------------------------------------------------------
+
+  # The triggers already refuse a `DELETE` of a finalized row above `:plain`,
+  # so this could not delete a sealed record even if it tried. It refuses
+  # first, and with the reason `EhSurveys.Store` documents rather than with a
+  # constraint violation — `EhSurveys.Store.Erasure.check/3` is the same rule
+  # the in-memory adapter applies, so the two cannot disagree about it.
+  #
+  # The children go before the parent, and the order among them is the one the
+  # foreign keys require: a selection references an answer, and an answer
+  # references a path step.
+  @impl EhSurveys.Store
+  def erase_submission(id, tombstone, opts) do
+    with {:ok, ctx} <- context(opts),
+         {:ok, row} <- rows(Store.Erasure.to_row(tombstone)) do
+      transaction(ctx, fn ->
+        lock_submissions(ctx, [id])
+        {record, definition} = read_record!(ctx, id)
+
+        case Store.Erasure.check(record, definition, tombstone) do
+          :ok -> :ok
+          {:error, refusal} -> rollback(refusal)
+        end
+
+        superseded!(ctx, id)
+        delete_record(ctx, id)
+        insert_tombstone(ctx, row)
+
+        read_tombstone!(ctx, id)
+      end)
+    end
+  end
+
+  @impl EhSurveys.Store
+  def fetch_tombstone(id, opts) do
+    with {:ok, ctx} <- context(opts) do
+      transaction(ctx, fn -> read_tombstone!(ctx, id) end)
+    end
+  end
+
+  # A successor's `supersedes_id` is a foreign key, so the database would refuse
+  # this with a constraint violation. It is checked here so the caller is told
+  # which chain it is in the middle of, rather than being handed a constraint
+  # name — the same reading `linkable!/2` takes of the same relationship.
+  @spec superseded!(map(), String.t()) :: :ok
+  defp superseded!(ctx, id) do
+    case query!(ctx, "SELECT 1 FROM #{table(ctx, "submissions")} WHERE supersedes_id = $1", [id]).rows do
+      [] -> :ok
+      _successor -> rollback({:conflict, :already_superseded})
+    end
+  end
+
+  @spec delete_record(map(), String.t()) :: :ok
+  defp delete_record(ctx, id) do
+    Enum.each(
+      ~w(answer_selections answers submission_ink submission_hashes submission_path),
+      fn name ->
+        _deleted =
+          query!(ctx, "DELETE FROM #{table(ctx, name)} WHERE submission_id = $1", [id])
+
+        :ok
+      end
+    )
+
+    _deleted = query!(ctx, "DELETE FROM #{table(ctx, "submissions")} WHERE id = $1", [id])
+
+    :ok
+  end
+
+  @spec insert_tombstone(map(), map()) :: :ok
+  defp insert_tombstone(ctx, row) do
+    insert_many(ctx, "tombstones", @tombstone_columns, [
+      [
+        row.submission_id,
+        row.definition_slug,
+        row.definition_version,
+        Atom.to_string(row.assurance),
+        row.digest,
+        row.submitted_at,
+        row.received_at,
+        row.erased_at,
+        row.ground
+      ]
+    ])
+  end
+
+  defp read_tombstone!(ctx, id) do
+    case query!(
+           ctx,
+           "SELECT #{Enum.join(@tombstone_columns, ", ")} FROM #{table(ctx, "tombstones")}
+             WHERE submission_id = $1",
+           [id]
+         ).rows do
+      [] ->
+        rollback(:not_found)
+
+      [row] ->
+        case Store.Erasure.from_row(tombstone_row(row)) do
+          {:ok, tombstone} -> tombstone
+          {:error, errors} -> rollback({:validation, errors})
+        end
+    end
+  end
+
+  defp tombstone_row(row) do
+    @tombstone_columns
+    |> Enum.map(&String.to_existing_atom/1)
+    |> Enum.zip(row)
+    |> Map.new()
+  end
+
+  # --- sweeps ----------------------------------------------------------------
+
+  # Six columns and the hash rows, and nothing else: no answers, no path and no
+  # ink. `EhSurveys.Verification.Seal` says why the bytes are among them.
+  @impl EhSurveys.Store
+  def list_seals(after_id, limit, opts) do
+    with {:ok, ctx} <- context(opts) do
+      transaction(ctx, fn ->
+        rows =
+          query!(
+            ctx,
+            "SELECT id, assurance, canon_version, flow_version, signed_payload
+               FROM #{table(ctx, "submissions")}
+               WHERE ($1::text IS NULL OR id > $1) ORDER BY id LIMIT $2",
+            [after_id, limit]
+          ).rows
+
+        hashes = page_hashes(ctx, Enum.map(rows, &hd/1))
+
+        Enum.map(rows, &seal!(&1, hashes))
+      end)
+    end
+  end
+
+  # One `SELECT` per kind over both tables, grouped so that a reference with
+  # forty rows is one row here. A `nil` reference is not a reference and is
+  # excluded, because a subject nobody supplied cannot fail to resolve.
+  @impl EhSurveys.Store
+  def list_references(kind, after_ref, limit, opts) do
+    with {:ok, ctx} <- context(opts),
+         {:ok, column} <- reference_column(kind) do
+      transaction(ctx, fn ->
+        ctx
+        |> query!(
+          "SELECT ref, sum(submissions)::bigint, sum(drafts)::bigint FROM (
+               SELECT #{column} AS ref, 1 AS submissions, 0 AS drafts
+                 FROM #{table(ctx, "submissions")} WHERE #{column} IS NOT NULL
+             UNION ALL
+               SELECT #{column} AS ref, 0 AS submissions, 1 AS drafts
+                 FROM #{table(ctx, "drafts")} WHERE #{column} IS NOT NULL
+             ) AS carried
+             WHERE ($1::text IS NULL OR ref > $1)
+             GROUP BY ref ORDER BY ref LIMIT $2",
+          [after_ref, limit]
+        )
+        |> Map.fetch!(:rows)
+        |> Enum.map(fn [ref, submissions, drafts] ->
+          %Reference{kind: kind, ref: ref, submissions: submissions, drafts: drafts}
+        end)
+      end)
+    end
+  end
+
+  defp seal!([id, assurance, canon_version, flow_version, signed_payload], hashes) do
+    rows = %{
+      id: id,
+      assurance: assurance,
+      canon_version: canon_version,
+      flow_version: flow_version,
+      signed_payload: signed_payload,
+      hashes: Map.get(hashes, id, [])
+    }
+
+    case Store.Submission.to_seal(rows) do
+      {:ok, seal} -> seal
+      {:error, errors} -> rollback({:validation, errors})
+    end
+  end
+
+  # One query for the whole page rather than one per record: a sweep over a
+  # large table is the operation `EhSurveys.Verification` exists for, and a
+  # round trip per record is the difference between a page and a page of
+  # queries. `read_hashes/2` stays for the single-record read beside it.
+  @spec page_hashes(map(), [String.t()]) :: %{optional(String.t()) => [map()]}
+  defp page_hashes(_ctx, []), do: %{}
+
+  defp page_hashes(ctx, ids) do
+    ctx
+    |> query!(
+      "SELECT submission_id, algo, digest, computed_at FROM #{table(ctx, "submission_hashes")}
+        WHERE submission_id = ANY($1) ORDER BY submission_id, algo",
+      [ids]
+    )
+    |> Map.fetch!(:rows)
+    |> Enum.group_by(&hd/1, fn [_id, algo, digest, computed_at] ->
+      %{algo: algo, digest: digest, computed_at: computed_at}
+    end)
+  end
+
+  # The column name reaches the query as an identifier, so it comes from this
+  # list and never from the caller: `EhSurveys.References.kind?/1` says which
+  # three exist, and anything else is refused before a statement is built.
+  defp reference_column(:subject), do: {:ok, "subject_ref"}
+  defp reference_column(:operator), do: {:ok, "operator_ref"}
+  defp reference_column(:device), do: {:ok, "device_ref"}
+
+  defp reference_column(other) do
+    validation(
+      kind:
+        {"is %{given}, and a reference is one of %{kinds}",
+         [given: inspect(other), kinds: inspect(EhSurveys.References.kinds())]}
+    )
   end
 
   # --- drafts ----------------------------------------------------------------

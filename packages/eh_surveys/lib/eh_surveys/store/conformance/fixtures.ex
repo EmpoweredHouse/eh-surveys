@@ -53,6 +53,9 @@ defmodule EhSurveys.Store.Conformance.Fixtures do
     * `:assurance` — defaults to `:sealed`.
     * `:signature_required` — defaults to `:none`.
     * `:kind` — defaults to `:survey`.
+    * `:retention` — defaults to `{:statutory, 7}`. `nil` is what an erasure
+      check needs: the default declares an obligation that has not lapsed, so
+      a record made against it cannot be erased at all.
   """
   @spec definition(keyword()) :: Definition.t()
   def definition(opts \\ []) do
@@ -64,7 +67,7 @@ defmodule EhSurveys.Store.Conformance.Fixtures do
         assurance: Keyword.get(opts, :assurance, :sealed),
         signature_required: Keyword.get(opts, :signature_required, :none),
         validity: {:days, 30},
-        retention: {:statutory, 7},
+        retention: Keyword.get(opts, :retention, {:statutory, 7}),
         questions: questions(),
         entry: hd(@chain),
         edges: edges()

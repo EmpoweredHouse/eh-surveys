@@ -4,14 +4,32 @@ defmodule EhSurveys.Erasure.Tombstone do
   made against, its digest, and why it is gone.
 
   It carries **no answers, no ink and no bytes**, and a test asserts that
-  rather than trusting it. What it does carry is the digest, and that is the
-  deliberate part: it is what ties the fact of prior existence to the record it
-  refers to — so an audit that lists digests still balances after an erasure —
-  and a digest is not usefully personal data.
+  rather than trusting it.
 
-  A `:plain` record has no digest, so the tombstone of one records the fact and
-  the reference and nothing more. That is not a gap: there was never anything
-  to prove about those bytes, because there were no bytes.
+  ## Every tombstone this library writes has a `nil` digest
+
+  Only a `:plain` record is erased here (ADR 0022), and a `:plain` record has
+  no digest — so the tombstone of one records the fact, the reference and the
+  ground, and nothing more. That is not a gap: there was never anything to
+  prove about those bytes, because there were no bytes.
+
+  The member is not vestigial. It is what a host writes when it has determined
+  that an erasure right prevails over the evidential ground and carries the
+  deletion out with the database owner's authority, which is the third move
+  `EhSurveys.Erasure` documents: the digest is what ties the fact of prior
+  existence to the record it refers to, so an audit that lists digests still
+  balances afterwards.
+
+  ## A digest is pseudonymous, not anonymous
+
+  Said plainly, because this documentation used to claim that a digest "is not
+  usefully personal data" and that is too strong. A hash of personal data is
+  treated as pseudonymisation rather than anonymisation: it is reproducible, so
+  a holder of a candidate record can confirm a guess against it, and data stays
+  personal while it can be attributed using information held elsewhere. A
+  tombstone is a small, defensible residue — not nothing. Its `ground` is
+  free text the library stores verbatim and never interprets, so a host writes
+  a reason there and not a person's circumstances.
   """
 
   alias EhSurveys.Submission
@@ -52,8 +70,10 @@ defmodule EhSurveys.Erasure.Tombstone do
   @doc """
   Builds the tombstone of a record.
 
-  Not part of the public flow: `EhSurveys.Erasure.erase/2` decides whether an
-  erasure may proceed, and calls this when it may.
+  `EhSurveys.Erasure.erase/2` decides whether an erasure may proceed and calls
+  this when it may, which is the ordinary path. It is public for the other one:
+  a host erasing a sealed record with its own database authority, having made
+  the determination the library will not make, writes this shape.
   """
   @spec of(Submission.t(), String.t(), DateTime.t()) :: t()
   def of(submission, ground, erased_at) do

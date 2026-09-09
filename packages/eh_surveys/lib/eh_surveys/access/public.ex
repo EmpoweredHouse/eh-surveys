@@ -17,18 +17,21 @@ defmodule EhSurveys.Access.Public do
 
   ## What it refuses, and why that is not an oversight
 
-  Everything else, which is `:correct`, `:read`, `:export_evidence` and the
-  three authoring actions — `:create_definition`, `:edit_definition` and
-  `:publish_definition`. Public **filling in** is a product decision a host
+  Everything else, which is `:correct`, `:read`, `:export_evidence`, `:erase`
+  and the three authoring actions — `:create_definition`, `:edit_definition`
+  and `:publish_definition`. Public **filling in** is a product decision a host
   makes all the time; public **reading of everybody else's answers**, public
-  export of evidence bundles, and a public form builder are different decisions
-  that nobody makes by configuring something called `Public`. Granting them here
-  would be a permissive default wearing a name that hides it, which is the one
-  thing an authorisation component may never do.
+  export of evidence bundles, public erasure of somebody's record, and a public
+  form builder are different decisions that nobody makes by configuring
+  something called `Public`. Granting them here would be a permissive default
+  wearing a name that hides it, which is the one thing an authorisation
+  component may never do.
 
   It refuses by allow-list rather than by deny-list, so an action added to
   `EhSurveys.Access` in a later release is refused here on the day it is added
-  and not on the day somebody remembers this file.
+  and not on the day somebody remembers this file. `:erase` is the first
+  action to have arrived that way, and this paragraph was not what made it
+  refused (ADR 0023).
 
   A host that genuinely wants public reads writes its own adapter. It is a
   module, a `@behaviour` and a `case`, and it is then a decision somebody made

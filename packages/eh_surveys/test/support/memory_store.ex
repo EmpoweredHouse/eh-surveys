@@ -16,9 +16,16 @@ defmodule EhSurveys.MemoryStore do
 
   alias EhSurveys.Definition
   alias EhSurveys.Invitation
+  alias EhSurveys.Orphans.Reference
   alias EhSurveys.Store
 
-  @empty %{definitions: %{}, submissions: %{}, drafts: %{}, invitations: %{}}
+  @empty %{
+    definitions: %{},
+    submissions: %{},
+    drafts: %{},
+    invitations: %{},
+    tombstones: %{}
+  }
 
   @spec start_link(keyword()) :: Agent.on_start()
   def start_link(_opts \\ []), do: Agent.start_link(fn -> @empty end)
@@ -159,6 +166,7 @@ defmodule EhSurveys.MemoryStore do
     write(opts, fn state ->
       with {:ok, definition} <- stored_definition(state, submission, opts),
            {:ok, rows} <- to_submission_rows(submission, definition, opts),
+           :ok <- unerased(state, rows),
            :ok <- linkable(state, rows),
            :ok <- unanswered(state, rows) do
         case state.submissions[rows.id] do
@@ -231,6 +239,14 @@ defmodule EhSurveys.MemoryStore do
     end
   end
 
+  # A tombstone is written once and says the record with that id is gone, so an
+  # id it names cannot be claimed again. In PostgreSQL the tombstone's primary
+  # key refuses the second erasure of a reused id with a constraint violation;
+  # this refuses the reuse itself, and both adapters have to say the same thing.
+  defp unerased(state, rows) do
+    if Map.has_key?(state.tombstones, rows.id), do: conflict(:erased), else: :ok
+  end
+
   # A correction is refused before anything is written, so a refused chain
   # leaves nothing behind. The unique-successor rule is the store's here; in
   # PostgreSQL it is a unique index, and both have to say the same thing.
@@ -300,6 +316,131 @@ defmodule EhSurveys.MemoryStore do
       {:error, errors} -> {:error, {:validation, errors}}
     end
   end
+
+  # --- erasure ---------------------------------------------------------------
+
+  # A record and its children are one map entry here, so "delete the record and
+  # its children and write the tombstone atomically" is one `get_and_update`.
+  # What is not free is the rule, and that is deliberately not written here:
+  # `EhSurveys.Store.Erasure.check/3` is the same function the PostgreSQL
+  # adapter calls, so the two cannot disagree about which records may go.
+  @impl EhSurveys.Store
+  def erase_submission(id, tombstone, opts) do
+    write(opts, fn state ->
+      with {:ok, rows} <- stored_submission(state, id),
+           {:ok, definition} <- pinned_definition(state, rows, opts),
+           {:ok, record} <- read_submission(rows, definition, opts),
+           :ok <- unsuperseded(state, id),
+           :ok <- Store.Erasure.check(record, definition, tombstone),
+           {:ok, row} <- erasure_rows(tombstone) do
+        state =
+          state
+          |> Map.update!(:submissions, &Map.delete(&1, id))
+          |> put_in([:tombstones, id], row)
+
+        {read_tombstone(row), state}
+      else
+        {:error, error} -> {{:error, error}, state}
+      end
+    end)
+  end
+
+  @impl EhSurveys.Store
+  def fetch_tombstone(id, opts) do
+    read(opts, fn state ->
+      case state.tombstones[id] do
+        nil -> {:error, :not_found}
+        row -> read_tombstone(row)
+      end
+    end)
+  end
+
+  # The successor's foreign key is what refuses this in PostgreSQL; here it is
+  # a scan, and both have to say the same thing.
+  defp unsuperseded(state, id) do
+    if Enum.any?(state.submissions, fn {_id, rows} -> rows.supersedes_id == id end) do
+      conflict(:already_superseded)
+    else
+      :ok
+    end
+  end
+
+  defp erasure_rows(tombstone), do: rows(Store.Erasure.to_row(tombstone))
+
+  defp read_tombstone(row) do
+    case Store.Erasure.from_row(row) do
+      {:ok, tombstone} -> {:ok, tombstone}
+      {:error, errors} -> {:error, {:validation, errors}}
+    end
+  end
+
+  # --- sweeps ----------------------------------------------------------------
+
+  @impl EhSurveys.Store
+  def list_seals(after_id, limit, opts) do
+    read(opts, fn state ->
+      state.submissions
+      |> Map.values()
+      |> Enum.sort_by(& &1.id)
+      |> Enum.filter(&(is_nil(after_id) or &1.id > after_id))
+      |> Enum.take(limit)
+      |> Store.Normalize.collect(fn rows ->
+        case Store.Submission.to_seal(rows) do
+          {:ok, seal} -> {:ok, [seal]}
+          {:error, errors} -> {:error, errors}
+        end
+      end)
+      |> rows()
+    end)
+  end
+
+  @impl EhSurveys.Store
+  def list_references(kind, after_ref, limit, opts) do
+    read(opts, fn state ->
+      column = reference_column(kind)
+
+      counted =
+        Enum.reduce(count_of(state, :submissions, column), %{}, fn {ref, count}, acc ->
+          Map.update(acc, ref, %{submissions: count, drafts: 0}, &%{&1 | submissions: count})
+        end)
+
+      counted =
+        Enum.reduce(count_of(state, :drafts, column), counted, fn {ref, count}, acc ->
+          Map.update(acc, ref, %{submissions: 0, drafts: count}, &%{&1 | drafts: count})
+        end)
+
+      references =
+        counted
+        |> Enum.sort_by(fn {ref, _counts} -> ref end)
+        |> Enum.filter(fn {ref, _counts} -> is_nil(after_ref) or ref > after_ref end)
+        |> Enum.take(limit)
+        |> Enum.map(fn {ref, counts} ->
+          %Reference{
+            kind: kind,
+            ref: ref,
+            submissions: counts.submissions,
+            drafts: counts.drafts
+          }
+        end)
+
+      {:ok, references}
+    end)
+  end
+
+  # `nil` is not a reference: an anonymous record carries no subject, and a
+  # subject nobody supplied cannot fail to resolve.
+  defp count_of(state, table, column) do
+    state
+    |> Map.fetch!(table)
+    |> Map.values()
+    |> Enum.map(&Map.get(&1, column))
+    |> Enum.reject(&is_nil/1)
+    |> Enum.frequencies()
+  end
+
+  defp reference_column(:subject), do: :subject_ref
+  defp reference_column(:operator), do: :operator_ref
+  defp reference_column(:device), do: :device_ref
 
   # --- drafts ----------------------------------------------------------------
 

@@ -132,7 +132,7 @@ defmodule EhSurveys.Postgres.MigrationTest do
   test "fresh, repeated up and empty down preserve the host schema", %{p: p} do
     # Asking to go up to a version already passed is a no-op, not a downgrade.
     assert :ok = Ecto.Migrator.up(Repo, 2, Repeated, prefix: p, log: false)
-    assert [[2]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+    assert [[3]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
     assert :ok = Ecto.Migrator.down(Repo, 2, Repeated, prefix: p, log: false)
     assert :ok = Ecto.Migrator.down(Repo, 1, Initial, prefix: p, log: false)
     assert [[nil]] = sql("SELECT to_regclass($1)", [table(p, "definitions")]).rows
@@ -340,7 +340,7 @@ defmodule EhSurveys.Postgres.MigrationTest do
           [prefix: nil],
           [prefix: "a\";DROP SCHEMA public;--"],
           [prefix: String.duplicate("a", 64)],
-          [version: 3],
+          [version: 4],
           [version: "1"],
           [unknown: true],
           [prefix: "a", prefix: "b"],
@@ -349,7 +349,9 @@ defmodule EhSurveys.Postgres.MigrationTest do
       assert_raise ArgumentError, fn -> EhSurveys.Migration.up(opts) end
     end
 
-    assert_raise ArgumentError, fn -> EhSurveys.Migration.down(version: 2) end
+    # Down never targets the newest version this release knows: that is not a
+    # downgrade, and asking for it is a caller that meant `up/1`.
+    assert_raise ArgumentError, fn -> EhSurveys.Migration.down(version: 3) end
   end
 
   test "non-owner role cannot update, delete, reparent, append or truncate protected content", %{
@@ -415,6 +417,24 @@ defmodule EhSurveys.Postgres.MigrationTest do
         sql("ALTER TABLE #{table(p, "submissions")} DISABLE TRIGGER ALL")
       end)
     end
+
+    # And the other half, which is what makes an erasure possible without any
+    # role exemption at all (ADR 0022): the application role may delete a
+    # `:plain` record and its children, because the triggers permit exactly
+    # that and nothing above it.
+    assert {:ok, _erased} =
+             Repo.transaction(fn ->
+               sql("SET LOCAL ROLE #{role}")
+
+               for child <- ~w(answer_selections answers submission_ink submission_path) do
+                 sql("DELETE FROM #{table(p, child)} WHERE submission_id='plain'")
+               end
+
+               sql("DELETE FROM #{table(p, "submissions")} WHERE id='plain'")
+             end)
+
+    assert [[0]] =
+             sql("SELECT count(*) FROM #{table(p, "submissions")} WHERE id='plain'").rows
   end
 
   test "publication serializes with edits and a waiting edit observes immutable status", %{p: p} do
@@ -560,7 +580,7 @@ defmodule EhSurveys.Postgres.MigrationTest do
 
     # An unpinned `up/1` installs the newest version this release knows, which
     # is what asking for no particular one means.
-    assert [[2]] = sql("SELECT version FROM public.eh_surveys_schema_version").rows
+    assert [[3]] = sql("SELECT version FROM public.eh_surveys_schema_version").rows
     assert :ok = Ecto.Migrator.down(Repo, 9_010_001, DefaultPrefix, log: false)
     assert [[true]] = sql("SELECT to_regclass($1) IS NOT NULL", ["public." <> host]).rows
   end
@@ -569,6 +589,12 @@ defmodule EhSurveys.Postgres.MigrationTest do
     use Ecto.Migration
     def up, do: EhSurveys.Migration.up(version: 1, prefix: prefix() || "public")
     def down, do: EhSurveys.Migration.down(version: 0, prefix: prefix() || "public")
+  end
+
+  defmodule ToV3 do
+    use Ecto.Migration
+    def up, do: EhSurveys.Migration.up(version: 3, prefix: prefix() || "public")
+    def down, do: EhSurveys.Migration.down(version: 2, prefix: prefix() || "public")
   end
 
   defmodule ToV2 do
@@ -718,6 +744,123 @@ defmodule EhSurveys.Postgres.MigrationTest do
         sql("TRUNCATE #{table(p, "invitations")}")
       end
     end
+  end
+
+  describe "version 3" do
+    setup %{p: p} do
+      sql("DROP SCHEMA \"#{p}\" CASCADE")
+      sql("CREATE SCHEMA \"#{p}\"")
+      assert :ok = Ecto.Migrator.up(Repo, 2, ToV2, prefix: p, log: false)
+      :ok
+    end
+
+    test "is reached from version 2 by adding a table, and touches no record", %{p: p} do
+      assert [[2]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+
+      definition = definition(p, "plain")
+      publish(p, definition)
+      record(p, definition, "kept", false)
+
+      assert :ok = Ecto.Migrator.up(Repo, 3, ToV3, prefix: p, log: false)
+
+      assert [[3]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+
+      assert [[true]] =
+               sql("SELECT to_regclass($1) IS NOT NULL", ["#{p}.eh_surveys_tombstones"]).rows
+
+      assert [["kept"]] = sql("SELECT id FROM #{table(p, "submissions")}").rows
+      assert [["CHECK ((version = ANY (ARRAY[1, 2, 3])))"]] = marker_checks(p)
+    end
+
+    test "comes back off, and puts the marker back the way it was", %{p: p} do
+      assert :ok = Ecto.Migrator.up(Repo, 3, ToV3, prefix: p, log: false)
+      assert :ok = Ecto.Migrator.down(Repo, 3, ToV3, prefix: p, log: false)
+
+      assert [[2]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+      assert [[nil]] = sql("SELECT to_regclass($1)", ["#{p}.eh_surveys_tombstones"]).rows
+      assert [["CHECK ((version = ANY (ARRAY[1, 2])))"]] = marker_checks(p)
+
+      assert :ok = Ecto.Migrator.up(Repo, 3, ToV3, prefix: p, log: false)
+      assert [[3]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+    end
+
+    test "refuses to come off while a tombstone is stored", %{p: p} do
+      # Removing the table would destroy the only remaining evidence that the
+      # records it names ever existed.
+      assert :ok = Ecto.Migrator.up(Repo, 3, ToV3, prefix: p, log: false)
+      tombstone(p, "erased")
+
+      assert_raise Ecto.MigrationError, ~r/containing data/, fn ->
+        Ecto.Migrator.down(Repo, 3, ToV3, prefix: p, log: false)
+      end
+    end
+
+    test "a tombstone is written once: no update, no delete, no truncate", %{p: p} do
+      assert :ok = Ecto.Migrator.up(Repo, 3, ToV3, prefix: p, log: false)
+      tombstone(p, "erased")
+
+      assert_raise Postgrex.Error, ~r/written once/, fn ->
+        sql("UPDATE #{table(p, "tombstones")} SET ground = 'something else'")
+      end
+
+      assert_raise Postgrex.Error, ~r/written once/, fn ->
+        sql("DELETE FROM #{table(p, "tombstones")}")
+      end
+
+      assert_raise Postgrex.Error, ~r/truncate is not supported/, fn ->
+        sql("TRUNCATE #{table(p, "tombstones")}")
+      end
+    end
+
+    test "and it holds no answers: nine columns, none of them jsonb", %{p: p} do
+      assert :ok = Ecto.Migrator.up(Repo, 3, ToV3, prefix: p, log: false)
+
+      columns =
+        sql(
+          "SELECT column_name, data_type FROM information_schema.columns
+            WHERE table_schema = $1 AND table_name = 'eh_surveys_tombstones'
+            ORDER BY column_name",
+          [p]
+        ).rows
+
+      assert length(columns) == 9
+      refute Enum.any?(columns, fn [_name, type] -> type == "jsonb" end)
+
+      assert Enum.map(columns, &hd/1) == [
+               "assurance",
+               "definition_slug",
+               "definition_version",
+               "digest",
+               "erased_at",
+               "ground",
+               "received_at",
+               "submission_id",
+               "submitted_at"
+             ]
+    end
+
+    test "a fresh database reaches it in one call, running all three files", %{p: p} do
+      sql("DROP SCHEMA \"#{p}\" CASCADE")
+      sql("CREATE SCHEMA \"#{p}\"")
+
+      assert :ok = Ecto.Migrator.up(Repo, 4, ToV3, prefix: p, log: false)
+
+      assert [[3]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+
+      for name <- ["definitions", "invitations", "tombstones"] do
+        assert [[true]] =
+                 sql("SELECT to_regclass($1) IS NOT NULL", ["#{p}.eh_surveys_#{name}"]).rows
+      end
+    end
+  end
+
+  defp tombstone(p, id) do
+    sql(
+      "INSERT INTO #{table(p, "tombstones")} (submission_id, definition_slug,
+        definition_version, assurance, submitted_at, erased_at, ground)
+       VALUES ($1, 'survey', 1, 'plain', now(), now(), 'the subject asked')",
+      [id]
+    )
   end
 
   defp marker_checks(p) do

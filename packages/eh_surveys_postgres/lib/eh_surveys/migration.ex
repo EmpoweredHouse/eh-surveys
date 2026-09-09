@@ -156,12 +156,7 @@ defmodule EhSurveys.Migration do
   # removing one that is null everywhere touches no record at all, which is the
   # only case this permits.
   defp removable(host_repo, schema, 2) do
-    Enum.each(Schema.introduces(2).tables, fn table ->
-      _locked = query(host_repo, "LOCK TABLE #{schema}.#{table} IN ACCESS EXCLUSIVE MODE")
-
-      if query(host_repo, "SELECT EXISTS (SELECT 1 FROM #{schema}.#{table})").rows == [[true]],
-        do: raise(Ecto.MigrationError, "cannot remove eh_surveys schema containing data")
-    end)
+    empty!(host_repo, schema, 2)
 
     # The lock is the check. `ALTER TABLE ... DROP COLUMN` takes this lock
     # anyway, so without taking it first a record could claim a slot between
@@ -182,9 +177,30 @@ defmodule EhSurveys.Migration do
     :ok
   end
 
+  # Version 3 adds one table and nothing else, so removing it destroys exactly
+  # what is in it: the tombstones of records that are already gone, and the only
+  # remaining evidence that they existed. It comes out while it is empty and not
+  # otherwise.
+  defp removable(host_repo, schema, 3) do
+    empty!(host_repo, schema, 3)
+
+    :ok
+  end
+
   defp removable(_host_repo, _schema, version) do
     raise Ecto.MigrationError,
           "removing eh_surveys schema version #{version} is not implemented"
+  end
+
+  # The lock is the check, for the reason the `dedup_key` one below is: without
+  # taking it first, a writer could land between the query and the drop.
+  defp empty!(host_repo, schema, version) do
+    Enum.each(Schema.introduces(version).tables, fn table ->
+      _locked = query(host_repo, "LOCK TABLE #{schema}.#{table} IN ACCESS EXCLUSIVE MODE")
+
+      if query(host_repo, "SELECT EXISTS (SELECT 1 FROM #{schema}.#{table})").rows == [[true]],
+        do: raise(Ecto.MigrationError, "cannot remove eh_surveys schema containing data")
+    end)
   end
 
   defp remove_empty(host_repo, schema) do

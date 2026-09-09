@@ -24,13 +24,13 @@ defmodule EhSurveys.Access do
   a `case` that missed a clause, and the only acceptable reading of `nil` from
   an authorisation component is no.
 
-  ## The nine actions, and why `correct` is not `complete`
+  ## The ten actions, and why `correct` is not `complete`
 
   `t:action/0` is a library tuple, and the set is closed: an action this module
   does not know is refused rather than passed to the adapter, so a typo in a
   caller cannot become a question the host answers by accident.
 
-  Six of them are about a fill and a record. Three are about a **definition**,
+  Seven of them are about a fill and a record. Three are about a **definition**,
   and they are separate from each other for the reason `correct` is separate
   from `complete`: creating a form, editing a draft of one, and freezing a
   version everybody will answer are three authorities, and every organisation
@@ -54,6 +54,19 @@ defmodule EhSurveys.Access do
   An authorised correction is still a **write**: it supersedes rather than
   edits, so nothing about `{:correct, id}` makes a sealed row mutable. The
   store refuses that independently, whatever this module said.
+
+  `{:erase, id}` is the tenth and the only one added since ADR 0021 closed the
+  set at nine. It is its own authority because nothing about permission to
+  answer, revise or export implies permission to remove, and because erasure is
+  the one irreversible operation here. It authorises the **decision** to erase;
+  what may actually be erased is `EhSurveys.Erasure`'s answer, and a granted
+  `{:erase, id}` does not make a sealed record removable (ADR 0022).
+
+  Verification and orphan reporting ask **nothing**. They name no fill and no
+  actor, they are whole-store sweeps a host runs from its own worker, and they
+  return verdicts and reference counts rather than answers —
+  `EhSurveys.Fill.sweep/2` established that reading and ADR 0023 records this
+  one.
 
   ## The context is the host's, and is never looked at
 
@@ -89,13 +102,14 @@ defmodule EhSurveys.Access do
     :complete,
     :correct,
     :read,
-    :export_evidence
+    :export_evidence,
+    :erase
   ]
 
   @typedoc """
   What is being asked about. The four naming a definition — the three authoring
   actions and `{:open_draft, slug}` — carry a **slug**, which is a library
-  identifier; the other five name whatever the host stored the thing under.
+  identifier; the other six name whatever the host stored the thing under.
 
   A slug rather than a slug and a version, because the authority to edit a form
   does not usually change between its versions, and a host for which it does
@@ -111,6 +125,7 @@ defmodule EhSurveys.Access do
           | {:correct, String.t()}
           | {:read, String.t()}
           | {:export_evidence, String.t()}
+          | {:erase, String.t()}
 
   @typedoc """
   Why an action was refused. All four mean **no**; they differ only in what a
@@ -119,7 +134,7 @@ defmodule EhSurveys.Access do
 
     * `{:denied, reason}` — the adapter said no, carrying its own reason
       untouched. The ordinary case.
-    * `{:unknown_action, given}` — not one of the nine. The adapter was never
+    * `{:unknown_action, given}` — not one of the ten. The adapter was never
       asked.
     * `{:invalid_grant, errors}` — the adapter said yes and handed over
       something `EhSurveys.Grant` would not have built.
@@ -153,14 +168,14 @@ defmodule EhSurveys.Access do
 
       iex> EhSurveys.Access.actions()
       [:create_definition, :edit_definition, :publish_definition, :open_draft,
-       :continue_draft, :complete, :correct, :read, :export_evidence]
+       :continue_draft, :complete, :correct, :read, :export_evidence, :erase]
 
   """
   @spec actions() :: [atom()]
   def actions, do: @actions
 
   @doc """
-  Whether a term is one of the nine actions, in a shape this module would pass
+  Whether a term is one of the ten actions, in a shape this module would pass
   on.
 
   ## Examples

@@ -45,7 +45,7 @@ defmodule EhSurveys.AccessTest do
   defp configured(module), do: [config: Config.resolve(access: module)]
 
   describe "the action vocabulary" do
-    test "is the nine of design §3, and it is closed" do
+    test "is the ten of design §3, and it is closed" do
       assert Access.actions() == [
                :create_definition,
                :edit_definition,
@@ -55,7 +55,8 @@ defmodule EhSurveys.AccessTest do
                :complete,
                :correct,
                :read,
-               :export_evidence
+               :export_evidence,
+               :erase
              ]
     end
 
