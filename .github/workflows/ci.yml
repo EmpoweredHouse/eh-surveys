@@ -145,7 +145,12 @@ jobs:
           path: |
             packages/eh_surveys_postgres/deps
             packages/eh_surveys_postgres/_build
+            packages/eh_surveys_postgres/priv/plts
           key: postgres-${{ matrix.otp }}-${{ matrix.elixir }}-${{ hashFiles('packages/eh_surveys_postgres/mix.lock') }}
+          restore-keys: postgres-${{ matrix.otp }}-${{ matrix.elixir }}-
+      # The optional package now carries the SQL, the transactions and the
+      # store, so its gates are the core's: format, compile, credo, tests and
+      # dialyzer. The PLT is cached with the build.
       - run: ./scripts/postgres.sh
         env:
           EH_SURVEYS_DATABASE_URL: ecto://postgres:postgres@127.0.0.1:5432/eh_surveys_test

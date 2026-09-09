@@ -75,6 +75,15 @@ defmodule EhSurveys.FieldType.Date do
         not_in: [:string]
       }
 
+    alias EhSurveys.FieldType.Config
+
+    def config(field) do
+      Config.pack([
+        {"min", field.min && Date.to_iso8601(field.min)},
+        {"max", field.max && Date.to_iso8601(field.max)}
+      ])
+    end
+
     def name(_field), do: "date"
     def solicits_answer?(_field), do: true
     def options(_field), do: nil

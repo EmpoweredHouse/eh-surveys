@@ -88,6 +88,14 @@ defmodule EhSurveys.FieldType.SelectMany do
 
     alias EhSurveys.FieldType.Option
 
+    def config(field) do
+      Config.pack([
+        {"options", Config.options(field.options)},
+        {"min_selected", field.min_selected},
+        {"max_selected", field.max_selected}
+      ])
+    end
+
     def name(_field), do: "select_many"
     def solicits_answer?(_field), do: true
     def options(field), do: field.options

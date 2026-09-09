@@ -23,11 +23,17 @@ defmodule EhSurveys.Submission do
 
   ## Nobody builds one of these by hand
 
-  `t/0` is `@opaque`, `complete/2` and `correct/3` are the only ways a record
-  comes into existence, and every field it carries is either copied from a
-  published definition, taken from a draft, or supplied as an option that is
-  validated first. A hand-built struct would be a record with a digest over
-  bytes nobody encoded.
+  `t/0` is `@opaque`, and `complete/2`, `correct/3` and `load/1` are the only
+  ways a record comes into existence. Every field the first two carry is either
+  copied from a published definition, taken from a draft, or supplied as an
+  option that is validated first. A hand-built struct would be a record with a
+  digest over bytes nobody encoded.
+
+  `load/1` is the third way and it is the store's: a record that was written to
+  rows is rebuilt from them, and rebuilding **re-encodes** and compares. That
+  is what keeps a projection from becoming a second, disagreeing source of
+  truth (`canon-v1` §10.3) — a reconstruction that has drifted is refused at
+  the moment it is read rather than believed.
 
   ## Supersession is recorded on the successor
 
@@ -43,6 +49,7 @@ defmodule EhSurveys.Submission do
   alias EhSurveys.Canonical
   alias EhSurveys.Definition
   alias EhSurveys.Draft
+  alias EhSurveys.FieldType.Loader
   alias EhSurveys.Integrity
   alias EhSurveys.Outcome
   alias EhSurveys.Question
@@ -152,16 +159,19 @@ defmodule EhSurveys.Submission do
       Required from `:sealed` up: §6.3 puts it in the payload so a reader
       holding only the bytes can render them without consulting any table, and
       §11.3 obliges an implementation to apply the version the record names.
+      Optional at `:plain`, which produces no bytes — though an
+      `EhSurveys.Store` asks for it there too, since a stored path with no
+      bytes has nowhere else to say what produced it.
   """
   @spec complete(Draft.t(), keyword()) :: {:ok, t()} | {:error, [error()]}
   def complete(%Draft{} = draft, opts) do
     with {:ok, definition} <- take_definition(draft, opts),
          {:ok, path} <- take_path(draft, opts),
          {:ok, strings} <- take_strings(opts),
-         {:ok, _flow} <- take_flow_version(definition, opts),
+         {:ok, flow_version} <- take_flow_version(definition, opts),
          {:ok, answers} <- prune(draft, path),
          {:ok, ink} <- take_ink(opts) do
-      build(draft, definition, path, answers, ink, strings, opts)
+      build(draft, definition, path, answers, ink, strings, flow_version, opts)
     end
   end
 
@@ -179,6 +189,228 @@ defmodule EhSurveys.Submission do
          :ok <- same_document(previous, draft),
          {:ok, corrected} <- complete(draft, opts) do
       {:ok, %{corrected | supersedes_id: previous.id, superseded_reason: reason}}
+    end
+  end
+
+  @doc """
+  Rebuilds a stored record, and refuses one the rows no longer describe.
+
+  This is how an `EhSurveys.Store` returns a record: the normalised rows are
+  turned back into the members of `t/0` and handed here, and this function
+  decides whether what came back is the record that was written.
+
+  Three things are checked, and the third is the one that matters:
+
+    * the projection still satisfies the biconditionals of §6.4.2, §6.6.3 and
+      §6.6.4 — every answer is a key answered on the path whose type solicits a
+      value, every such key has an answer, and `ink` holds exactly the answered
+      signatures. A row set can violate these; a record cannot. Deciding that
+      needs each answered key's type, so a snapshot carrying something that is
+      not a type name is refused before the biconditionals are asked about it.
+    * `:plain` carries no bytes and no digest, and anything above it carries
+      both. A sealed record whose bytes went missing is not a `:plain` record.
+    * from `:sealed` up the payload is **encoded again** from the rebuilt
+      members and compared to the stored bytes, and the stored digest is
+      verified against those bytes. Both have to hold: equal bytes with a
+      digest that does not match them means the digest row is wrong, and
+      matching digest over bytes that the projection no longer reproduces means
+      the projection is.
+
+  A record naming an algorithm this version cannot compute loads. §7.5 makes
+  adding one additive and §8.1 makes a record name its own, so an older release
+  meeting a newer algorithm can say "this cannot be checked here" — which is
+  what `verify/1` then answers — and must not say "this record is broken".
+
+  The comparison direction is deliberate. §8.2 forbids verifying a record
+  against a reconstruction, and nothing here does: the digest is verified
+  against the **stored** bytes. The re-encoding is a second, separate question
+  — whether the queryable rows still say what the bytes say — and answering it
+  at load time is the only moment anybody would notice.
+
+  Raises `ArgumentError` when a member is missing altogether, and `KeyError`
+  for a member that is not one of `t/0`'s: those are a defect in the store
+  calling it rather than data it read. Everything a stored row can get wrong is
+  an error tuple.
+  """
+  @spec load(map()) :: {:ok, t()} | {:error, [error()]}
+  def load(attrs) when is_map(attrs) do
+    submission = struct!(__MODULE__, attrs)
+
+    with :ok <- loaded_enums(submission),
+         :ok <- loaded_projection(submission),
+         :ok <- loaded_bytes(submission) do
+      {:ok, submission}
+    end
+  end
+
+  defp loaded_enums(%__MODULE__{} = submission) do
+    errors =
+      Enum.concat([
+        if(Assurance.level?(submission.assurance),
+          do: [],
+          else: [
+            assurance:
+              {"is %{level}, which is not one of %{levels}",
+               [level: submission.assurance, levels: Assurance.levels()]}
+          ]
+        ),
+        if(submission.state in [:complete, :withdrawn],
+          do: [],
+          else: [state: {"is %{state}, which is not a recorded state", [state: submission.state]}]
+        ),
+        # `withdraw/1` refuses a sealed record, so a stored one means either a
+        # write that went around this module or a level that was edited after
+        # the fact. Either way the row is not a record this module produced.
+        if(submission.state == :withdrawn and submission.assurance != :plain,
+          do: [
+            state:
+              {"is withdrawn at %{level}, and only a %{plain} record is withdrawn in place",
+               [level: submission.assurance, plain: :plain]}
+          ],
+          else: []
+        )
+      ])
+
+    if errors == [], do: :ok, else: {:error, errors}
+  end
+
+  # §6.4.2, §6.6.3 and §6.6.4 are biconditionals, so both directions are
+  # checked. The encoder enforces them for a sealed record too, but a `:plain`
+  # record has no bytes to encode and would otherwise be loaded unchecked —
+  # and it is `:plain` records that a host is most likely to have written by
+  # hand before its store existed.
+  defp loaded_projection(%__MODULE__{} = submission) do
+    with {:ok, steps} <- loaded_path(submission) do
+      expected_answers = for {key, type} <- steps, Loader.solicits_value?(type), do: key
+      expected_ink = for {key, "signature"} <- steps, do: key
+
+      errors =
+        member_errors(:answers, Map.keys(submission.answers), expected_answers) ++
+          member_errors(:ink, Map.keys(submission.ink), expected_ink)
+
+      if errors == [], do: :ok, else: {:error, errors}
+    end
+  end
+
+  defp loaded_path(%__MODULE__{} = submission) do
+    errors =
+      Enum.flat_map(submission.path, fn
+        %{question: key, edge: edge, outcome: outcome} ->
+          cond do
+            not is_map_key(submission.questions, key) ->
+              [{key, {"is on the path and carries no question text", []}}]
+
+            not (is_integer(edge) and edge >= 0) ->
+              [{key, {"has edge %{edge}, and an edge is a non-negative ordinal", [edge: edge]}}]
+
+            not Outcome.outcome?(outcome) ->
+              [{key, {"has outcome %{outcome}, which is not one of the four", [outcome: outcome]}}]
+
+            true ->
+              []
+          end
+
+        step ->
+          [
+            {:path,
+             {"a step is %{shape}, and %{given} is not", [shape: "step/0", given: inspect(step)]}}
+          ]
+      end) ++ repeated_keys(submission.path)
+
+    if errors == [] do
+      answered =
+        for %{question: key, outcome: :answered} <- submission.path,
+            do: {key, Map.fetch!(submission.questions, key)["type"]}
+
+      typed(answered)
+    else
+      {:error, errors}
+    end
+  end
+
+  # A snapshot's `type` decides whether the key belongs in `answers` and in
+  # `ink`, so a stored one that is not a name cannot be read past — and it is a
+  # row a store could hand over, which means an error rather than a
+  # `FunctionClauseError` out of the registry that was asked about it.
+  defp typed(answered) do
+    case Enum.reject(answered, fn {_key, type} -> is_binary(type) end) do
+      [] ->
+        {:ok, answered}
+
+      untyped ->
+        {:error,
+         for {key, type} <- untyped do
+           {key,
+            {"carries %{type} as its type, and a stored type is a name", [type: inspect(type)]}}
+         end}
+    end
+  end
+
+  defp member_errors(member, actual, expected) do
+    Enum.concat([
+      for key <- Enum.sort(actual -- expected) do
+        {key, {"is in %{member} and is not answered on the path", [member: member]}}
+      end,
+      for key <- Enum.sort(expected -- actual) do
+        {key, {"is answered on the path and is absent from %{member}", [member: member]}}
+      end
+    ])
+  end
+
+  defp loaded_bytes(%__MODULE__{assurance: :plain} = submission) do
+    errors =
+      Enum.concat([
+        if(is_nil(submission.signed_payload),
+          do: [],
+          else: [signed_payload: {"is present, and a %{plain} record has none", [plain: :plain]}]
+        ),
+        if(is_nil(submission.digest),
+          do: [],
+          else: [digest: {"is present, and a %{plain} record has none", [plain: :plain]}]
+        )
+      ])
+
+    if errors == [], do: :ok, else: {:error, errors}
+  end
+
+  defp loaded_bytes(%__MODULE__{} = submission) do
+    cond do
+      is_nil(submission.signed_payload) or is_nil(submission.digest) ->
+        {:error,
+         [
+           signed_payload:
+             {"a %{level} record carries canonical bytes and a digest, and this one is missing one",
+              [level: submission.assurance]}
+         ]}
+
+      true ->
+        reencoded(submission)
+    end
+  end
+
+  defp reencoded(%__MODULE__{} = submission) do
+    bytes = submission |> payload() |> Canonical.V1.encode_payload() |> IO.iodata_to_binary()
+
+    if bytes == submission.signed_payload do
+      digest_readable(submission)
+    else
+      {:error,
+       [
+         signed_payload:
+           {"does not match the bytes the stored rows encode to; the projection " <>
+              "and the record disagree", []}
+       ]}
+    end
+  rescue
+    error in Canonical.Error ->
+      {:error, [payload: {error.message, [clause: error.clause]}]}
+  end
+
+  defp digest_readable(%__MODULE__{} = submission) do
+    case verify(submission) do
+      :ok -> :ok
+      {:error, :unknown_algorithm} -> :ok
+      _mismatch -> {:error, [digest: {"does not verify against the stored bytes", []}]}
     end
   end
 
@@ -292,6 +524,68 @@ defmodule EhSurveys.Submission do
   def received_at(%__MODULE__{} = submission), do: submission.received_at
 
   @doc """
+  The circumstances of the fill: the medium it was presented through, how the
+  host identified the respondent, the capacity they signed in, and the opaque
+  host references the record carries.
+
+  One function rather than seven, because nothing reads one of these alone: a
+  store writes them together, and a reader rendering a record shows them
+  together. They are read through a function because `t/0` is opaque.
+
+  `channel` and `identity_method` are never null (`canon-v1` §6.2.1); the rest
+  may be. `scope` is host metadata this library never interprets.
+  """
+  @spec context(t()) :: %{
+          channel: String.t(),
+          identity_method: String.t(),
+          signer_role: String.t() | nil,
+          subject_ref: String.t() | nil,
+          operator_ref: String.t() | nil,
+          device_ref: String.t() | nil,
+          scope: map() | nil
+        }
+  def context(%__MODULE__{} = submission) do
+    Map.take(submission, [
+      :channel,
+      :identity_method,
+      :signer_role,
+      :subject_ref,
+      :operator_ref,
+      :device_ref,
+      :scope
+    ])
+  end
+
+  @doc """
+  What the respondent was shown, keyed by question key: the §6.5 snapshot, with
+  the gate, hint, label, options and type as the payload spells them.
+
+  It is inside the record rather than looked up, because §6.5.1 makes the
+  record self-sufficient. A reader rendering a six-year-old record needs no
+  definition table.
+  """
+  @spec questions(t()) :: map()
+  def questions(%__MODULE__{} = submission), do: submission.questions
+
+  @doc """
+  The captured signature geometry, keyed by question key, in the §6.7 shape.
+  `%{}` when nothing was signed (§6.7.5).
+  """
+  @spec ink(t()) :: map()
+  def ink(%__MODULE__{} = submission), do: submission.ink
+
+  @doc """
+  The specification versions this record was produced under: `canon-v1` and,
+  from `:sealed` up, the flow version the path was produced under (§6.3).
+
+  `flow` is `nil` at `:plain`, which has no bytes to be self-describing about.
+  """
+  @spec versions(t()) :: %{canon: String.t(), flow: String.t() | nil}
+  def versions(%__MODULE__{} = submission) do
+    %{canon: submission.canon_version, flow: submission.flow_version}
+  end
+
+  @doc """
   Whether this record has been withdrawn.
 
   A withdrawn record is still a record of what happened; what it is not is
@@ -346,7 +640,7 @@ defmodule EhSurveys.Submission do
 
   # --- completion ------------------------------------------------------------
 
-  defp build(draft, definition, path, answers, ink, strings, opts) do
+  defp build(draft, definition, path, answers, ink, strings, flow_version, opts) do
     now = fn -> DateTime.utc_now() end
     submitted_at = Keyword.get_lazy(opts, :submitted_at, now)
     received_at = Keyword.get_lazy(opts, :received_at, now)
@@ -370,11 +664,11 @@ defmodule EhSurveys.Submission do
         submitted_at: submitted_at,
         received_at: received_at,
         answers: answers,
-        path: path,
+        path: Enum.map(path, &plain_step/1),
         ink: ink,
         questions: questions,
         canon_version: Canonical.V1.canon_version(),
-        flow_version: Keyword.get(opts, :flow_version)
+        flow_version: flow_version
       })
     end
   end
@@ -426,6 +720,15 @@ defmodule EhSurveys.Submission do
         "version" => submission.definition_version
       }
     }
+  end
+
+  # A traversal hands over `EhSurveys.Flow.Step` structs and a store hands over
+  # plain maps, and `step/0` is both. They are flattened to the documented map
+  # here so that a record is the same record however it arrived — otherwise a
+  # freshly completed record and the same record read back out of a store are
+  # unequal for a reason that is about neither of them.
+  defp plain_step(%{question: question, edge: edge, outcome: outcome}) do
+    %{question: question, edge: edge, outcome: outcome}
   end
 
   defp payload_step(step) do
@@ -609,8 +912,26 @@ defmodule EhSurveys.Submission do
 
   # §6.3 and §11.3: the flow version is inside the payload so the bytes are
   # self-describing. `""` would name no specification, so it is refused rather
-  # than defaulted — at `:plain` there are no bytes and nothing to name.
-  defp take_flow_version(%Definition{assurance: :plain}, _opts), do: {:ok, nil}
+  # than defaulted. At `:plain` there are no bytes and nothing to name, so it
+  # is optional — but a value given there is still checked, because the option
+  # reaches the record either way and an unchecked one would be a member of a
+  # record that nobody validated.
+  defp take_flow_version(%Definition{assurance: :plain}, opts) do
+    case Keyword.get(opts, :flow_version) do
+      nil ->
+        {:ok, nil}
+
+      version when is_binary(version) and version != "" ->
+        {:ok, version}
+
+      _other ->
+        {:error,
+         [
+           flow_version:
+             {"must name the specification the path was produced under, or be absent", []}
+         ]}
+    end
+  end
 
   defp take_flow_version(_definition, opts) do
     case Keyword.get(opts, :flow_version) do

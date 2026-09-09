@@ -31,6 +31,8 @@ defmodule EhSurveys.FieldType.Boolean do
   defimpl EhSurveys.FieldType do
     def guard_operators(_field), do: %{eq: [:boolean], ne: [:boolean]}
 
+    def config(_field), do: %{}
+
     def name(_field), do: "boolean"
     def solicits_answer?(_field), do: true
     def options(_field), do: nil

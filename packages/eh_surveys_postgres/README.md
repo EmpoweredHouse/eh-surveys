@@ -1,9 +1,10 @@
 # eh_surveys_postgres
 
-Optional PostgreSQL migrations for `eh_surveys`. Requires PostgreSQL 16+ and a
-host-owned Ecto Repo. This package has no application callback, starts no Repo
-or connection pool, and is not a dependency of the pure core. Store operations
-arrive in M17; this milestone provides the schema and database guarantees.
+Optional PostgreSQL persistence for `eh_surveys`: the versioned schema, and
+`EhSurveys.Postgres.Store`, which implements `EhSurveys.Store` and
+`EhSurveys.DraftStore` over it. Requires PostgreSQL 16+ and a host-owned Ecto
+Repo. This package has no application callback, starts no Repo or connection
+pool, and is not a dependency of the pure core.
 
 ## Host migration
 
@@ -28,6 +29,47 @@ populated library table**. It never drops the host schema or uses `CASCADE`.
 The SQL for an installed version must remain unchanged; future releases add
 version files and dispatcher steps.
 
+## Storing and reading
+
+Every call takes the Repo, the schema and any host field-type loaders. Nothing
+is read from the application environment and nothing is started:
+
+```elixir
+opts = [repo: MyApp.Repo, prefix: "public", loaders: [MyApp.SurveyTypes]]
+
+{:ok, draft} = EhSurveys.Postgres.Store.put_definition(draft, opts)
+{:ok, published, warnings} = EhSurveys.Postgres.Store.publish_definition("intake", 1, opts)
+
+{:ok, record} = EhSurveys.Postgres.Store.put_submission(record, opts)
+{:ok, ^record} = EhSurveys.Postgres.Store.fetch_submission(EhSurveys.Submission.id(record), opts)
+```
+
+`EhSurveys.Store` documents the four outcomes every call answers with, and the
+contract suite in `EhSurveys.Store.Conformance` runs against this adapter and
+against an unrelated in-memory one, so what it asserts is the behaviour's
+rather than PostgreSQL's.
+
+Three things are worth knowing about this adapter specifically.
+
+**A write is read back.** Each operation reads its own rows inside the same
+transaction and rebuilds the struct from them, so what a write returns is what
+the next read returns. For a sealed record that read re-encodes the projection
+and compares it to the stored bytes, which is where a value the column could
+not carry exactly is caught.
+
+**`jsonb` numbers are encoded by this package, not by the driver.** PostgreSQL
+parses a `jsonb` number into `numeric` and prints it back without an exponent,
+so a decimal answer of `1.0e10` would return as the integer `10000000000` — and
+`canon-v1` §3.2 and §3.3 encode those differently. `EhSurveys.Postgres.Json`
+writes floats in plain decimal notation and reads `jsonb` columns as `text`, so
+neither direction depends on how the host built its Repo.
+
+**A stored record names its flow specification at every level.**
+`submissions.flow_version` is `NOT NULL`, and a `:plain` record has no
+canonical bytes to be self-describing, so the column is the only place its path
+can say what produced it. A record with no flow version is refused with a
+validation error rather than stored with a null.
+
 ## Writing safely
 
 Use a dedicated non-owner application role. The migration owner is a separate
@@ -40,10 +82,18 @@ for the row locks taken by content triggers. The integration tests additionally
 grant TRUNCATE to prove that its trigger still refuses it.
 
 Published definitions and their content reject insertions, updates, deletions
-and child reparenting. For publication, M17 must lock the draft definition
-**before** loading/analyzing it and publish within that transaction. The database
-enforces relationships and immutability; it does not implement the graph
-analyzer or the canonical encoder a second time.
+and child reparenting. `publish_definition/3` locks the draft definition
+**before** loading and analyzing it and publishes within that transaction. The
+database enforces relationships and immutability; it does not implement the
+graph analyzer or the canonical encoder a second time.
+
+Row locks are not enough on their own: a definition version that does not exist
+yet cannot be locked, so two concurrent first writes would race to `INSERT`.
+Every definition write therefore also takes a transaction advisory lock keyed by
+schema, slug and version, and every record write one keyed by its id — with a
+correction taking its predecessor's too, in sorted order so two corrections
+cannot deadlock. Draft writes need none: `update_draft/2` is a conditional
+`UPDATE` on `lock_version`, which is one statement.
 
 A submission is assembled with `storage_state = 'building'`, its rows, bytes and
 hashes written, and then set to `finalized`, all in **one transaction**. A deferred
@@ -54,13 +104,21 @@ writes against finalization; an invisible parent is refused rather than relying
 on a foreign key that might wait and later accept a now-sealed parent.
 
 New digest algorithms may append rows to `submission_hashes` over the same
-immutable bytes; existing digest rows cannot change. The later Store must verify
-the digest/bytes relationship and ensure normalized data encodes to those bytes.
-These database constraints do not prove a digest is correct. Plain records remain
-mutable but retain their definition and assurance ownership. Correction links
-are stored on successors, with at most one successor per predecessor; M17 owns
-semantic chain validation and idempotency. There is no sealed erasure escape
-hatch, nor a role setting that disables these guards.
+immutable bytes; existing digest rows cannot change. Appending one is not a
+store operation yet — it belongs with the algorithm that needs it — and a read
+prefers a digest this release can actually compute, so an older release meeting
+a newer algorithm reports "cannot be checked" rather than "corrupt". These
+database constraints do not prove a digest is correct: the store verifies the
+digest against the stored bytes and re-encodes the normalized rows to compare.
+
+Plain records remain mutable but retain their definition and assurance
+ownership, and `withdraw_submission/2` is the one write that uses that: it sets
+`state` on a `:plain` record and refuses a sealed one, where the correct
+withdrawal is a new record. Correction links are stored on successors, with at
+most one successor per predecessor; the store refuses a correction naming an
+unstored record or one that already has a successor, and the unique index is
+the backstop for a concurrent pair. There is no sealed erasure escape hatch,
+nor a role setting that disables these guards.
 
 ## Representation
 
@@ -75,35 +133,46 @@ hatch, nor a role setting that disables these guards.
 - Built-in options live only in `question_options`: `choice` for presented
   options/grid columns, `row` for grid row definitions. `options_present`
   distinguishes nil from an empty ordered list. Built-in configs reject their
-  duplicated option members; M17 reconstructs field configuration from both.
+  duplicated option members, and the store reconstructs a full configuration
+  from the two. A host field type may instead keep its options inside
+  `questions.config`, which round-trips and needs no library change; declaring
+  where they live — `EhSurveys.FieldType.Loader`'s optional `option_keys/1` —
+  is what buys the foreign key from a recorded selection to a declared option.
 - JSONB exists only in question config, edge guard, answer value, ink strokes
   and transient draft state. Whole definitions/submissions are never blobs.
   `scope` is an exception in kind, not another JSON document: it is opaque
-  **host metadata**, stored as a nullable bytea term envelope. M17 must encode a
-  deterministic version-tagged ETF map and decode only safe data terms. Scope
-  equality compares the whole envelope; there is no library query language for
-  arbitrary host map contents. No scope codec is implemented in M16.
+  **host metadata**, stored as a nullable bytea term envelope.
+  `EhSurveys.Store.Scope` is the codec: a `ehs1` tag, deterministic Erlang term
+  format, and a data-only allow-list on the way in with `:safe` decoding on the
+  way out. Scope equality compares the whole envelope; there is no library
+  query language for arbitrary host map contents.
 - `signed_payload` is opaque bytea. Hashes use separate algorithm/digest rows.
   Typed answer columns are generated for number, boolean and date values; host
   strings are never cast speculatively. Selection rows reference declared options.
 - Question text/options for a record are reconstructed from its pinned immutable
-  definition and path. M17 must reject caller-supplied snapshots that disagree
-  with that definition; canonical bytes are never a reconstruction shortcut.
-- `drafts.lock_version` supports M17 optimistic writes; expiry remains a column.
-  `sections` is ready for authoring; it is presentation, not a graph node.
+  definition and path, and a caller-supplied snapshot that disagrees with that
+  definition is rejected; canonical bytes are never a reconstruction shortcut.
+- `drafts.lock_version` carries the optimistic-write token; expiry remains a
+  column, and `delete_expired_drafts/2` is the sweep a host schedules itself.
+  `sections` stays empty and every `questions.section_position` is null until an
+  authoring milestone introduces sections; they are presentation, not graph
+  nodes. `submission_ink.captured_with` is null for the same kind of reason: it
+  describes the equipment, `canon-v1` §6.7 keeps it out of the payload, and the
+  record struct has no field for it to be read back into.
 
 Tables reserved for later milestones: requirements (M27), tombstones (M20, after
 resolving the erasure invariant), submission timestamps (M30) and optional
-answer facts (only if needed by later analytics). M16 introduces no speculative
-columns for those future contracts. Tombstones already have a pure struct:
+answer facts (only if needed by later analytics). Version 1 introduces no
+speculative columns for those future contracts. Tombstones already have a pure struct:
 submission ID, definition slug/version, assurance, digest, submitted/received/
 erased timestamps and ground; their future schema needs no answer content or
 JSONB. Invitation persistence belongs to M18. No shuffle tables are planned.
 
 ## Verification
 
-Use a **disposable** PostgreSQL database. Tests create/drop isolated schemas,
-test-only non-login roles, and an empty default-prefix installation. The database
+Use a **disposable** PostgreSQL database. Tests create and drop isolated
+schemas, a test-only login role for the application-role case, and an empty
+default-prefix installation. The database
 user needs schema and role creation privileges; the application-role cases
 explicitly downgrade privileges inside their transactions.
 
@@ -119,13 +188,19 @@ Without that variable, tests use the development-only container on
 Repo is discovered automatically. `scripts/postgres.sh` requires an explicit
 URL, making the database prerequisite visible in CI and automation.
 
+The gates for this package are `format`, `compile --warnings-as-errors`,
+`credo --strict`, `test --warnings-as-errors` and `dialyzer`. The suite is the
+contract suite plus this adapter's own cases: malformed rows written with
+direct SQL, a transaction that fails part-way through, racing writers, prefix
+isolation, and the non-owner application role.
+
 For an isolated local database matching the default test URL:
 
 ```sh
-docker run --detach --rm --name eh-surveys-m16-postgres \
-  -e POSTGRES_PASSWORD=local_m16_only -p 127.0.0.1:55436:5432 postgres:16
-EH_SURVEYS_DATABASE_URL=ecto://postgres:local_m16_only@127.0.0.1:55436/postgres ./scripts/postgres.sh
-docker stop eh-surveys-m16-postgres
+docker run --detach --rm --name eh-surveys-postgres \
+  -e POSTGRES_PASSWORD=local_test_only -p 127.0.0.1:55436:5432 postgres:16
+EH_SURVEYS_DATABASE_URL=ecto://postgres:local_test_only@127.0.0.1:55436/postgres ./scripts/postgres.sh
+docker stop eh-surveys-postgres
 ```
 
 The password above is a disposable test fixture, not a deployed credential.

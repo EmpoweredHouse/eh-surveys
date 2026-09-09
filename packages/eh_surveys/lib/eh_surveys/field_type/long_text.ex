@@ -46,6 +46,10 @@ defmodule EhSurveys.FieldType.LongText do
 
     alias EhSurveys.Validator
 
+    def config(field) do
+      Config.pack([{"min_length", field.min_length}, {"max_length", field.max_length}])
+    end
+
     def name(_field), do: "long_text"
     def solicits_answer?(_field), do: true
     def options(_field), do: nil

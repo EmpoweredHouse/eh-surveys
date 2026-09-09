@@ -65,6 +65,10 @@ defmodule EhSurveys.FieldType.Ranking do
 
     alias EhSurveys.FieldType.Option
 
+    def config(field) do
+      Config.pack([{"options", Config.options(field.options)}, {"top_n", field.top_n}])
+    end
+
     def name(_field), do: "ranking"
     def solicits_answer?(_field), do: true
     def options(field), do: field.options

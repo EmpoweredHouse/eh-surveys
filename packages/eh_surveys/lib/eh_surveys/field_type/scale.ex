@@ -66,6 +66,15 @@ defmodule EhSurveys.FieldType.Scale do
 
     alias EhSurveys.Validator
 
+    def config(field) do
+      Config.pack([
+        {"min", field.min},
+        {"max", field.max},
+        {"min_label", field.min_label},
+        {"max_label", field.max_label}
+      ])
+    end
+
     def name(_field), do: "scale"
     def solicits_answer?(_field), do: true
     def options(_field), do: nil

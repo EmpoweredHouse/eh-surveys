@@ -1,7 +1,9 @@
 defmodule EhSurveys.Postgres.MigrationTest do
   use ExUnit.Case, async: false
-  @moduletag :capture_log
+
   alias EhSurveys.Postgres.TestRepo, as: Repo
+
+  @moduletag :capture_log
 
   defmodule Initial do
     use Ecto.Migration

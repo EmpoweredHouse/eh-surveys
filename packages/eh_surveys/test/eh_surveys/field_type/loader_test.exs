@@ -16,6 +16,7 @@ defmodule EhSurveys.FieldType.LoaderTest do
 
   defimpl EhSurveys.FieldType, for: EhSurveys.FieldType.LoaderTest.Postcode do
     def name(_field), do: "postcode"
+    def config(field), do: %{"country" => field.country}
     def solicits_answer?(_field), do: true
     def guard_operators(_field), do: %{eq: [:string], ne: [:string]}
     def options(_field), do: nil

@@ -36,6 +36,8 @@ defmodule EhSurveys.FieldType.Statement do
     # raises is agreement rather than a finding.
     @dialyzer {:nowarn_function, canonical_value: 2}
 
+    def config(_field), do: %{}
+
     def name(_field), do: "statement"
     def solicits_answer?(_field), do: false
     def options(_field), do: nil

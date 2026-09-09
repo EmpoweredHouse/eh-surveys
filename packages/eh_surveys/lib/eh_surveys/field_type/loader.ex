@@ -54,11 +54,44 @@ defmodule EhSurveys.FieldType.Loader do
   # is recorded in `ink`, so neither contributes a member to `answers`.
   @value_less ~w(signature statement)
 
+  # Where a stored type's option rows belong in its configuration. Keyed by
+  # name rather than by struct because reconstruction has no struct yet: rows
+  # arrive from a table, and the configuration has to be assembled before
+  # anything can be loaded from it. The eleven types with no options declare
+  # the empty map, which is a different answer from `:unknown` — it says the
+  # type is known and owns no option group.
+  @option_keys %{
+    "attachment" => %{},
+    "boolean" => %{},
+    "consent" => %{},
+    "date" => %{},
+    "grid" => %{choice: "columns", row: "rows"},
+    "long_text" => %{},
+    "number" => %{},
+    "ranking" => %{choice: "options"},
+    "scale" => %{},
+    "select_many" => %{choice: "options"},
+    "select_one" => %{choice: "options"},
+    "signature" => %{},
+    "statement" => %{},
+    "text" => %{},
+    "time" => %{}
+  }
+
   @typedoc """
   What a loader answers: the struct, `:unknown` when the name is not its
   business, or the reason a configuration it does recognise is malformed.
   """
   @type result :: {:ok, struct()} | :unknown | {:error, {String.t(), keyword()}}
+
+  @typedoc """
+  Which configuration key each normalised option group is read back from.
+  `:choice` is the choice set a respondent picks from, and `:row` is the set of
+  things being asked about — a grid's rows. Those are the only two groups
+  `question_options` can hold, so a type declaring a third would not be
+  storable.
+  """
+  @type option_keys :: %{optional(:choice) => String.t(), optional(:row) => String.t()}
 
   @doc """
   Builds a field type from a stored row: `%{"type" => name, "config" => map}`.
@@ -68,6 +101,20 @@ defmodule EhSurveys.FieldType.Loader do
   claim a name that is not yours.
   """
   @callback from_row(map()) :: result()
+
+  @doc """
+  Where this loader's types keep their option groups, or `:unknown` for a name
+  it does not own.
+
+  Optional. A loader that does not implement it keeps its options inside
+  `questions.config`, which round-trips and needs no library change; declaring
+  the groups instead normalises them into `question_options` rows, so a
+  selection can be projected and an option a definition never offered cannot be
+  recorded against it.
+  """
+  @callback option_keys(String.t()) :: option_keys() | :unknown
+
+  @optional_callbacks option_keys: 1
 
   @doc """
   The fifteen specified type names, sorted.
@@ -80,6 +127,48 @@ defmodule EhSurveys.FieldType.Loader do
   """
   @spec built_in() :: [String.t()]
   def built_in, do: Map.keys(@built_in) |> Enum.sort()
+
+  @doc """
+  Where a stored type keeps its option groups, consulting the built-in names
+  first and then each host loader that declares any.
+
+  `:unknown` means no loader claimed the name, and a caller normalising rows
+  then leaves the type's options in its configuration.
+
+  ## Examples
+
+      iex> EhSurveys.FieldType.Loader.option_keys("grid")
+      {:ok, %{choice: "columns", row: "rows"}}
+
+      iex> EhSurveys.FieldType.Loader.option_keys("number")
+      {:ok, %{}}
+
+      iex> EhSurveys.FieldType.Loader.option_keys("carrier_pigeon")
+      :unknown
+
+  """
+  @spec option_keys(String.t(), [module()]) :: {:ok, option_keys()} | :unknown
+  def option_keys(name, loaders \\ [])
+
+  def option_keys(name, loaders) when is_binary(name) do
+    case Map.fetch(@option_keys, name) do
+      {:ok, keys} -> {:ok, keys}
+      :error -> ask_option_keys(loaders, name)
+    end
+  end
+
+  defp ask_option_keys([], _name), do: :unknown
+
+  defp ask_option_keys([loader | rest], name) do
+    if Code.ensure_loaded?(loader) and function_exported?(loader, :option_keys, 1) do
+      case loader.option_keys(name) do
+        keys when is_map(keys) -> {:ok, keys}
+        :unknown -> ask_option_keys(rest, name)
+      end
+    else
+      ask_option_keys(rest, name)
+    end
+  end
 
   @doc "Resolves a built-in type's guard declaration without requiring a question configuration."
   @spec guard_operators(term()) :: {:ok, map()} | :unknown

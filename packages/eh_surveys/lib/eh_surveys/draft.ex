@@ -71,6 +71,7 @@ defmodule EhSurveys.Draft do
 
   defstruct [
     :id,
+    :lock_version,
     :definition_slug,
     :definition_version,
     :questions,
@@ -98,6 +99,7 @@ defmodule EhSurveys.Draft do
 
   @type t :: %__MODULE__{
           id: String.t() | nil,
+          lock_version: pos_integer() | nil,
           definition_slug: String.t(),
           definition_version: pos_integer(),
           questions: %{optional(String.t()) => Question.t()},
@@ -130,6 +132,9 @@ defmodule EhSurveys.Draft do
       data nobody decided to keep.
     * `:id` — assigned by whatever stores the draft. This library mints no
       identifiers.
+    * `:lock_version` — assigned by whatever stores the draft, and the token an
+      `EhSurveys.DraftStore` compares to refuse a stale write. `nil` means this
+      draft has never been stored, so it cannot be an update of anything.
     * `:subject_ref`, `:operator_ref`, `:device_ref`, `:scope` — opaque host
       references, recorded and never interpreted.
     * `:started_at` — defaults to now, in UTC.
@@ -148,6 +153,7 @@ defmodule EhSurveys.Draft do
          __MODULE__,
          Map.merge(refs, %{
            id: Map.get(attrs, :id),
+           lock_version: Map.get(attrs, :lock_version),
            definition_slug: definition.slug,
            definition_version: definition.version,
            questions: questions,

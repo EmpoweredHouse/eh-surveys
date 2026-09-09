@@ -45,6 +45,8 @@ defmodule EhSurveys.FieldType.Time do
         not_in: [:string]
       }
 
+    def config(_field), do: %{}
+
     def name(_field), do: "time"
     def solicits_answer?(_field), do: true
     def options(_field), do: nil

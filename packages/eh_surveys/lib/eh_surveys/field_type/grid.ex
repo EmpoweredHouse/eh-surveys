@@ -82,7 +82,16 @@ defmodule EhSurveys.FieldType.Grid do
   defimpl EhSurveys.FieldType do
     def guard_operators(_field), do: %{contains: [:string]}
 
+    alias EhSurveys.FieldType.Config
     alias EhSurveys.FieldType.Option
+
+    def config(field) do
+      %{
+        "rows" => Config.options(field.rows),
+        "columns" => Config.options(field.columns),
+        "mode" => Atom.to_string(field.mode)
+      }
+    end
 
     def name(_field), do: "grid"
     def solicits_answer?(_field), do: true

@@ -327,6 +327,20 @@ defmodule EhSurveys.SubmissionTest do
       # At :plain there are no bytes, so there is nothing to name.
       assert {:ok, submission} = complete(plain, flow_version: nil)
       assert submission.flow_version == nil
+
+      # A value given at :plain is still checked, because it reaches the record
+      # either way and an unchecked member is a member nobody validated. A
+      # store asks for one there too, so this is the ordinary case rather than
+      # a corner: `EhSurveys.Store.Submission` says why.
+      assert {:ok, named} = complete(plain, flow_version: "flow-v1")
+      assert named.flow_version == "flow-v1"
+
+      for version <- ["", :flow_v1] do
+        assert {:error, [flow_version: {message, []}]} =
+                 complete(plain, flow_version: version)
+
+        assert message =~ "or be absent"
+      end
     end
 
     test "an ink that does not match the path is an error, not an exception", %{sealed: sealed} do

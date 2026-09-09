@@ -63,9 +63,10 @@ defmodule EhSurveys.Migration do
     unless host_repo.in_transaction?(),
       do: raise(Ecto.MigrationError, "eh_surveys migrations require a transaction")
 
-    query(host_repo, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
-      "eh_surveys:" <> prefix
-    ])
+    _lock =
+      query(host_repo, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+        "eh_surveys:" <> prefix
+      ])
 
     schema = ~s("#{prefix}")
     marker = schema <> ".eh_surveys_schema_version"
@@ -92,17 +93,18 @@ defmodule EhSurveys.Migration do
 
   defp remove_empty(host_repo, schema) do
     tables = Enum.map(Schema.tables(), &(schema <> "." <> &1))
-    query(host_repo, "LOCK TABLE #{Enum.join(tables, ", ")} IN ACCESS EXCLUSIVE MODE")
+    _locked = query(host_repo, "LOCK TABLE #{Enum.join(tables, ", ")} IN ACCESS EXCLUSIVE MODE")
 
     occupied = Enum.map_join(tables, " OR ", &"EXISTS (SELECT 1 FROM #{&1})")
 
     if query(host_repo, "SELECT " <> occupied).rows == [[true]],
       do: raise(Ecto.MigrationError, "cannot remove eh_surveys schema containing data")
 
-    query(
-      host_repo,
-      "DROP TABLE " <> Enum.join(tables ++ [schema <> ".eh_surveys_schema_version"], ", ")
-    )
+    _dropped =
+      query(
+        host_repo,
+        "DROP TABLE " <> Enum.join(tables ++ [schema <> ".eh_surveys_schema_version"], ", ")
+      )
 
     Enum.each(Schema.functions(), &query(host_repo, "DROP FUNCTION #{schema}.#{&1}()"))
   end

@@ -5,6 +5,21 @@ defmodule EhSurveys.FieldType.Config do
   # key is `nil` rather than an error: a bound that was never set is not a
   # malformed bound.
 
+  # The write direction of the same column. A key whose value is absent is
+  # omitted rather than written as null, so that `from_config/1` sees exactly
+  # what it would have seen from a config nobody set that key on — which is
+  # what makes the two functions inverses rather than merely compatible.
+  @spec pack([{String.t(), term()}]) :: map()
+  def pack(pairs) do
+    for {key, value} <- pairs, not is_nil(value), into: %{}, do: {key, value}
+  end
+
+  # Options as `questions.config` and `canon-v1` §6.5.2 both spell them.
+  @spec options([EhSurveys.FieldType.Option.t()]) :: [map()]
+  def options(options) do
+    Enum.map(options, &%{"value" => &1.value, "label" => &1.label})
+  end
+
   @spec integer(map(), String.t()) :: {:ok, integer() | nil} | {:error, {String.t(), keyword()}}
   def integer(config, key) do
     case Map.get(config, key) do
@@ -32,11 +47,14 @@ defmodule EhSurveys.FieldType.Config do
     end
   end
 
-  @spec regex(map(), String.t()) :: {:ok, Regex.t() | nil} | {:error, {String.t(), keyword()}}
-  def regex(config, key) do
+  # The source, not a compiled `Regex`: a compiled pattern is a reference into
+  # this virtual machine, and a definition is stored, hashed and compared.
+  # Compilation happens here only to refuse a source nothing can compile.
+  @spec pattern(map(), String.t()) :: {:ok, String.t() | nil} | {:error, {String.t(), keyword()}}
+  def pattern(config, key) do
     with {:ok, source} when is_binary(source) <- string(config, key) do
       case Regex.compile(source) do
-        {:ok, regex} -> {:ok, regex}
+        {:ok, _regex} -> {:ok, source}
         {:error, _reason} -> {:error, {"%{key} is not a valid pattern", [key: key]}}
       end
     end

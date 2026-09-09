@@ -12,10 +12,13 @@ defmodule EhSurveysPostgres.MixProject do
         gates: [
           "format --check-formatted",
           "compile --warnings-as-errors",
-          "test --warnings-as-errors"
+          "credo --strict",
+          "test --warnings-as-errors",
+          "dialyzer"
         ]
       ],
       preferred_cli_env: [gates: :test],
+      dialyzer: dialyzer(),
       description: "Optional PostgreSQL persistence for eh_surveys.",
       package: [licenses: ["Apache-2.0"], files: ~w(lib priv mix.exs README.md)]
     ]
@@ -29,7 +32,20 @@ defmodule EhSurveysPostgres.MixProject do
       {:eh_surveys, path: "../eh_surveys"},
       {:ecto_sql, "~> 3.13.0"},
       {:postgrex, "~> 0.21.0"},
-      {:jason, "~> 1.4"}
+      {:jason, "~> 1.4"},
+      {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
+      {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false}
+    ]
+  end
+
+  # The same flags the core uses. This package holds the SQL and the
+  # transactions, so it is exactly where an unmatched return or a function that
+  # cannot return what its spec promises would go unnoticed.
+  defp dialyzer do
+    [
+      plt_local_path: "priv/plts",
+      plt_core_path: "priv/plts",
+      flags: [:error_handling, :extra_return, :missing_return, :unmatched_returns]
     ]
   end
 end

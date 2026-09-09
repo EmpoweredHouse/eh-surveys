@@ -1,6 +1,6 @@
 # M18 — Access, Grant and invitations
 
-Phase: 3 · Estimate: 3d · Status: todo · Depends on: M17
+Phase: 3 · Estimate: 3d · Status: in-progress · Depends on: M17
 
 ## Goal
 

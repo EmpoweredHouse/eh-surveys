@@ -35,6 +35,8 @@ defmodule EhSurveys.FieldType.Attachment do
   defimpl EhSurveys.FieldType do
     def guard_operators(_field), do: %{}
 
+    def config(_field), do: %{}
+
     def name(_field), do: "attachment"
     def solicits_answer?(_field), do: true
     def options(_field), do: nil

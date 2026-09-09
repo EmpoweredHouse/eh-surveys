@@ -300,10 +300,17 @@ proves otherwise.
 - `EhSurveys.Question`, `EhSurveys.Gate`, `EhSurveys.Outcome`,
   `EhSurveys.Validator`, `EhSurveys.Key`, `EhSurveys.Config`
 - Publish-time graph analysis and `mix eh_surveys.graph`
+- `EhSurveys.Store` and `EhSurveys.DraftStore` — the persistence contracts:
+  four documented outcomes and nothing else, nothing raising for data, a write
+  that returns what the next read returns, and drafts in their own behaviour
+  with an optimistic version token. `EhSurveys.Store.Conformance` is the shared
+  contract suite, shipped so a host can run it against its own store
 - The optional [PostgreSQL package](packages/eh_surveys_postgres/README.md) —
-  versioned migrations and database immutability enforcement; it starts no Repo
+  versioned migrations, database immutability enforcement and
+  `EhSurveys.Postgres.Store`; it starts no Repo
 
-Not yet: Store operations (M17), access, rendering, signing, timestamping.
+Not yet: access (M18), orchestration and the JSON API (M19), reading answers
+back (M35), rendering, signing, timestamping.
 
 ## Gates
 
@@ -312,6 +319,7 @@ cd packages/eh_surveys && mix gates    # format, compile, credo, coverage, dialy
 ./scripts/core-only.sh                 # the core builds with no runtime deps
 ./scripts/conformance.sh               # both halves of the corpus are green
 ./scripts/neutrality.sh                # a repository-wide content gate
+./scripts/postgres.sh                  # the optional package, against a real database
 ```
 
 A red gate means not done, whatever a checklist says.

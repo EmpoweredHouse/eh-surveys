@@ -75,6 +75,8 @@ defmodule EhSurveys.FieldType.Number do
     alias EhSurveys.FieldType.Number
     alias EhSurveys.Validator
 
+    def config(field), do: Config.pack([{"min", field.min}, {"max", field.max}])
+
     def name(_field), do: "number"
     def solicits_answer?(_field), do: true
     def options(_field), do: nil

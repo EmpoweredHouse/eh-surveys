@@ -1,0 +1,507 @@
+defmodule EhSurveys.Postgres.StoreTest do
+  @moduledoc """
+  What the shared conformance suite cannot ask: the things that are true of
+  this adapter because it is PostgreSQL.
+
+  Malformed rows written with direct SQL, a transaction that fails part-way
+  through, two writers racing for a publication lock, a schema prefix holding
+  two independent copies of one slug, a value the `jsonb` column would
+  normalise if nobody stopped it, and the non-owner role the application is
+  meant to run as.
+  """
+  use ExUnit.Case, async: false
+
+  alias EhSurveys.Definition
+  alias EhSurveys.Postgres.Store
+  alias EhSurveys.Postgres.TestRepo, as: Repo
+  alias EhSurveys.Postgres.TestSchema
+  alias EhSurveys.Store.Conformance.Fixtures
+  alias EhSurveys.Submission
+
+  @moduletag :capture_log
+
+  setup do
+    prefix = TestSchema.setup(&on_exit/1)
+
+    %{prefix: prefix, opts: [repo: Repo, prefix: prefix, loaders: Fixtures.loaders()]}
+  end
+
+  defp sql(query, params \\ []), do: Ecto.Adapters.SQL.query!(Repo, query, params)
+  defp table(prefix, name), do: ~s("#{prefix}".eh_surveys_#{name})
+
+  defp published!(context, opts) do
+    definition = Fixtures.definition(opts)
+    {:ok, _stored} = Store.put_definition(definition, context.opts)
+
+    {:ok, published, _warnings} =
+      Store.publish_definition(definition.slug, definition.version, context.opts)
+
+    published
+  end
+
+  describe "the options" do
+    test "must name a repository and a schema identifier" do
+      assert {:error, {:validation, [repo: _]}} = Store.fetch_definition("a", 1, [])
+      assert {:error, {:validation, [repo: _]}} = Store.fetch_definition("a", 1, repo: "MyRepo")
+
+      for prefix <- ["", "Public", "public; drop table x", String.duplicate("a", 64), :public] do
+        assert {:error, {:validation, [prefix: _]}} =
+                 Store.fetch_definition("a", 1, repo: Repo, prefix: prefix)
+      end
+    end
+
+    test "default to the public schema, which is where a host with one puts them" do
+      # `public` in this test database has no library tables, so the failure is
+      # the one that proves the default was used rather than a validation error.
+      assert_raise Postgrex.Error, fn -> Store.fetch_definition("a", 1, repo: Repo) end
+    end
+  end
+
+  describe "a number in the answers column" do
+    test "comes back as the same number, exponent or not", context do
+      definition = unbounded_number(context)
+
+      # `1.0e10` is the case the codec exists for: written as `1.0e10`, a jsonb
+      # number comes back as `10000000000` — an integer, which `canon-v1` §3.2
+      # encodes differently from the §3.3 decimal the record was sealed with.
+      for value <- [1.0e10, 1.5e10, 1.0e-5, 0.1, 37.5, 2.0, 100_000.0, 9.0e11, 120, -3] do
+        record = number_record(definition, value, "number-#{:erlang.phash2(value)}")
+
+        assert {:ok, stored} = Store.put_submission(record, context.opts),
+               "#{inspect(value)} was refused"
+
+        assert Submission.answers(stored)["amount"] === value,
+               "#{inspect(value)} came back as #{inspect(Submission.answers(stored)["amount"])}"
+
+        assert Submission.verify(stored) == :ok
+      end
+    end
+
+    test "keeps the generated numeric projection queryable", context do
+      definition = published!(context, slug: "projected")
+      record = Fixtures.record(definition, id: "projected-1")
+      {:ok, _stored} = Store.put_submission(record, context.opts)
+
+      assert %{rows: [[value]]} =
+               sql(
+                 "SELECT value_number FROM #{table(context.prefix, "answers")}
+                   WHERE submission_id = $1 AND question_key = 'age'",
+                 ["projected-1"]
+               )
+
+      assert Decimal.eq?(value, Decimal.new("37.5"))
+    end
+
+    test "keeps the selection projection pointing at declared options", context do
+      definition = published!(context, slug: "selections")
+
+      {:ok, _stored} =
+        Store.put_submission(Fixtures.record(definition, id: "sel-1"), context.opts)
+
+      assert %{rows: rows} =
+               sql(
+                 "SELECT s.question_key, s.position, s.option_value, o.label
+                   FROM #{table(context.prefix, "answer_selections")} s
+                   JOIN #{table(context.prefix, "question_options")} o
+                     ON o.definition_id = s.definition_id
+                    AND o.question_key = s.question_key
+                    AND o.kind = s.option_kind
+                    AND o.value = s.option_value
+                   WHERE s.submission_id = $1 AND s.question_key = 'symptoms'
+                   ORDER BY s.position",
+                 ["sel-1"]
+               )
+
+      assert rows == [["symptoms", 0, "cough", "Cough"], ["symptoms", 1, "fever", "Fever"]]
+    end
+  end
+
+  describe "a row nobody should have written" do
+    # A draft definition, because the tables refuse to let anybody edit a
+    # published one — which is M16's guarantee and is asserted there. What is
+    # being asked here is what the store does with a row it cannot read, not
+    # whether such a row can be written to a frozen definition.
+    test "an unknown field type is a validation error, not an exception", context do
+      definition = Fixtures.definition(slug: "unknown_type")
+      {:ok, _stored} = Store.put_definition(definition, context.opts)
+
+      sql(
+        "UPDATE #{table(context.prefix, "questions")} SET type = 'carrier_pigeon'
+          WHERE key = 'agree' AND definition_id =
+            (SELECT id FROM #{table(context.prefix, "definitions")} WHERE slug = $1)",
+        [definition.slug]
+      )
+
+      assert {:error, {:validation, [{"agree", {message, _options}}]}} =
+               Store.fetch_definition(definition.slug, 1, context.opts)
+
+      assert message =~ "unknown field type"
+    end
+
+    test "a classification this node does not know is a validation error", context do
+      definition = Fixtures.definition(slug: "unknown_kind")
+      {:ok, _stored} = Store.put_definition(definition, context.opts)
+
+      sql(
+        "UPDATE #{table(context.prefix, "definitions")} SET kind = 'a_kind_nothing_declares'
+          WHERE slug = $1",
+        [definition.slug]
+      )
+
+      assert {:error, {:validation, [kind: {message, _options}]}} =
+               Store.fetch_definition(definition.slug, 1, context.opts)
+
+      assert message =~ "does not know"
+    end
+
+    test "an answer missing from a plain record breaks the biconditional", context do
+      definition = published!(context, slug: "incomplete", assurance: :plain)
+      {:ok, _stored} = Store.put_submission(Fixtures.record(definition, id: "p-1"), context.opts)
+
+      # A `:plain` record's rows are ordinary data, so the schema permits this;
+      # `canon-v1` §6.4.2 does not, and the store is what says so.
+      sql(
+        "DELETE FROM #{table(context.prefix, "answers")}
+          WHERE submission_id = $1 AND question_key = 'age'",
+        ["p-1"]
+      )
+
+      assert {:error, {:validation, [{"age", {message, [member: :answers]}}]}} =
+               Store.fetch_submission("p-1", context.opts)
+
+      assert message =~ "absent from"
+    end
+
+    test "an answer edited behind the store's back no longer encodes to the bytes", context do
+      definition = published!(context, slug: "tampered")
+      {:ok, _stored} = Store.put_submission(Fixtures.record(definition, id: "t-1"), context.opts)
+
+      # The triggers refuse this to every ordinary role; only the table's owner
+      # can turn them off, which is exactly the trusted deployment capability
+      # ADR 0012 says cannot be constrained by triggers. Turning them off here
+      # is what makes the question askable: given a projection that has drifted
+      # from the bytes — however it got that way, a restore from an inconsistent
+      # backup being the realistic case — what does a read do?
+      without_triggers(context.prefix, fn ->
+        sql(
+          "UPDATE #{table(context.prefix, "answers")} SET value = '38.5'::jsonb
+            WHERE submission_id = $1 AND question_key = 'age'",
+          ["t-1"]
+        )
+      end)
+
+      assert {:error, {:validation, [signed_payload: {message, []}]}} =
+               Store.fetch_submission("t-1", context.opts)
+
+      assert message =~ "the projection"
+    end
+
+    test "a scope this version cannot read is a validation error", context do
+      definition = published!(context, slug: "bad_scope")
+      draft = Fixtures.draft(definition, id: "scope-1")
+      {:ok, _stored} = Store.insert_draft(draft, context.opts)
+
+      sql("UPDATE #{table(context.prefix, "drafts")} SET scope = $2 WHERE id = $1", [
+        "scope-1",
+        "ehs9-from-elsewhere"
+      ])
+
+      assert {:error, {:validation, [scope: {message, _options}]}} =
+               Store.fetch_draft("scope-1", context.opts)
+
+      assert message =~ "known tag"
+    end
+
+    test "a draft state shape this version does not read is a validation error", context do
+      definition = published!(context, slug: "old_state")
+      {:ok, _stored} = Store.insert_draft(Fixtures.draft(definition, id: "state-1"), context.opts)
+
+      sql(
+        "UPDATE #{table(context.prefix, "drafts")} SET state = '{\"v\": 99}'::jsonb WHERE id = $1",
+        ["state-1"]
+      )
+
+      assert {:error, {:validation, [state: {message, _options}]}} =
+               Store.fetch_draft("state-1", context.opts)
+
+      assert message =~ "was written in shape"
+    end
+  end
+
+  describe "a write that cannot finish" do
+    test "leaves nothing behind, and says why", context do
+      definition = Fixtures.definition(slug: "with_a_nul")
+
+      broken = %{
+        definition
+        | questions:
+            Enum.map(definition.questions, fn question ->
+              if question.key == "agree",
+                do: %{question | label: "Do you agree?\0"},
+                else: question
+            end)
+      }
+
+      assert {:error, {:validation, [text: {message, []}]}} =
+               Store.put_definition(broken, context.opts)
+
+      assert message =~ "NUL"
+
+      # The definitions row was written before the questions insert failed.
+      assert {:error, :not_found} = Store.fetch_definition("with_a_nul", 1, context.opts)
+      assert %{rows: []} = sql("SELECT 1 FROM #{table(context.prefix, "definitions")}")
+    end
+
+    test "leaves no half-written record when a correction is refused", context do
+      definition = published!(context, slug: "refused_chain")
+      original = Fixtures.record(definition, id: "first")
+      {:ok, _stored} = Store.put_submission(original, context.opts)
+
+      {:ok, one} = correction(definition, original, "second", "the first correction")
+      {:ok, _stored} = Store.put_submission(one, context.opts)
+
+      {:ok, two} = correction(definition, original, "third", "a competing correction")
+
+      assert {:error, {:conflict, :already_superseded}} =
+               Store.put_submission(two, context.opts)
+
+      assert %{rows: [[2]]} = sql("SELECT count(*) FROM #{table(context.prefix, "submissions")}")
+      assert %{rows: []} = sql("SELECT 1 FROM #{table(context.prefix, "submission_path")}
+        WHERE submission_id = 'third'")
+    end
+
+    test "a submission is finalized in the transaction that created it", context do
+      definition = published!(context, slug: "finalized")
+      {:ok, _stored} = Store.put_submission(Fixtures.record(definition, id: "f-1"), context.opts)
+
+      assert %{rows: [["finalized"]]} =
+               sql("SELECT storage_state FROM #{table(context.prefix, "submissions")}
+                 WHERE id = 'f-1'")
+    end
+  end
+
+  describe "two writers" do
+    test "cannot both publish the same version", context do
+      definition = Fixtures.definition(slug: "raced")
+      {:ok, _stored} = Store.put_definition(definition, context.opts)
+
+      results =
+        [1, 2]
+        |> Enum.map(fn _ ->
+          Task.async(fn -> Store.publish_definition("raced", 1, context.opts) end)
+        end)
+        |> Task.await_many(20_000)
+
+      assert Enum.count(results, &match?({:ok, _definition, _warnings}, &1)) == 1
+      assert Enum.count(results, &(&1 == {:error, {:conflict, :published_definition}})) == 1
+    end
+
+    test "cannot both correct the same record", context do
+      definition = published!(context, slug: "raced_chain")
+      original = Fixtures.record(definition, id: "original")
+      {:ok, _stored} = Store.put_submission(original, context.opts)
+
+      {:ok, one} = correction(definition, original, "one", "the first")
+      {:ok, two} = correction(definition, original, "two", "the second")
+
+      results =
+        [one, two]
+        |> Enum.map(fn correction ->
+          Task.async(fn -> Store.put_submission(correction, context.opts) end)
+        end)
+        |> Task.await_many(20_000)
+
+      assert Enum.count(results, &match?({:ok, _record}, &1)) == 1
+      assert Enum.count(results, &(&1 == {:error, {:conflict, :already_superseded}})) == 1
+    end
+
+    test "cannot both store a record under one id with different content", context do
+      definition = published!(context, slug: "raced_id")
+
+      records =
+        for rating <- [1, 5] do
+          draft = Fixtures.draft(definition, answers: %{"rating" => rating})
+          Fixtures.record(definition, id: "one", draft: draft)
+        end
+
+      results =
+        records
+        |> Enum.map(fn record ->
+          Task.async(fn -> Store.put_submission(record, context.opts) end)
+        end)
+        |> Task.await_many(20_000)
+
+      assert Enum.count(results, &match?({:ok, _record}, &1)) == 1
+      assert Enum.count(results, &(&1 == {:error, {:conflict, :content_differs}})) == 1
+    end
+  end
+
+  describe "the schema prefix" do
+    test "holds two independent copies of one slug", context do
+      other = TestSchema.setup(&on_exit/1)
+      elsewhere = [repo: Repo, prefix: other, loaders: Fixtures.loaders()]
+
+      here = published!(context, slug: "shared_slug")
+      {:ok, _stored} = Store.put_definition(Fixtures.definition(slug: "shared_slug"), elsewhere)
+
+      assert {:ok, published} = Store.fetch_published_definition("shared_slug", context.opts)
+      assert published == here
+      assert {:error, :not_found} = Store.fetch_published_definition("shared_slug", elsewhere)
+
+      assert {:ok, draft} = Store.fetch_definition("shared_slug", 1, elsewhere)
+      assert Definition.draft?(draft)
+    end
+  end
+
+  describe "the application role" do
+    @tag :role
+    test "needs no ownership, no DDL and no trigger privileges", context do
+      role = "eh_surveys_m17_#{System.unique_integer([:positive])}"
+
+      sql(~s(CREATE ROLE "#{role}" LOGIN PASSWORD 'role_only'))
+      on_exit(fn -> drop_role(role, context.prefix) end)
+
+      sql(~s(GRANT USAGE ON SCHEMA "#{context.prefix}" TO "#{role}"))
+
+      sql(~s(GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES
+        IN SCHEMA "#{context.prefix}" TO "#{role}"))
+
+      {:ok, application} = start_repo(role)
+      opts = [repo: application, prefix: context.prefix, loaders: Fixtures.loaders()]
+
+      definition = Fixtures.definition(slug: "as_the_role")
+      assert {:ok, _stored} = Store.put_definition(definition, opts)
+      assert {:ok, published, _warnings} = Store.publish_definition("as_the_role", 1, opts)
+
+      record = Fixtures.record(published, id: "role-1")
+      assert {:ok, stored} = Store.put_submission(record, opts)
+      assert Submission.verify(stored) == :ok
+      assert {:ok, ^stored} = Store.fetch_submission("role-1", opts)
+
+      # And the immutability the schema enforces still applies to it.
+      assert {:error, {:conflict, :published_definition}} =
+               Store.put_definition(Fixtures.definition(slug: "as_the_role"), opts)
+
+      assert {:error, {:conflict, :sealed_record}} = Store.withdraw_submission("role-1", opts)
+    end
+  end
+
+  # The repository is linked to the test process, so it goes away with the
+  # test; nothing has to stop it, and the role is dropped afterwards.
+  defp start_repo(role) do
+    Application.put_env(:eh_surveys_postgres, EhSurveys.Postgres.RoleRepo,
+      url: role_url(role),
+      pool_size: 2,
+      log: false
+    )
+
+    {:ok, _pid} = EhSurveys.Postgres.RoleRepo.start_link()
+
+    {:ok, EhSurveys.Postgres.RoleRepo}
+  end
+
+  defp role_url(role) do
+    uri = URI.parse(Application.get_env(:eh_surveys_postgres, Repo)[:url])
+
+    %{uri | userinfo: "#{role}:role_only"} |> URI.to_string()
+  end
+
+  defp drop_role(role, prefix) do
+    sql(~s(REVOKE ALL ON ALL TABLES IN SCHEMA "#{prefix}" FROM "#{role}"))
+    sql(~s(REVOKE ALL ON SCHEMA "#{prefix}" FROM "#{role}"))
+    sql(~s(DROP ROLE "#{role}"))
+  end
+
+  # Only the owner of a table can turn its triggers off, which is the point:
+  # the immutability M16 installed cannot be lifted by the role an application
+  # runs as. A test that needs a row the triggers forbid has to be the owner
+  # and has to say so.
+  defp without_triggers(prefix, fun) do
+    tables = ~w(answers answer_selections submission_path submission_ink submission_hashes)
+
+    for name <- tables do
+      sql("ALTER TABLE #{table(prefix, name)} DISABLE TRIGGER USER")
+    end
+
+    fun.()
+  after
+    for name <- ~w(answers answer_selections submission_path submission_ink submission_hashes) do
+      sql("ALTER TABLE #{table(prefix, name)} ENABLE TRIGGER USER")
+    end
+  end
+
+  defp unbounded_number(context) do
+    {:ok, question} =
+      EhSurveys.Question.new(%{
+        key: "amount",
+        label: "How much?",
+        gate: :optional,
+        type: %EhSurveys.FieldType.Number{}
+      })
+
+    {:ok, definition} =
+      Definition.new(
+        slug: "numbers",
+        kind: :survey,
+        assurance: :sealed,
+        signature_required: :none,
+        questions: [question],
+        entry: "amount",
+        edges: %{"amount" => [%{target: {:terminal, "done"}}]}
+      )
+
+    {:ok, _stored} = Store.put_definition(definition, context.opts)
+    {:ok, published, _warnings} = Store.publish_definition("numbers", 1, context.opts)
+
+    published
+  end
+
+  defp number_record(definition, value, id) do
+    {:ok, draft} =
+      EhSurveys.Draft.new(%{
+        definition: definition,
+        questions: definition.questions,
+        ttl: {:hours, 1},
+        started_at: ~U[2026-09-07 08:00:00.000000Z]
+      })
+
+    {:ok, draft} =
+      EhSurveys.Draft.put_answer(draft, "amount", value, now: ~U[2026-09-07 08:00:00.000000Z])
+
+    analysis = EhSurveys.Flow.Analysis.run(definition)
+    {:ok, traversal} = EhSurveys.Flow.traverse(analysis.graph, draft.answers, draft.outcomes)
+
+    {:ok, record} =
+      Submission.complete(draft,
+        id: id,
+        definition: definition,
+        path: traversal.path,
+        channel: "browser",
+        identity_method: "session",
+        flow_version: "flow-v1",
+        submitted_at: ~U[2026-09-07 08:30:00.123456Z],
+        received_at: ~U[2026-09-07 08:30:01.000000Z]
+      )
+
+    record
+  end
+
+  defp correction(definition, original, id, reason) do
+    draft = Fixtures.draft(definition, id: "correcting", answers: %{"rating" => 5})
+    {:ok, traversal} = Fixtures.traverse(definition, draft)
+
+    Submission.correct(original, draft,
+      id: id,
+      reason: reason,
+      definition: definition,
+      path: traversal.path,
+      channel: "kiosk",
+      identity_method: "operator_witnessed",
+      signer_role: "subject",
+      ink: %{"sign" => Fixtures.ink()},
+      submitted_at: ~U[2026-09-08 09:00:00.000000Z],
+      received_at: ~U[2026-09-08 09:00:01.000000Z],
+      flow_version: "flow-v1"
+    )
+  end
+end

@@ -9,6 +9,7 @@ defmodule EhSurveys.Flow.GuardSupportTest do
 
   defimpl FieldType, for: HostType do
     def name(field), do: field.name
+    def config(field), do: %{"name" => field.name}
     def guard_operators(field), do: field.declaration
     def solicits_answer?(_), do: true
     def options(_), do: nil

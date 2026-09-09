@@ -48,7 +48,10 @@ defmodule EhSurveys.FieldType.SelectOne do
     def guard_operators(_field),
       do: %{eq: [:string], ne: [:string], in: [:string], not_in: [:string]}
 
+    alias EhSurveys.FieldType.Config
     alias EhSurveys.FieldType.Option
+
+    def config(field), do: %{"options" => Config.options(field.options)}
 
     def name(_field), do: "select_one"
     def solicits_answer?(_field), do: true

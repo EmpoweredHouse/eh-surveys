@@ -97,6 +97,20 @@ Three levels of involvement:
 | the engine plus persistence | a `Repo`, one migration | library-owned tables in your database, with the guarantees |
 | your own storage | implement `EhSurveys.Store` | anything; the behaviour's contract has a shared test suite |
 
+M17 implements all three rows. `EhSurveys.Store` and `EhSurveys.DraftStore` are
+the contracts, `EhSurveys.Postgres.Store` is the implementation over the M16
+tables, and `EhSurveys.Store.Conformance` is the shared suite — shipped in the
+core so a host can run it, and run against the PostgreSQL adapter and an
+unrelated in-memory one so that what it asserts is the behaviour's rather than
+one database's. ADR 0014 records the contract: four outcomes and nothing else,
+nothing raising for data, a write returning what the next read returns,
+idempotency decided over content, and drafts in their own behaviour with an
+optimistic version token.
+
+Drafts are a separate behaviour because a draft is not a record (§2.4), and
+because a host may reasonably keep transient state somewhere other than the
+append-only tables.
+
 The host supplies the `Repo`; **the library never starts a connection pool.** A
 library that opens its own gives the host two connection budgets and two
 transaction scopes, and the bug that follows is always the same.
@@ -163,10 +177,24 @@ drafts            id · definition_id · subject_ref · operator_ref · device_r
 
 Built-in option arrays are reconstructed from ordered option rows, not duplicated
 in config. Grid rows and columns use separate option kinds. Scope is opaque host
-metadata: a nullable, deterministic, version-tagged ETF map envelope, with a safe
-data-only codec to be implemented by M17. Equality is over the whole scope;
+metadata: a nullable, deterministic, version-tagged ETF map envelope, and
+`EhSurveys.Store.Scope` is that codec — an `ehs1` tag, `:deterministic` term
+format so two equal maps are equal bytes, a data-only allow-list on the way in
+and `:safe` decoding on the way out. Equality is over the whole scope;
 arbitrary host keys are not a library query language. No survey structure or
 response is hidden in this binary column, and no sixth JSONB location is added.
+
+Two columns M16 provided are written as null and read as nothing, and both for
+the same reason — the core has no field for them. `sections` stays empty with
+every `questions.section_position` null until an authoring milestone introduces
+sections, and `submission_ink.captured_with` describes the equipment rather than
+the geometry, which `canon-v1` §6.7 keeps out of the payload.
+
+A field type says how it is stored, rather than a store guessing:
+`EhSurveys.FieldType.config/1` is the inverse of the type module's
+`from_config/1`, and `EhSurveys.Store.Definition` checks that inverse on every
+write rather than trusting it. ADR 0013 records why, including what a compiled
+`Regex` inside a hashed definition turned out to cost.
 
 Requirements (M27), invitations (M18), tombstones (M20), submission timestamps
 (M30) and optional answer_facts are reserved for their owning milestones. M20
@@ -203,9 +231,20 @@ DDL and trigger management belong only to a trusted deployment role.
 A submission is built and finalized within one transaction. Deferred constraints
 refuse an unfinished commit, and sealed finalization requires bytes and hashes.
 After finalization its content is immutable; new digest algorithms may append
-hash rows for the same immutable bytes. M17 must verify canonical agreement and
-hold the definition lock before analysis/publication. ADR 0012 documents the
-concurrent invisible-parent case that an ordinary FK does not prevent.
+hash rows for the same immutable bytes. ADR 0012 documents the concurrent
+invisible-parent case that an ordinary FK does not prevent.
+
+M17 holds the definition's lock before loading and analysing the draft, and
+publishes in that transaction. `EhSurveys.Submission.load/1` is where canonical
+agreement is verified: rebuilding a stored record re-encodes its projection,
+compares that to the stored bytes, and verifies the digest against the **stored**
+bytes rather than the reconstruction (§8.2). A record naming an algorithm this
+release cannot compute still loads, and says it cannot be checked.
+
+The one mutation a stored record permits is a `:plain` withdrawal, which
+`EhSurveys.Store.withdraw_submission/2` performs and refuses above `:plain`.
+Nothing in M17 deletes a record; §2.6's contradiction is still M20's to resolve
+before a destructive operation exists.
 
 ### 2.4 Every place `jsonb` is permitted
 
@@ -229,7 +268,10 @@ reusable and it costs real integrity, so rather than pretend otherwise: a host
 **may** add its own constraint and the library will not fight it;
 `mix eh_surveys.orphans` reports references that no longer resolve; and a
 `DefinitionSource` behaviour resolves definitions from the tables, from the
-compiled registry of DSL-authored forms, or both.
+compiled registry of DSL-authored forms, or both. M17 provides the table half —
+`EhSurveys.Store.fetch_published_definition/2` — and nothing yet needs the
+combining behaviour: `M19` is where a runner has to resolve a definition
+without knowing where it came from.
 
 ### 2.6 Erasure against an append-only store
 
@@ -390,6 +432,12 @@ work.** A reply of "maybe" to a yes/no question is neither an answer nor an
 error; the right response is to ask again. As an error, every adapter reinvents
 re-prompting; as an answer, the record is corrupted. It cannot affect the path,
 because the path records a node's *outcome*, not the attempts to obtain one.
+
+The `FieldType` protocol has seven functions rather than six: `config/1` says
+what `questions.config` holds, which is what makes a host type storable as well
+as loadable (ADR 0013). A host adds a type with a struct, a `defimpl` and a
+loader, and the loader may optionally declare where its option groups live so
+that a recorded selection can reference an option the definition offered.
 
 `EhSurveys.Channel` is one behaviour, three callbacks: `capabilities/0` (static
 data — which field types the medium can present, whether it can capture

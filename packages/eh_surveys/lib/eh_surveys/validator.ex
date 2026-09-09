@@ -85,20 +85,48 @@ defmodule EhSurveys.Validator do
   so a pattern written without anchors cannot silently accept a value that
   merely contains a match.
 
+  The pattern is given as its **source**, and is compiled here. A field type
+  carries the source rather than a compiled `Regex` because a compiled one is a
+  reference into the running virtual machine: it cannot be serialised, it is
+  never equal to a second compilation of the same source, and its struct's
+  internals change between Elixir releases. A definition is stored, hashed and
+  compared, so nothing in one may be release-dependent. A `Regex` is still
+  accepted, for a host that has one in hand.
+
+  Options belong in the source — `(?i)abc` — for the same reason: the source is
+  the whole pattern, so nothing about it is lost by being written down.
+
   ## Examples
 
-      iex> EhSurveys.Validator.pattern("AB-1234", ~r/[A-Z]{2}-\\d{4}/)
+      iex> EhSurveys.Validator.pattern("AB-1234", "[A-Z]{2}-[0-9]{4}")
       :ok
 
-      iex> EhSurveys.Validator.pattern("nope AB-1234", ~r/[A-Z]{2}-\\d{4}/)
-      {:error, {"does not match %{pattern}", [pattern: "[A-Z]{2}-\\\\d{4}"]}}
+      iex> EhSurveys.Validator.pattern("nope AB-1234", "[A-Z]{2}-[0-9]{4}")
+      {:error, {"does not match %{pattern}", [pattern: "[A-Z]{2}-[0-9]{4}"]}}
+
+      iex> EhSurveys.Validator.pattern("ABC", "(?i)abc")
+      :ok
 
       iex> EhSurveys.Validator.pattern("anything", nil)
       :ok
 
+      iex> EhSurveys.Validator.pattern("anything", "[")
+      {:error, {"is checked against %{pattern}, which is not a valid pattern", [pattern: "["]}}
+
   """
-  @spec pattern(String.t(), Regex.t() | nil) :: :ok | {:error, {String.t(), keyword()}}
+  @spec pattern(String.t(), Regex.t() | String.t() | nil) ::
+          :ok | {:error, {String.t(), keyword()}}
   def pattern(value, nil) when is_binary(value), do: :ok
+
+  def pattern(value, source) when is_binary(value) and is_binary(source) do
+    case Regex.compile(source) do
+      {:ok, regex} ->
+        pattern(value, regex)
+
+      {:error, _reason} ->
+        {:error, {"is checked against %{pattern}, which is not a valid pattern", [pattern: source]}}
+    end
+  end
 
   def pattern(value, regex) when is_binary(value) do
     case Regex.run(regex, value) do

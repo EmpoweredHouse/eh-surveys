@@ -14,12 +14,15 @@ defprotocol EhSurveys.FieldType do
   question has regardless of its type — key, label, hint, gate — belongs to
   `EhSurveys.Question` and is a column.
 
-  ## The six functions
+  ## The seven functions
 
     * `name/1` — the stable string stored in `questions.type` and written into
       the payload (`spec/canon-v1.md` §6.5). It is part of the record forever,
       so it is the type's own decision rather than a derivation from the module
       name.
+    * `config/1` — the type's own tail, in the shape its `from_config/1` reads
+      it back from. `name/1` says what a stored row is called and this says
+      what it holds, so a type that can be loaded can also be written.
     * `solicits_answer?/1` — false for `statement` and `signature`, which
       produce no entry in `answers` at all (§6.4.2).
     * `guard_operators/1` — declarative operator-to-literal-kind compatibility
@@ -45,6 +48,24 @@ defprotocol EhSurveys.FieldType do
   @doc "The stable type name, as stored and as written into the payload."
   @spec name(t()) :: String.t()
   def name(field)
+
+  @doc """
+  The type's own tail, as `questions.config` stores it.
+
+  The exact inverse of the type module's `from_config/1`: loading the map this
+  returns must produce this type again, with nothing lost. `EhSurveys.Store`
+  checks that per write rather than trusting it, because a type it cannot read
+  back is a definition it must not store.
+
+  Values must be the ones JSON and `jsonb` carry — booleans, numbers, strings,
+  lists and maps with string keys — because that is the column. A `Date`, a
+  `Regex` or an atom is written in the textual form `from_config/1` accepts.
+  Option lists belong here too: `EhSurveys.Store` normalises the option groups
+  a stored type declares into `question_options` rows and puts them back on the
+  way in, so a type states its configuration once and in one shape.
+  """
+  @spec config(t()) :: map()
+  def config(field)
 
   @doc "Whether this type contributes a value to `answers` at all."
   @spec solicits_answer?(t()) :: boolean()
