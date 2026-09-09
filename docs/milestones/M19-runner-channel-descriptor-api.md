@@ -19,8 +19,8 @@ contracts.
 
 In: pure Runner state transitions, Channel normalization, Descriptor,
 definition create/edit/publish and fill API adapters. Out: transport-specific
-loops, randomization, identity, UI components, result queries (M35) and sessions
-as processes (M28).
+loops, randomization, identity, UI components, result queries (M35) and a
+session process, which the library does not supply at all (ADR 0016).
 
 ## Definition of done
 

@@ -13,9 +13,10 @@ in a specific way. The index lists everything so scope stays visible.
 
 ## Status
 
-Four milestones are **retired** rather than renumbered: ids are stable and are
+Nine milestones are **retired** rather than renumbered: ids are stable and are
 never recycled, so a retired id keeps its row and points at the decision that
-retired it.
+retired it. Phase numbers are stable for the same reason, which is why phase 5
+is listed and empty.
 
 For the same reason a milestone added later keeps the next free id and sits in
 the phase it belongs to, not at the end. The table is read top to bottom, not by
@@ -47,15 +48,15 @@ id: `M35` is a phase-3 milestone and is listed among them.
 | `M35` | `Results` — reading answers back, in Elixir and over HTTP | 3 | 3d | todo | |
 | `M21` | Signers and the category gate | 4 | 3d | todo | |
 | `M22` | Evidence bundle | 4 | 3d | todo | |
-| `M23` | HTML render from the record | 5 | 2d | todo | |
-| `M24` | PDF backend and Oban workers | 5 | 3d | todo | |
-| `M25` | Reference LiveView components | 5 | 3d | todo | |
+| ~~`M23`~~ | ~~HTML render from the record~~ — the projection is data, `M22`; the markup is an example, `M31` | — | — | **retired, ADR 0016** | |
+| ~~`M24`~~ | ~~PDF backend and Oban workers~~ — a derived view and the host's queue; a guide, not a package | — | — | **retired, ADR 0016** | |
+| ~~`M25`~~ | ~~Reference LiveView components~~ — moves into the examples, `M31` | — | — | **retired, ADR 0016** | |
 | `M26` | `Delta`, graph-aware | 6 | 3d | todo | |
-| `M27` | `Requirement` and `outstanding/3` | 6 | 2d | todo | |
-| `M28` | `Session` as a supervised process | 6 | 3d | todo | |
+| ~~`M27`~~ | ~~`Requirement` and `outstanding/3`~~ — an obligation schedule; `Policy` already answers staleness | — | — | **retired, ADR 0016** | |
+| ~~`M28`~~ | ~~`Session` as a supervised process~~ — moves into the kiosk example, `M31` | — | — | **retired, ADR 0016** | |
 | `M29` | **GATE** RFC 3161 spike, with an explicit go/no-go | 7 | 2d | todo | |
 | `M30` | TSA client, providers, long-term re-stamping | 7 | 5d | todo | |
-| `M31` | The four examples, wired into CI | 8 | 3d | todo | |
+| `M31` | The four examples, wired into CI — incl. the kiosk session and the LiveView reference | 8 | 5d | todo | |
 | `M32` | The guide ladder | 8 | 2d | todo | |
 | `M33` | README, `LEGAL.md`, ADR set, `CONTRIBUTING.md` | 8 | 2d | todo | |
 | `M34` | Hex publish and the adoption test | 8 | 1d | todo | |

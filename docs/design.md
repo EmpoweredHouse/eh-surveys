@@ -8,6 +8,35 @@ Invariants that must never be broken are in `CLAUDE.md`. Read that first.
 
 ---
 
+## 0. What this library is for
+
+A survey engine: **authoring and versioning definitions, filling them under a
+recorded graph traversal, reading the answers back, and optionally making the
+resulting record provable.** Four capabilities, and the fourth is a ladder a
+consumer opts into rather than a property of the product (§1).
+
+This is stated because the library began as the reusable half of an application
+with a fixed functional scope, and covering that scope completely was never the
+goal. With the boundary unwritten, the plan absorbed that application's
+remaining requirements one milestone at a time — a PDF backend, a
+supervised-device session, a per-subject obligation schedule — each looking like
+diligence when it was added. ADR 0016 retired them and records the mechanism.
+
+What the host owns stays the host's: identity (§3), transport (§4),
+supervision, background work, presentation, and the shape of any document it
+produces. Every entry on that list is something a host has already solved before
+it reaches for a survey library.
+
+Two questions decide a proposed capability. The second exists because the first
+catches a medium and misses a deliverable:
+
+- would this be the right shape for the third consumer, who has a good network
+  and no tablet? (ADR 0006)
+- does that consumer need it to **use** the library, or to **build their
+  product**? If the second: an example or a guide. (ADR 0016)
+
+---
+
 ## 1. The assurance ladder
 
 Five levels, declared **per definition** — not per application. One application
@@ -196,8 +225,10 @@ A field type says how it is stored, rather than a store guessing:
 write rather than trusting it. ADR 0013 records why, including what a compiled
 `Regex` inside a hashed definition turned out to cost.
 
-Requirements (M27), invitations (M18), tombstones (M20), submission timestamps
-(M30) and optional answer_facts are reserved for their owning milestones. M20
+Invitations (M18), tombstones (M20), submission timestamps (M30) and optional
+answer_facts are reserved for their owning milestones. No requirements table is
+reserved: ADR 0016 retired the obligations model, and `EhSurveys.Policy` already
+answers whether a record the host selected has gone stale. M20
 must resolve the erasure/append-only contradiction before defining a destructive
 storage operation; its current pure tombstone needs only identity of the record,
 definition, assurance, digest, relevant timestamps and ground.
@@ -521,12 +552,14 @@ cache ownership, namespace and lifetime belong to the host/store integration
 (ADR 0010). Document the caveat rather than discover it: a
 write triggers a global scan, so publish is deliberately not a hot path.
 
-**The kiosk session is a process, and its idle timeout is a process timeout.** A
-`GenServer` under a `DynamicSupervisor`, one per handover, registered by device in
-a `Registry`, with `{:noreply, state, @idle_ms}` and `handle_info(:timeout, _)`.
-The timeout is exact rather than sweep-granular; a crash discards in-memory
-state, which is the **desired** security behaviour; and the durable draft is in
-the database, so a crash costs the respondent nothing.
+**The fill's process belongs to the host, and the library supplies none.** A
+supervised device wants a `GenServer` with an idle timeout, a web request already
+has the process Phoenix gave it, and a chat host has a session of its own. So
+`Runner` is pure functions over a state term (§4), the durable draft is a row
+with `expires_at`, and a crash discarding in-memory state costs the respondent
+nothing — which is a property of where the draft lives rather than of a process
+we ship. The kiosk `GenServer` is worth writing once, in an example a host can
+copy (ADR 0016).
 
 **The completion pipeline is a `with`**, and errors are `{field, {message, opts}}`
 — exactly the shape a changeset uses. So an Ecto adapter can supply
@@ -586,13 +619,28 @@ reviewer filing it as a defect.
   volume-level encryption.
 - **No rendered document as the stored format**, and no client-side
   canvas-to-PDF: a flat image, no text layer, no accessibility, no determinism.
+- **No renderer and no PDF backend.** A record is self-sufficient (`canon-v1`
+  §6.5.1) and `M22` hands out its projection as data; markup and page geometry
+  are the host's, and a PDF is a derived view like a CSV shape (§2.7). ADR 0016.
+- **No background jobs and no scheduler.** The library starts nothing — no pool,
+  no queue, no timer. Verification is streamed and parallel and is called from
+  the host's worker.
+- **No obligations model.** No requirement entity, no per-subject schedule and
+  no `outstanding/3`. `Policy` says whether one record has gone stale; which
+  records to look at, and for whom, needs a calendar and a tenancy the library
+  does not have. ADR 0016.
+- **No session process.** No `GenServer`, `DynamicSupervisor` or `Registry` for
+  a fill in progress. Delivery is a loop around pure functions (ADR 0005), and
+  the loop is the host's.
 - **No file storage.** Text, JSON and bytes in Postgres. The `attachment` field
   type stores a *reference* behind an `AttachmentStore` behaviour with no shipped
   implementation — stated explicitly rather than implied.
 - **No qualified seals in v1** — seam only.
 - **No authentication or identity model.** §3.
-- **No component library.** The contract is data; the LiveView components are a
-  labelled reference implementation a host is expected to replace.
+- **No component library, and no components at all.** The contract is data. A
+  LiveView reference implementation lives in `examples/`, where it carries no
+  version matrix and no compatibility promise; it is copied, not depended on.
+  ADR 0016.
 - **No form-builder UI. No message delivery** — invitations are minted here and
   never sent. **No scheduling. No content management. No arithmetic in guards. No
   repeating groups in v1. No scoring** beyond a trivial sum behaviour; when it

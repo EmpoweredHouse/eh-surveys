@@ -193,9 +193,10 @@ definition: `definition_slug` names a slug rather than a version, and a slug is
 not unique in `eh_surveys_definitions`. Its shape is checked instead, with the
 same identifier rule the rest of the library uses.
 
-Tables reserved for later milestones: requirements (M27), tombstones (M20, after
-resolving the erasure invariant), submission timestamps (M30) and optional
-answer facts (only if needed by later analytics). Version 1 introduces no
+Tables reserved for later milestones: tombstones (M20, after resolving the
+erasure invariant), submission timestamps (M30) and optional answer facts (only
+if needed by later analytics). No requirements table is reserved — ADR 0016
+retired the obligations model. Version 1 introduces no
 speculative columns for those future contracts. Tombstones already have a pure struct:
 submission ID, definition slug/version, assurance, digest, submitted/received/
 erased timestamps and ground; their future schema needs no answer content or

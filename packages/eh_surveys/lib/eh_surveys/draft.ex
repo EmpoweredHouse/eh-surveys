@@ -309,8 +309,8 @@ defmodule EhSurveys.Draft do
 
   It is offered anyway, because a progress indication is something respondents
   want and an honest estimate beats a fabricated precision. What it must not be
-  used for is deciding whether a fill is finished — that needs the graph, and
-  `outstanding/3` in `M27` is the function that answers it.
+  used for is deciding whether a fill is finished — that is the graph's answer,
+  from traversal reaching a terminal, not a count reaching its denominator.
 
   Returns the question count, how many have any outcome recorded, how many are
   answered, and `recorded / questions` as a fraction.

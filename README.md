@@ -209,7 +209,6 @@ flowchart TB
         OECTO["eh_surveys_postgres"]
         OSIGN["eh_surveys_sign"]
         OTSA["eh_surveys_tsa"]
-        OREST["_render · _oban · _phoenix"]
     end
     HLOOP --> CRUN
     HAUTH --> CSEAM
@@ -231,8 +230,10 @@ writing a loop rather than implementing a plugin interface.
 
 There is no builder UI and there are no response charts. This is the engine such
 a product is built on: everyone using it builds their own frontend, so the
-contract is a serialisable render descriptor plus a JSON API, and the LiveView
-components are a deliberately basic reference implementation.
+contract is a serialisable render descriptor plus a JSON API — no markup, no
+components, no renderer and no PDF. A LiveView reference implementation lives in
+`examples/`, to be copied rather than depended on, and it carries no
+compatibility promise (`docs/adr/0016`).
 
 No biometric or dynamic signature capture — geometry, not pressure or timings.
 No IP address and no user agent. No file storage. No message delivery:
@@ -315,7 +316,7 @@ proves otherwise.
   `EhSurveys.Postgres.Store`; it starts no Repo
 
 Not yet: orchestration and the JSON API (M19), reading answers back (M35),
-rendering, signing, timestamping.
+signing, timestamping.
 
 ## Gates
 
