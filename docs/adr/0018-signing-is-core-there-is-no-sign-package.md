@@ -41,8 +41,10 @@ for work that exists.
 
 ADR 0002's availability check stays as history. A name checked as available and
 then not used costs nothing, and the record of what was checked when is worth
-keeping; `eh_surveys_render`, `eh_surveys_oban` and `eh_surveys_phoenix` from
-that same list are dead for a different reason, since ADR 0016 retired the work
-rather than the name.
+keeping; `eh_surveys_render` and `eh_surveys_oban` from that same list are dead
+for a different reason, since ADR 0016 retired the work rather than the name.
+`eh_surveys_phoenix` was in that sentence too, and should not have been — the
+JSON API is `M19` and was never retired. ADR 0019 corrects it and names the
+package.
 
 Two optional packages remain, and one of them exists.

@@ -30,7 +30,7 @@ and CSV formatting.
 - [ ] Read normalized rows, never signed_payload as a reconstruction shortcut. Preserve option/path order and answer types for a single record.
 - [ ] Count with `tally/3` over the same filters, authorization and supersession default as the paginated reads: submissions matched, per-key answered/skipped/refused/unpresented, and per-option selections in author-defined order. Never compute a statistic over those counts.
 - [ ] Provide bounded-memory streaming with documented transaction/resource lifetime and the same access/filter semantics as paginated reads.
-- [ ] Wire GET /definitions/:slug/submissions, GET /submissions/:id and GET /definitions/:slug/answers to the same Results functions, including errors and pagination.
+- [ ] Wire GET /definitions/:slug/submissions, GET /submissions/:id, GET /definitions/:slug/answers and GET /definitions/:slug/tally into `eh_surveys_web` (ADR 0019) over the same Results functions, including errors and pagination. Add routes to that package rather than standing up a second one.
 - [ ] Test correction chains, cross-version labels, empty results, stable pagination, malformed filters, cross-scope denial and stream cleanup. Document count semantics and exports through the stream seam.
 - [ ] Assert a tally over a corrected chain counts the correction once, and that a tally spanning versions groups by question key while reporting the versions it spans.
 

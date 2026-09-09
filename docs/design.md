@@ -538,6 +538,9 @@ becomes *N + M*.
 **Transport stays out entirely.** No behaviour, no adapter, no socket. A
 behaviour whose only implementations would live outside the library, for services
 the library never talks to, buys nothing over a documented function to call.
+What that rejects is a transport *behaviour*, not a router: the JSON API is
+`eh_surveys_web`, one optional `Plug` router the host mounts in its own
+endpoint, and the library still starts nothing (ADR 0019).
 
 `EhSurveys.Descriptor.for(draft)` is the frontend contract: current node or page,
 each field's type, label, hint, gate, options and value, validation errors keyed

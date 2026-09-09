@@ -208,6 +208,7 @@ flowchart TB
     end
     subgraph opt["optional packages — install only what you need"]
         OECTO["eh_surveys_postgres"]
+        OWEB["eh_surveys_web"]
         OTSA["eh_surveys_tsa"]
     end
     HLOOP --> CRUN
@@ -216,6 +217,7 @@ flowchart TB
     CDEF --> CENG
     CSEAM --> OECTO
     CSEAM --> OTSA
+    OWEB --> CRUN
     OECTO --> HDB
 ```
 
