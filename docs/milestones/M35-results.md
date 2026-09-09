@@ -1,24 +1,24 @@
 # M35 — Results in Elixir and over HTTP
 
-Phase: 3 · Estimate: 3d · Status: todo · Depends on: M20
+Phase: 3 · Estimate: 4d · Status: todo · Depends on: M20
 
 ## Goal
 
-Offer authorized reads of submissions and answers, with correct handling of
-corrections and cross-version question identity, through matching Elixir and HTTP
-surfaces.
+Offer authorized reads of submissions, answers and counts, with correct handling
+of corrections and cross-version question identity, through matching Elixir and
+HTTP surfaces.
 
 ## Read first
 
-`docs/design.md` §2.2, §2.3, §2.7 and §3; M17–M20 contracts and decisions;
+`docs/design.md` §0, §2.2, §2.3, §2.7–§2.7.1 and §3; ADR 0017; M17–M20 contracts and decisions;
 current Submission correction semantics and immutable storage constraints.
 
 ## Scope
 
-In: Results.submissions, submission, answers and stream; typed filters,
+In: Results.submissions, submission, answers, tally and stream; typed filters,
 pagination, default supersession handling and matching HTTP routes. Out: general
-query languages, charts, scheduled reports, aggregation beyond count and CSV
-formatting.
+query languages, charts, scheduled reports, statistics beyond counts (ADR 0017)
+and CSV formatting.
 
 ## Definition of done
 
@@ -28,9 +28,11 @@ formatting.
 - [ ] Key cross-version answer queries by question key and include definition version on every row; never imply that unchanged keys have unchanged text.
 - [ ] Support column-backed filters for definition version, dates, state, subject, scope and typed question-value equality/range without creating a second query language.
 - [ ] Read normalized rows, never signed_payload as a reconstruction shortcut. Preserve option/path order and answer types for a single record.
+- [ ] Count with `tally/3` over the same filters, authorization and supersession default as the paginated reads: submissions matched, per-key answered/skipped/refused/unpresented, and per-option selections in author-defined order. Never compute a statistic over those counts.
 - [ ] Provide bounded-memory streaming with documented transaction/resource lifetime and the same access/filter semantics as paginated reads.
 - [ ] Wire GET /definitions/:slug/submissions, GET /submissions/:id and GET /definitions/:slug/answers to the same Results functions, including errors and pagination.
 - [ ] Test correction chains, cross-version labels, empty results, stable pagination, malformed filters, cross-scope denial and stream cleanup. Document count semantics and exports through the stream seam.
+- [ ] Assert a tally over a corrected chain counts the correction once, and that a tally spanning versions groups by question key while reporting the versions it spans.
 
 ## Verify
 

@@ -10,10 +10,17 @@ Invariants that must never be broken are in `CLAUDE.md`. Read that first.
 
 ## 0. What this library is for
 
-A survey engine: **authoring and versioning definitions, filling them under a
-recorded graph traversal, reading the answers back, and optionally making the
-resulting record provable.** Four capabilities, and the fourth is a ladder a
-consumer opts into rather than a property of the product (§1).
+A survey engine, and three things it is for:
+
+- **templates** — authoring definitions, versioning them, and freezing a
+  published version so that a historical answer never changes meaning;
+- **answers** — filling a definition under a recorded graph traversal, and
+  reading the results back, counts included (§2.7);
+- **signing** — an optional ladder of evidentiary guarantees over the resulting
+  record, declared per definition rather than per application (§1).
+
+The third is a ladder a consumer opts into, not a property of the product, and
+its free rungs need no package at all (ADR 0018).
 
 This is stated because the library began as the reusable half of an application
 with a fixed functional scope, and covering that scope completely was never the
@@ -50,8 +57,10 @@ legitimately runs a `plain` satisfaction survey beside a `signed` consent.
 | `:timestamped` | an RFC 3161 token over the digest, with archived certificate chain | the content existed no later than a stated moment, under a legal presumption | a timestamp authority | **non-zero** |
 | `:qualified` | a qualified electronic signature | written form under eIDAS | a trust provider | non-zero, seam only |
 
-`:plain` through `:signed` are entirely free. Only the top two cost money and
-they live in packages a consumer never has to install.
+`:plain` through `:signed` are entirely free, and entirely in the core: nothing
+about signing is an optional package (ADR 0018). Only the top two cost money, and
+neither is in the core — `:timestamped` is one optional package, `:qualified` a
+documented seam.
 
 ### 1.1 What each level does *not* prove
 
@@ -76,7 +85,9 @@ forgotten.
 - `:plain` — answers stored as ordinary data, no canonical bytes, updates permitted.
 - `:sealed` — canonicalise, digest, refuse mutation. OTP only.
 - `:signed` — additionally requires a satisfied signature field, a `signer_role`
-  and an `identity_method`.
+  and an `identity_method`. One record carries **one** `signer_role`, because
+  `canon-v1` §6.1 has one and the payload is frozen: more than one signatory to a
+  document is a `canon-v2` question with its own vector set, not a milestone.
 - `:timestamped` — additionally requires a configured timestamp client, **checked
   at `publish/1`, never at completion.** Discovering a missing configuration while
   someone waits at a desk is the wrong time.
@@ -332,13 +343,14 @@ and the host's dashboard is not:
 Results.submissions(slug, filters, grant)  :: {:ok, page}
 Results.submission(id, grant)              :: {:ok, record}
 Results.answers(slug, filters, grant)      :: {:ok, page}   # one row per answer
+Results.tally(slug, filters, grant)        :: {:ok, tally}  # counts, §2.7.1
 Results.stream(slug, filters, grant)       :: Enumerable.t
 ```
 
-`GET /definitions/:slug/submissions`, `GET /submissions/:id` and
-`GET /definitions/:slug/answers` are those functions and nothing else — the JSON
-API adds no capability the Elixir API lacks, which is what keeps the two from
-diverging. Every call goes through `Access.authorize/2` with `{:read, id}`;
+`GET /definitions/:slug/submissions`, `GET /submissions/:id`,
+`GET /definitions/:slug/answers` and `GET /definitions/:slug/tally` are those
+functions and nothing else — the JSON API adds no capability the Elixir API
+lacks, which is what keeps the two from diverging. Every call goes through `Access.authorize/2` with `{:read, id}`;
 there is no unauthenticated read path, because there is no authentication here
 at all (§3).
 
@@ -361,9 +373,21 @@ what the stable key is for (§2.2). A result set spanning three versions of a
 definition carries the version on each row, because a question whose label
 changed is the same key and not the same question to a reader.
 
-Out of scope, and deliberately: aggregation beyond count, charts, scheduled
-reports, and a CSV writer. `Results.stream/3` is what a host builds an export
-on, and a CSV shape is a product decision that differs per host.
+#### 2.7.1 Counting, and where it stops
+
+*How many, and how many chose what* is the first question anyone asks of a
+completed survey, so `tally/3` answers it: submissions matched; per question key,
+how many were answered, skipped, refused and never presented; and per option,
+how many selected it, in author-defined order. Same filters, same
+authorization, same supersession default as every other read — which is the
+point, because a double-counted correction is most dangerous in an aggregate and
+least dangerous in a single record (ADR 0017).
+
+The line is **counting versus computing**. Out of scope, and deliberately:
+statistics beyond counts, charts, scheduled reports, a CSV writer and a query
+language. The generated typed columns exist so that `AVG(value_number)` is the
+host's one line of SQL (§2.2); `Results.stream/3` is what an export is built on,
+and a CSV shape is a product decision that differs per host.
 
 ---
 

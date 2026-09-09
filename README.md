@@ -1,8 +1,9 @@
 # eh-surveys
 
 Surveys and forms for Elixir: versioned definitions, answer-driven branching,
-delta-fill for returning respondents — and an **optional** tier of evidentiary
-guarantees for the forms that have to be provable.
+answers read back with counts, delta-fill for returning respondents — and an
+**optional** tier of evidentiary guarantees for the forms that have to be
+provable.
 
 > **Status: pre-alpha. Nothing here is usable yet, and no release exists.**
 > The two specifications and the conformance corpus are written and frozen;
@@ -207,7 +208,6 @@ flowchart TB
     end
     subgraph opt["optional packages — install only what you need"]
         OECTO["eh_surveys_postgres"]
-        OSIGN["eh_surveys_sign"]
         OTSA["eh_surveys_tsa"]
     end
     HLOOP --> CRUN
@@ -215,7 +215,6 @@ flowchart TB
     CRUN --> CDEF
     CDEF --> CENG
     CSEAM --> OECTO
-    CSEAM --> OSIGN
     CSEAM --> OTSA
     OECTO --> HDB
 ```

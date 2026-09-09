@@ -69,6 +69,12 @@ right shape for the third consumer, who has a good network and no tablet?* The
 drift that test exists to catch is not a stray client name — it is measured
 evidence, honestly cited, applied at the wrong scope.
 
+That test catches a medium and misses a deliverable, so `docs/adr/0016` adds a
+second: *does that consumer need this to **use** the library, or to **build their
+product**?* If the second, it is an example or a guide. What the library is for
+is `docs/design.md` §0, stated positively so it can be checked in both
+directions.
+
 **Identifiers are English.** Module, function, field-type and column names.
 Localised text is content and belongs in example data or locale files.
 

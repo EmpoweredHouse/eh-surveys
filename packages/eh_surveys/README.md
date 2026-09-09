@@ -1,8 +1,9 @@
 # eh_surveys
 
-The core library: versioned definitions, answer-driven branching, and an
-optional tier of evidentiary guarantees. **Zero runtime dependencies**, at
-every assurance level — a CI job builds this package and runs its whole suite
+The core library: versioned definitions, answer-driven branching, and the free
+rungs of the assurance ladder — sealing and signing included, with no package to
+install (`docs/adr/0018`). **Zero runtime dependencies**, at every assurance
+level — a CI job builds this package and runs its whole suite
 with no optional package present.
 
 Pre-alpha, and not yet published to Hex. The repository root README explains

@@ -45,8 +45,8 @@ id: `M35` is a phase-3 milestone and is listed among them.
 | `M18` | `Access`, `Grant`, invitations | 3 | 3d | done | |
 | `M19` | `Runner`, `Channel`, `Descriptor` and the JSON API | 3 | 4d | **→ current** | |
 | `M20` | `verify`, `orphans`, erasure wiring | 3 | 2d | todo | |
-| `M35` | `Results` — reading answers back, in Elixir and over HTTP | 3 | 3d | todo | |
-| `M21` | Signers and the category gate | 4 | 3d | todo | |
+| `M35` | `Results` — reading answers back and counting, in Elixir and over HTTP | 3 | 4d | todo | |
+| `M21` | The signed tier and the category gate | 4 | 3d | todo | |
 | `M22` | Evidence bundle | 4 | 3d | todo | |
 | ~~`M23`~~ | ~~HTML render from the record~~ — the projection is data, `M22`; the markup is an example, `M31` | — | — | **retired, ADR 0016** | |
 | ~~`M24`~~ | ~~PDF backend and Oban workers~~ — a derived view and the host's queue; a guide, not a package | — | — | **retired, ADR 0016** | |

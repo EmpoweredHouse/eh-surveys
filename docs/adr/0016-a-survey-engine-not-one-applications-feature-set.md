@@ -134,7 +134,9 @@ components and the `_render`/`_oban`/`_phoenix` packages from its diagram.
 whether a fill is finished; it now points at the graph, which is what actually
 answers that.
 
-ADR 0012 reserved a requirements table for `M27`, and `M10` and `M16` name
+ADR 0002 reserved the names `eh_surveys_render`, `eh_surveys_oban` and
+`eh_surveys_phoenix`; no package will be published under any of them. ADR 0012
+reserved a requirements table for `M27`, and `M10` and `M16` name
 `outstanding/3` as theirs to call. Those sentences are superseded here rather
 than edited there: a closed record keeps its text, because it says what was
 decided when, and editing a forward reference inside one makes the record less
