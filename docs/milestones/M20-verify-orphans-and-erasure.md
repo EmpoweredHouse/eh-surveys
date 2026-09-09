@@ -1,6 +1,6 @@
 # M20 — Verify, orphans and erasure wiring
 
-Phase: 3 · Estimate: 2d · Status: todo · Depends on: M19
+Phase: 3 · Estimate: 2d · Status: in-progress · Depends on: M19
 
 ## Goal
 

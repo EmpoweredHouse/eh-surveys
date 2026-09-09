@@ -298,7 +298,7 @@ Exhaustive. Reject a new `jsonb` column that is not one of these.
 | `flow_edges.guard` | an expression tree, with nothing to query across guards. The one queryable part — which questions it depends on — is extracted to `flow_edge_deps` as rows, so integrity is a foreign key |
 | `answers.value` | genuinely heterogeneous; the generated columns give SQL back |
 | `submission_ink.strokes` | coordinate pairs; opaque, written once, read whole |
-| `drafts.state` | transient in-progress state with a TTL, written on almost every interaction, never queried across rows. It becomes structure at completion, which is when it is converted and the draft row deleted |
+| `drafts.state` | transient in-progress state with a TTL — answers, outcomes and any signature geometry — written on almost every interaction, never queried across rows. It becomes structure at completion, which is when it is converted and the draft row deleted |
 
 The rule underneath all five: **`jsonb` is for data the database has no reason to
 understand.**
@@ -311,9 +311,11 @@ reusable and it costs real integrity, so rather than pretend otherwise: a host
 `mix eh_surveys.orphans` reports references that no longer resolve; and a
 `DefinitionSource` behaviour resolves definitions from the tables, from the
 compiled registry of DSL-authored forms, or both. M17 provides the table half —
-`EhSurveys.Store.fetch_published_definition/2` — and nothing yet needs the
-combining behaviour: `M19` is where a runner has to resolve a definition
-without knowing where it came from.
+`EhSurveys.Store.fetch_published_definition/2` — and `M19` resolves a
+definition through it and nothing else: `EhSurveys.Fill` reads the published
+version from the configured store, so a host that wants a compiled registry
+implements `EhSurveys.Store` over it rather than the library growing a second
+seam to combine two.
 
 ### 2.6 Erasure against an append-only store
 
@@ -406,11 +408,22 @@ model. Three concerns, separated:
 @callback authorize(action, context) :: {:ok, EhSurveys.Grant.t()} | {:error, term()}
 ```
 
-`action` is a library tuple — `{:open_draft, slug}`, `{:continue_draft, id}`,
-`{:complete, id}`, `{:correct, id}`, `{:read, id}`, `{:export_evidence, id}`.
+`action` is a library tuple, and there are nine — three about a definition,
+`{:create_definition, slug}`, `{:edit_definition, slug}` and
+`{:publish_definition, slug}`; and six about a fill or a record,
+`{:open_draft, slug}`, `{:continue_draft, id}`, `{:complete, id}`,
+`{:correct, id}`, `{:read, id}` and `{:export_evidence, id}`.
 **`context` is `term()` and the library never inspects it.** There is a test for
 that: the whole suite passes with `context` set to an opaque term the library has
 no clause for.
+
+The three authoring actions are three rather than one for the reason `correct`
+is not `complete`: creating a form, changing a draft of one, and freezing a
+version everybody will answer are three authorities, and folding them forces
+each host into whichever answer is wrong for it. There is deliberately no
+action for **reading a definition back**: reads are §2.7's, with the filters,
+the paging and the scope isolation a read path needs, and one added here would
+have none of them. ADR 0021 records both.
 
 **`{:correct, id}` is separate from `{:complete, id}` because correcting is a
 different authority from answering.** A respondent may generally submit and
@@ -482,7 +495,9 @@ host adapter is ordinary host code and will one day return `nil` from a `case`
 that missed a clause.
 
 `Public` is narrower than its name: it grants opening, continuing and
-completing a fill, and refuses correcting, reading and exporting. Public
+completing a fill, and refuses everything else — correcting, reading,
+exporting, and all three authoring actions. It refuses by **allow-list**, so an
+action added to the vocabulary later is refused by it on the day it is added. Public
 *filling in* is a decision hosts make; public reading of everybody's answers is
 a different one that nobody makes by configuring something called `Public`.
 Because it grants `continue_draft` with no authentication, a draft id is then
@@ -505,18 +520,38 @@ plugin system nobody asked for; the cost of one is not the code that creates it,
 it is that every future capability must then be expressed through it.
 
 ```elixir
-Runner.start(definition, grant)   :: {:ok, descriptor, state}
-Runner.answer(state, key, raw)    :: {:ok, descriptor, state}
-                                   | {:reprompt, reason, descriptor, state}
-                                   | {:done, submission}
-Runner.outcome(state, key, :skipped) :: {:ok, descriptor, state}
+Runner.start(definition, grant, opts)  :: {:ok, descriptor, state}
+Runner.answer(state, key, raw)         :: {:ok, descriptor, state}
+                                        | {:reprompt, errors, descriptor, state}
+                                        | {:error, errors}
+Runner.outcome(state, key, :skipped)   :: as above
+Runner.sign(state, key, ink)           :: as above
+Runner.complete(state, opts)           :: {:ok, submission}
 ```
 
 Pure functions over an explicit state term. No processes, no I/O, no medium.
 Every delivery mechanism is a **loop around it**: receive, call `answer/3`,
 render the descriptor, send. Adding a medium is writing a loop.
 
-**`{:reprompt, reason, ...}` is the outcome that makes conversational media
+**A transition never returns a record**, and `complete/2` is asked for. A
+terminal reached makes a fill completable and the descriptor says so; sealing
+it is a separate decision, because a review screen before submitting is the
+ordinary shape of a form and because `canon-v1` §6.8.1's `submitted_at` is the
+moment of completion rather than the moment of the last answer. ADR 0020
+records the correction to the earlier sketch.
+
+**There is no cursor.** Which question is being asked is derived from the
+published version's analysed graph and the answers recorded so far, recomputed
+every time — so a respondent who changes a branching answer reroutes without
+anything having to be invalidated, and a node the new route no longer reaches
+simply has no step. Its answer stays in the draft (§6.4.1 of `flow-v1`) and
+completion prunes to the path.
+
+`EhSurveys.Fill` is the same loop with the state in a store, addressed by the
+draft's identifier: it is what a web request and a redelivered message use, and
+it is what `eh_surveys_web`'s routes call.
+
+**`{:reprompt, errors, ...}` is the outcome that makes conversational media
 work.** A reply of "maybe" to a yes/no question is neither an answer nor an
 error; the right response is to ask again. As an error, every adapter reinvents
 re-prompting; as an answer, the record is corrupted. It cannot affect the path,
@@ -542,10 +577,11 @@ What that rejects is a transport *behaviour*, not a router: the JSON API is
 `eh_surveys_web`, one optional `Plug` router the host mounts in its own
 endpoint, and the library still starts nothing (ADR 0019).
 
-`EhSurveys.Descriptor.for(draft)` is the frontend contract: current node or page,
-each field's type, label, hint, gate, options and value, validation errors keyed
-by field, a progress estimate, and what to submit
-next. **No markup, no CSS classes, no framework assumptions.** Its versioning
+`EhSurveys.Descriptor.for(draft, position)` is the frontend contract: current
+node or page, each field's type, label, hint, gate, options and value,
+validation errors keyed by field, a progress estimate, and what to submit next.
+It takes the position as well as the draft because a draft does not know the
+graph, and which question is being asked is the graph's answer (ADR 0020). **No markup, no CSS classes, no framework assumptions.** Its versioning
 differs from the payload's and the difference matters: the descriptor is
 presentation data under ordinary semver, the submitted payload is frozen forever.
 

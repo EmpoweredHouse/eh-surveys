@@ -45,8 +45,11 @@ defmodule EhSurveys.AccessTest do
   defp configured(module), do: [config: Config.resolve(access: module)]
 
   describe "the action vocabulary" do
-    test "is the six of design §3, and it is closed" do
+    test "is the nine of design §3, and it is closed" do
       assert Access.actions() == [
+               :create_definition,
+               :edit_definition,
+               :publish_definition,
                :open_draft,
                :continue_draft,
                :complete,
@@ -54,6 +57,22 @@ defmodule EhSurveys.AccessTest do
                :read,
                :export_evidence
              ]
+    end
+
+    test "grants nothing new to the two shipped adapters that grant anything" do
+      # An action added to the vocabulary must be refused by an existing
+      # adapter on the day it is added. Both allow-list, so this holds by
+      # construction — and asserting it is what would catch a deny-list
+      # creeping back in.
+      authoring = [:create_definition, :edit_definition, :publish_definition]
+
+      for action <- authoring do
+        assert EhSurveys.Access.Public.authorize({action, "intake"}, nil) ==
+                 {:error, {:not_public, action}}
+
+        assert EhSurveys.Access.Invitation.authorize({action, "intake"}, %{}) ==
+                 {:error, {:not_invited, action}}
+      end
     end
 
     test "accepts an action naming something, and nothing else" do

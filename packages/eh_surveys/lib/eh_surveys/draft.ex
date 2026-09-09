@@ -28,10 +28,15 @@ defmodule EhSurveys.Draft do
 
   ## What persists, and where
 
-  `answers` and `outcomes` are what `drafts.state` holds — the one place in
-  this design where a whole document lives in `jsonb`, because that state is
+  `answers`, `outcomes` and `ink` are what `drafts.state` holds — the one place
+  in this design where a whole document lives in `jsonb`, because that state is
   written on nearly every interaction, is never queried across rows, and
   becomes ordinary columns at completion.
+
+  `ink` is there for the same reason the other two are: a signature drawn
+  halfway through a fill is work, and a respondent who reloads the page has not
+  withdrawn it. It holds the `canon-v1` §6.7 shape, keyed by question key, and
+  `Submission.complete/2` takes it unchanged.
 
   Everything a sweep or an operator needs to *query* is a field beside it, and
   `expires_at` above all. A TTL buried inside the state would mean reading and
@@ -65,6 +70,7 @@ defmodule EhSurveys.Draft do
   alias EhSurveys.Definition
   alias EhSurveys.Gate
   alias EhSurveys.Grant
+  alias EhSurveys.Ink
   alias EhSurveys.Outcome
   alias EhSurveys.Question
 
@@ -84,7 +90,8 @@ defmodule EhSurveys.Draft do
     :started_at,
     :updated_at,
     answers: %{},
-    outcomes: %{}
+    outcomes: %{},
+    ink: %{}
   ]
 
   @typedoc "A time to live, in the same shape as a definition's `validity`."
@@ -112,7 +119,8 @@ defmodule EhSurveys.Draft do
           started_at: DateTime.t(),
           updated_at: DateTime.t(),
           answers: %{optional(String.t()) => term()},
-          outcomes: %{optional(String.t()) => Outcome.t()}
+          outcomes: %{optional(String.t()) => Outcome.t()},
+          ink: %{optional(String.t()) => map()}
         }
 
   @units %{minutes: 60, hours: 3600, days: 86_400}
@@ -245,7 +253,49 @@ defmodule EhSurveys.Draft do
        %{
          draft
          | answers: Map.delete(draft.answers, key),
+           ink: Map.delete(draft.ink, key),
            outcomes: Map.put(draft.outcomes, key, outcome),
+           updated_at: now
+       }}
+    end
+  end
+
+  @doc """
+  Records captured signature geometry, which is how a `signature` question is
+  answered.
+
+  A signature solicits no answer (`canon-v1` §6.4.2), so `put_answer/4` cannot
+  record one and its field type refuses every raw value. Its geometry goes to
+  `ink` instead, and this is the only function that puts it there — together
+  with the `:answered` outcome, because §6.6.4 makes the two one fact: a key is
+  in `ink` **if and only if** it is on the path, answered, and its type is
+  `signature`. Recording either half alone would produce a record
+  `EhSurveys.Submission.load/1` refuses.
+
+  `ink` is an `EhSurveys.Ink` or the §6.7 payload map, and is validated either
+  way: coordinates outside `0..1` are refused here rather than at the encoder.
+  `put_outcome/4` clears it, so a respondent who signs and then declines leaves
+  nothing behind.
+
+  ## Options
+
+    * `:now` — the moment to record, defaulting to now in UTC.
+  """
+  @spec put_ink(t(), String.t(), Ink.t() | map(), keyword()) :: {:ok, t()} | {:error, [error()]}
+  def put_ink(draft, key, ink, opts \\ [])
+
+  def put_ink(%__MODULE__{} = draft, key, ink, opts) do
+    now = Keyword.get_lazy(opts, :now, &DateTime.utc_now/0)
+
+    with :ok <- still_open(draft, now),
+         {:ok, question} <- fetch_question(draft, key),
+         :ok <- signature(question, key),
+         {:ok, payload} <- ink_payload(ink, key) do
+      {:ok,
+       %{
+         draft
+         | ink: Map.put(draft.ink, key, payload),
+           outcomes: Map.put(draft.outcomes, key, :answered),
            updated_at: now
        }}
     end
@@ -532,6 +582,37 @@ defmodule EhSurveys.Draft do
     end
   end
 
+  defp signature(question, key) do
+    if Question.type_name(question) == "signature" do
+      :ok
+    else
+      {:error,
+       [
+         {key,
+          {"is a %{type}, and only a %{signature} carries ink",
+           [type: Question.type_name(question), signature: "signature"]}}
+       ]}
+    end
+  end
+
+  defp ink_payload(%Ink{} = ink, _key), do: {:ok, Ink.to_payload(ink)}
+
+  defp ink_payload(payload, key) when is_map(payload) do
+    case Ink.from_payload(payload) do
+      {:ok, ink} -> {:ok, Ink.to_payload(ink)}
+      {:error, [{_field, error} | _rest]} -> {:error, [{key, error}]}
+    end
+  end
+
+  defp ink_payload(_other, key) do
+    {:error,
+     [
+       {key,
+        {"must be an %{struct} or the %{shape} of canon-v1 §6.7",
+         [struct: Ink, shape: "h, strokes, w"]}}
+     ]}
+  end
+
   defp permitted_outcome(_question, key, :answered) do
     {:error,
      [{key, {"comes with a value; record it with %{function}", [function: "put_answer/4"]}}]}
@@ -571,6 +652,7 @@ defmodule EhSurveys.Draft do
       fields = %{
         definition: "#{draft.definition_slug} v#{draft.definition_version}",
         answers: "#{map_size(draft.answers)} redacted",
+        ink: "#{map_size(draft.ink)} redacted",
         outcomes: map_size(draft.outcomes),
         expires_at: draft.expires_at
       }

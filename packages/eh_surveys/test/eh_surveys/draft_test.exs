@@ -18,6 +18,8 @@ defmodule EhSurveys.DraftTest do
     new: 1,
     progress: 1,
     put_answer: 3,
+    put_ink: 3,
+    put_ink: 4,
     put_answer: 4,
     put_outcome: 3,
     put_outcome: 4
@@ -95,6 +97,12 @@ defmodule EhSurveys.DraftTest do
       # failed the moment one did — which is what a boundary assertion is for.
       # The boundary itself has not moved: a draft still does not convert
       # itself, because pruning and canonicalisation have to happen together.
+      #
+      # `Code.ensure_loaded!/1` because `function_exported?/3` answers about a
+      # module that is *loaded*, and this file no longer happens to load it by
+      # accident — a test whose result depends on what ran before it is not a
+      # test of anything.
+      Code.ensure_loaded!(EhSurveys.Submission)
       assert function_exported?(EhSurveys.Submission, :complete, 2)
 
       refute Enum.any?(@public_api, fn {name, _arity} ->
@@ -672,6 +680,91 @@ defmodule EhSurveys.DraftTest do
 
       refute printed =~ "penicillin"
       assert printed =~ "EhSurveys.Draft"
+    end
+  end
+
+  describe "signature geometry" do
+    setup %{draft: draft} do
+      {:ok, question} =
+        Question.new(%{
+          key: "sign",
+          label: "Sign here",
+          gate: :optional,
+          type: %FieldType.Signature{}
+        })
+
+      %{draft: %{draft | questions: Map.put(draft.questions, "sign", question)}, sign: question}
+    end
+
+    test "records the outcome beside the capture, because §6.6.4 makes them one fact",
+         %{draft: draft} do
+      {:ok, ink} = EhSurveys.Ink.new(%{strokes: [[[0.0, 0.0], [1.0, 1.0]]], w: 400, h: 200})
+
+      assert {:ok, signed} = Draft.put_ink(draft, "sign", ink)
+      assert signed.ink == %{"sign" => EhSurveys.Ink.to_payload(ink)}
+      assert signed.outcomes["sign"] == :answered
+    end
+
+    test "takes the payload shape as well as the struct", %{draft: draft} do
+      payload = %{"h" => 200, "strokes" => [[[0.0, 0.5]]], "w" => 400}
+
+      assert {:ok, signed} = Draft.put_ink(draft, "sign", payload)
+      assert signed.ink == %{"sign" => payload}
+    end
+
+    test "refuses geometry that is neither", %{draft: draft} do
+      assert {:error, [{"sign", {message, opts}}]} = Draft.put_ink(draft, "sign", "a scribble")
+      assert message =~ "must be an"
+      assert opts[:struct] == EhSurveys.Ink
+
+      assert {:error, [{"sign", {message, _opts}}]} = Draft.put_ink(draft, "sign", %{"w" => 400})
+      assert message =~ "is not the"
+    end
+
+    test "refuses coordinates outside the range §6.7.1 sets", %{draft: draft} do
+      bad = %{"h" => 200, "strokes" => [[[0.0, 1.5]]], "w" => 400}
+
+      assert {:error, [{"sign", {message, opts}}]} = Draft.put_ink(draft, "sign", bad)
+      assert message =~ "coordinate outside"
+      assert opts[:range] == "0..1"
+    end
+
+    test "refuses a question that is not a signature", %{draft: draft} do
+      {:ok, ink} = EhSurveys.Ink.new(%{strokes: [[[0.0, 0.0]]], w: 1, h: 1})
+
+      assert {:error, [{"has_allergies", {message, opts}}]} =
+               Draft.put_ink(draft, "has_allergies", ink)
+
+      assert message =~ "only a"
+      assert opts[:signature] == "signature"
+    end
+
+    test "refuses an expired draft and a question that is not there", %{draft: draft} do
+      {:ok, ink} = EhSurveys.Ink.new(%{strokes: [[[0.0, 0.0]]], w: 1, h: 1})
+
+      assert {:error, [{"invented", _reason}]} = Draft.put_ink(draft, "invented", ink)
+
+      assert {:error, [expires_at: _reason]} =
+               Draft.put_ink(draft, "sign", ink, now: DateTime.add(draft.expires_at, 1, :second))
+    end
+
+    test "a non-answer outcome clears it", %{draft: draft} do
+      {:ok, ink} = EhSurveys.Ink.new(%{strokes: [[[0.0, 0.0]]], w: 1, h: 1})
+      {:ok, signed} = Draft.put_ink(draft, "sign", ink)
+
+      assert {:ok, declined} = Draft.put_outcome(signed, "sign", :refused)
+      assert declined.ink == %{}
+      assert declined.outcomes["sign"] == :refused
+    end
+
+    test "is redacted by Inspect, like every other answer", %{draft: draft} do
+      {:ok, ink} = EhSurveys.Ink.new(%{strokes: [[[0.0, 0.0]]], w: 1, h: 1})
+      {:ok, signed} = Draft.put_ink(draft, "sign", ink)
+
+      printed = inspect(signed)
+
+      assert printed =~ "ink: \"1 redacted\""
+      refute printed =~ "strokes"
     end
   end
 end

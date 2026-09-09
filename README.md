@@ -7,8 +7,9 @@ provable.
 
 > **Status: pre-alpha. Nothing here is usable yet, and no release exists.**
 > The two specifications and the conformance corpus are written and frozen;
-> phases 1–2 are complete, and phase 3 starts with optional PostgreSQL migrations. What exists today is
-> near the bottom of this file, and `IMPLEMENTATION.md` is the tracker.
+> phases 1–2 are complete, and phase 3 has storage, authorisation and the
+> orchestration layer with its JSON API. What exists today is near the bottom
+> of this file, and `IMPLEMENTATION.md` is the tracker.
 
 ## Why this exists
 
@@ -260,7 +261,7 @@ spec/                normative and frozen: canon-v1, flow-v1, and the vectors
 docs/design.md       design intent — revisable, with a decision record
 docs/adr/            why things are as they are, including what was rejected
 docs/milestones/     work orders, written at the start of the phase they belong to
-packages/eh_surveys/ the core library
+packages/            the core library and the three optional packages
 examples/            four runnable examples, executed in CI
 scripts/             the gates that are not `mix`
 ```
@@ -312,12 +313,27 @@ proves otherwise.
   that returns what the next read returns, and drafts in their own behaviour
   with an optimistic version token. `EhSurveys.Store.Conformance` is the shared
   contract suite, shipped so a host can run it against its own store
+- `EhSurveys.Runner`, `EhSurveys.Descriptor` and `EhSurveys.Channel` — a fill
+  driven by the published version's own analysed graph, as pure functions over
+  an explicit state term. There is **no cursor**: which question is being asked
+  is derived from the answers recorded so far, so a respondent who changes a
+  branching answer reroutes with nothing to invalidate, and the work on a
+  branch they come back to is still there. A reply that is not an answer is a
+  reprompt and records nothing
+- `EhSurveys.Authoring` and `EhSurveys.Fill` — creating, editing and publishing
+  definitions, and filling them in against a store, with `Access` in front of
+  every one and a definition read the same way whether it arrives as structs or
+  as a decoded JSON body
 - The optional [PostgreSQL package](packages/eh_surveys_postgres/README.md) —
   versioned migrations, database immutability enforcement and
   `EhSurveys.Postgres.Store`; it starts no Repo
+- The optional [HTTP package](packages/eh_surveys_web/README.md) — a `Plug`
+  router the host mounts, whose every route is one call to the same two
+  modules an Elixir caller uses. The parity suite runs one fill through both
+  surfaces and compares the records byte for byte
 
-Not yet: orchestration and the JSON API (M19), reading answers back (M35),
-signing, timestamping.
+Not yet: verification and erasure wiring (M20), reading answers back (M35),
+the signed tier, timestamping.
 
 ## Gates
 
@@ -326,7 +342,8 @@ cd packages/eh_surveys && mix gates    # format, compile, credo, coverage, dialy
 ./scripts/core-only.sh                 # the core builds with no runtime deps
 ./scripts/conformance.sh               # both halves of the corpus are green
 ./scripts/neutrality.sh                # a repository-wide content gate
-./scripts/postgres.sh                  # the optional package, against a real database
+./scripts/postgres.sh                  # the PostgreSQL package, against a real database
+./scripts/web.sh                       # the HTTP package; no database, no server
 ```
 
 A red gate means not done, whatever a checklist says.

@@ -24,11 +24,23 @@ defmodule EhSurveys.Access do
   a `case` that missed a clause, and the only acceptable reading of `nil` from
   an authorisation component is no.
 
-  ## The six actions, and why `correct` is not `complete`
+  ## The nine actions, and why `correct` is not `complete`
 
   `t:action/0` is a library tuple, and the set is closed: an action this module
   does not know is refused rather than passed to the adapter, so a typo in a
   caller cannot become a question the host answers by accident.
+
+  Six of them are about a fill and a record. Three are about a **definition**,
+  and they are separate from each other for the reason `correct` is separate
+  from `complete`: creating a form, editing a draft of one, and freezing a
+  version everybody will answer are three authorities, and every organisation
+  that authors forms has already decided they are. Folding them into one would
+  force each host into whichever answer is wrong for it — and the wrong answer
+  here is that whoever may fix a typo in a draft may also publish it.
+
+  Reading a definition back is deliberately **not** an action. Reads are
+  `M35`'s, which owns the read vocabulary, its filters and its scope isolation;
+  adding a tenth here would be a read path with none of that.
 
   `{:correct, id}` is separate from `{:complete, id}` because correcting is a
   different authority from answering. A respondent may generally submit and
@@ -68,14 +80,32 @@ defmodule EhSurveys.Access do
   alias EhSurveys.Grant
   alias EhSurveys.Key
 
-  @actions [:open_draft, :continue_draft, :complete, :correct, :read, :export_evidence]
+  @actions [
+    :create_definition,
+    :edit_definition,
+    :publish_definition,
+    :open_draft,
+    :continue_draft,
+    :complete,
+    :correct,
+    :read,
+    :export_evidence
+  ]
 
   @typedoc """
-  What is being asked about. `{:open_draft, slug}` names a definition; the
-  other five name whatever the host stored the thing under.
+  What is being asked about. The four naming a definition — the three authoring
+  actions and `{:open_draft, slug}` — carry a **slug**, which is a library
+  identifier; the other five name whatever the host stored the thing under.
+
+  A slug rather than a slug and a version, because the authority to edit a form
+  does not usually change between its versions, and a host for which it does
+  can read the version from its own context.
   """
   @type action ::
-          {:open_draft, String.t()}
+          {:create_definition, String.t()}
+          | {:edit_definition, String.t()}
+          | {:publish_definition, String.t()}
+          | {:open_draft, String.t()}
           | {:continue_draft, String.t()}
           | {:complete, String.t()}
           | {:correct, String.t()}
@@ -89,7 +119,7 @@ defmodule EhSurveys.Access do
 
     * `{:denied, reason}` — the adapter said no, carrying its own reason
       untouched. The ordinary case.
-    * `{:unknown_action, given}` — not one of the six. The adapter was never
+    * `{:unknown_action, given}` — not one of the nine. The adapter was never
       asked.
     * `{:invalid_grant, errors}` — the adapter said yes and handed over
       something `EhSurveys.Grant` would not have built.
@@ -122,14 +152,15 @@ defmodule EhSurveys.Access do
   ## Examples
 
       iex> EhSurveys.Access.actions()
-      [:open_draft, :continue_draft, :complete, :correct, :read, :export_evidence]
+      [:create_definition, :edit_definition, :publish_definition, :open_draft,
+       :continue_draft, :complete, :correct, :read, :export_evidence]
 
   """
   @spec actions() :: [atom()]
   def actions, do: @actions
 
   @doc """
-  Whether a term is one of the six actions, in a shape this module would pass
+  Whether a term is one of the nine actions, in a shape this module would pass
   on.
 
   ## Examples
@@ -201,9 +232,9 @@ defmodule EhSurveys.Access do
   @doc """
   Whether a definition slug is one an action may name.
 
-  `{:open_draft, slug}` is the one action whose reference is a library
-  identifier rather than a host one, so a caller building actions from user
-  input has something to check against.
+  The four definition actions carry a library identifier rather than a host
+  one, so a caller building actions from user input has something to check
+  against.
 
   ## Examples
 

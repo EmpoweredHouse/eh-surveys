@@ -1,0 +1,149 @@
+# eh_surveys_web
+
+The optional JSON API for `eh_surveys`: **a `Plug` router the host mounts**, not
+a server. It starts no endpoint, no acceptor, no socket and no pool — the same
+rule that keeps the `Repo` the host's. `Plug` and a JSON encoder are its
+dependencies and they stay inside it, so the core keeps zero and a consumer
+whose delivery loop is a chat adapter, a voice line or a `mix` task never
+installs this.
+
+There is no framework in the name because there is no framework in the package
+(`docs/adr/0019`).
+
+## Mounting it
+
+```elixir
+forward "/surveys",
+  to: EhSurveys.Web.Router,
+  init_opts: [
+    store: MyApp.Surveys.Store,
+    draft_store: MyApp.Surveys.Store,
+    channel: "web",
+    mint_id: &MyApp.ids/0,
+    ttl: {:hours, 4},
+    repo: MyApp.Repo,
+    prefix: "public",
+    loaders: [MyApp.SurveyTypes]
+  ]
+```
+
+A plain `Plug.Router` application mounts it the same way. Every option is
+checked when the router is mounted rather than when a request arrives, so a
+misconfiguration is a boot failure naming what is missing —
+`EhSurveys.Web.Options` says what each one is and why none of them has a
+default. Anything the router does not recognise is passed to the store
+untouched, which is how `:repo`, `:prefix` and `:loaders` travel.
+
+**`:mint_id` is required because the library mints no identifiers**, and a
+client-supplied one would be worse than none: with `EhSurveys.Access.Public`
+the draft's identifier is the only thing between one respondent and another's
+half-finished answers, so it has to be unguessable and the host is the only
+party that knows what it uses.
+
+## Authentication is in front of it, and it never learns who is calling
+
+Authorisation reaches `EhSurveys.Access.authorize/2` with the `Plug.Conn` as its
+`context`, which the library never inspects. So this package carries no notion
+of identity, no session and no token, and a host puts its own authentication in
+front of the router and changes it later without touching anything here. A host
+with an actor already in `conn.assigns` supplies `:context` and reaches for it:
+
+```elixir
+init_opts: [context: fn conn -> conn.assigns.current_actor end, ...]
+```
+
+With no `EhSurveys.Access` implementation configured, every route answers `403`.
+
+## The routes
+
+| Method | Path | Action asked |
+|---|---|---|
+| `POST` | `/definitions` | `{:create_definition, slug}` |
+| `PATCH` | `/definitions/:slug/:version` | `{:edit_definition, slug}` |
+| `POST` | `/definitions/:slug/:version/publish` | `{:publish_definition, slug}` |
+| `DELETE` | `/definitions/:slug/:version` | `{:edit_definition, slug}` |
+| `POST` | `/definitions/:slug/fills` | `{:open_draft, slug}` |
+| `GET` | `/fills/:id` | `{:continue_draft, id}` |
+| `POST` | `/fills/:id/answers` | `{:continue_draft, id}` |
+| `POST` | `/fills/:id/outcomes` | `{:continue_draft, id}` |
+| `POST` | `/fills/:id/signatures` | `{:continue_draft, id}` |
+| `POST` | `/fills/:id/complete` | `{:complete, id}` |
+| `POST` | `/submissions/:id/corrections` | `{:correct, id}` |
+
+`EhSurveys.Web.Router` documents the request and response shapes.
+
+**Editing a published version creates the next one.** A published version is
+immutable, so a `PATCH` naming one derives the next version as a draft, applies
+the changes and stores that — and the version in the answer is the one that was
+written, not the one that was asked for.
+
+**Reading answers back is deliberately absent.** `M35` owns reads, along with
+the filters, the paging and the superseded-record rule a read path needs, and
+it adds its routes to this same package rather than standing up a second one. A
+completion therefore answers with the record's identity and its digest, and not
+with its answers: reading them is `{:read, id}`, which is a different authority
+from `{:complete, id}`.
+
+## Error mapping
+
+| Outcome | Status | Body |
+|---|---|---|
+| authorisation refused | `403` | `{"error": "forbidden"}` |
+| not stored | `404` | `{"error": "not_found"}` |
+| a store conflict | `409` | `{"error": "conflict", "reason": "stale"}` |
+| the request is not acceptable | `422` | `{"error": "validation", "errors": [...]}` |
+| the answer was not an answer | `422` | `{"error": "reprompt", "errors": [...]}` |
+| a body that is not JSON | `400` | `{"error": "malformed_body"}` |
+| a body over 1 MB | `413` | `{"error": "body_too_large"}` |
+| no such route | `404` | `{"error": "no_route"}` |
+
+A refusal says only that it was refused. The reason `EhSurveys.Access` carries
+is the *host's* own term and may be a struct, a changeset or an internal
+explanation nobody meant a client to read; a host that wants to tell a client
+why has the reason and its own error handler.
+
+A reprompt shares its status with a validation error and is told apart by
+`"error"`, because they are the same HTTP situation and two different
+application ones: a reprompt means ask the respondent again, a validation error
+means fix the request.
+
+**An error message is a template and is not interpolated.** `"is above %{max}"`
+goes out with `{"max": 120}` beside it, because the library's convention is
+that messages are never pre-formatted so a host translates them in its own
+domain — and that convention would be worth nothing if this package rendered
+them into English on the way out.
+
+## It adds no capability the Elixir API lacks
+
+Every route is one call to `EhSurveys.Authoring` or `EhSurveys.Fill` and
+nothing else. That is not modesty: it is the only thing keeping two surfaces
+over one domain from drifting apart, and `test/parity_test.exs` checks it by
+running the same fill through both and comparing the records — the path, the
+answers, the questions, the canonical bytes and the digest.
+
+A host authoring over JSON can only name a **classification** its own code
+already mentions: `kind` becomes an atom through `String.to_existing_atom/1`,
+never `String.to_atom/1`, because an unbounded atom table is a way to bring a
+node down. That is a real limit and it is the safe direction of one.
+
+## Verification
+
+```sh
+cd packages/eh_surveys_web
+mix deps.get
+MIX_ENV=test mix gates
+```
+
+The gates are `format`, `compile --warnings-as-errors`, `credo --strict`,
+`test --warnings-as-errors` and `dialyzer`. No database is needed: the suite
+runs against the core's in-memory store, which is compiled into this package's
+test build rather than copied into it — a copy would be a third implementation
+to keep in step, and the point of testing this router is that it runs the same
+domain the core's own tests run.
+
+The core is a **path dependency**, so its modules live in this package's PLT,
+and dialyxir keys that PLT on `mix.lock` — which a path dependency's source
+changes do not touch. After changing the core, delete
+`priv/plts/*deps-test.plt*` before trusting a dialyzer run here; CI hashes the
+core's source into its cache key for the same reason. A gate that reports a
+false failure is worth no more than one that reports a false pass.

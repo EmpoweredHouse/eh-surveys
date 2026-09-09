@@ -43,8 +43,8 @@ id: `M35` is a phase-3 milestone and is listed among them.
 | `M16` | Migrations and the table set | 3 | 3d | done | |
 | `M17` | `Store`/`DraftStore` and the conformance suite | 3 | 3d | done | |
 | `M18` | `Access`, `Grant`, invitations | 3 | 3d | done | |
-| `M19` | `Runner`, `Channel`, `Descriptor` and the JSON API | 3 | 4d | **→ current** | |
-| `M20` | `verify`, `orphans`, erasure wiring | 3 | 2d | todo | |
+| `M19` | `Runner`, `Channel`, `Descriptor` and the JSON API | 3 | 4d | done | |
+| `M20` | `verify`, `orphans`, erasure wiring | 3 | 2d | **→ current** | |
 | `M35` | `Results` — reading answers back and counting, in Elixir and over HTTP | 3 | 4d | todo | |
 | `M21` | The signed tier and the category gate | 4 | 3d | todo | |
 | `M22` | Evidence bundle | 4 | 3d | todo | |

@@ -18,6 +18,15 @@ defmodule EhSurveys.Store.Draft do
   back holding exactly the values it held — and a stored answer the published
   definition would no longer accept is refused instead of resumed.
 
+  ## `ink` is written, and its absence means none
+
+  A signature drawn halfway through a fill is work the draft keeps, so `state`
+  carries `"ink"` in the `canon-v1` §6.7 shape beside the answers. It is read
+  as **optional**: a state written before this member existed has no ink rather
+  than an unreadable shape, which is the additive rule the schema follows
+  everywhere else. Reading puts each capture back through `EhSurveys.Ink`, so
+  geometry a record would refuse cannot be resumed into one.
+
   A field type whose cast value is neither a `Date`, a `Time`, nor something
   `jsonb` carries directly cannot be held in a draft, and saying so at the
   write is better than discovering it when somebody tries to resume.
@@ -39,6 +48,7 @@ defmodule EhSurveys.Store.Draft do
 
   alias EhSurveys.Definition
   alias EhSurveys.Draft
+  alias EhSurveys.Ink
   alias EhSurveys.Outcome
   alias EhSurveys.Question
   alias EhSurveys.Store.Normalize
@@ -80,6 +90,7 @@ defmodule EhSurveys.Store.Draft do
   def to_row(%Draft{} = draft, _opts) do
     with {:ok, answers} <- state_answers(draft),
          {:ok, outcomes} <- state_outcomes(draft),
+         {:ok, ink} <- state_ink(draft),
          {:ok, scope} <- encoded_scope(draft.scope),
          {:ok, started_at} <- Normalize.moment(draft.started_at, :started_at),
          {:ok, updated_at} <- Normalize.moment(draft.updated_at, :updated_at),
@@ -93,7 +104,7 @@ defmodule EhSurveys.Store.Draft do
          operator_ref: draft.operator_ref,
          device_ref: draft.device_ref,
          scope: scope,
-         state: %{"v" => @version, "answers" => answers, "outcomes" => outcomes},
+         state: %{"v" => @version, "answers" => answers, "outcomes" => outcomes, "ink" => ink},
          lock_version: draft.lock_version,
          started_at: started_at,
          updated_at: updated_at,
@@ -135,8 +146,9 @@ defmodule EhSurveys.Store.Draft do
              scope: scope
            }),
          {:ok, answers} <- cast_answers(draft, state["answers"]),
-         {:ok, outcomes} <- cast_outcomes(draft, state["outcomes"]) do
-      {:ok, %{draft | answers: answers, outcomes: outcomes, updated_at: updated_at}}
+         {:ok, outcomes} <- cast_outcomes(draft, state["outcomes"]),
+         {:ok, ink} <- cast_ink(draft, state["ink"]) do
+      {:ok, %{draft | answers: answers, outcomes: outcomes, ink: ink, updated_at: updated_at}}
     end
   end
 
@@ -164,9 +176,9 @@ defmodule EhSurveys.Store.Draft do
 
   defp state(row) do
     case row.state do
-      %{"v" => @version, "answers" => answers, "outcomes" => outcomes}
+      %{"v" => @version, "answers" => answers, "outcomes" => outcomes} = state
       when is_map(answers) and is_map(outcomes) ->
-        {:ok, %{"answers" => answers, "outcomes" => outcomes}}
+        state_ink_member(state, answers, outcomes)
 
       %{"v" => version} ->
         {:error,
@@ -178,6 +190,19 @@ defmodule EhSurveys.Store.Draft do
 
       _other ->
         {:error, [state: {"is not a stored draft state", []}]}
+    end
+  end
+
+  # `"ink"` is optional on the way in and always written on the way out: a state
+  # from before the member existed reads as no ink, and one carrying something
+  # that is not a map of captures is refused rather than silently dropped.
+  defp state_ink_member(state, answers, outcomes) do
+    case Map.get(state, "ink", %{}) do
+      ink when is_map(ink) ->
+        {:ok, %{"answers" => answers, "outcomes" => outcomes, "ink" => ink}}
+
+      _other ->
+        {:error, [state: {"holds %{member}, which is not a map of captures", [member: "ink"]}]}
     end
   end
 
@@ -301,6 +326,46 @@ defmodule EhSurveys.Store.Draft do
              [slug: draft.definition_slug, version: draft.definition_version]}}
          ]}
     end
+  end
+
+  # --- ink -------------------------------------------------------------------
+
+  defp state_ink(%Draft{} = draft) do
+    draft.ink
+    |> Enum.sort_by(&elem(&1, 0))
+    |> Normalize.collect(fn {key, payload} -> ink_pair(draft, key, payload) end)
+    |> case do
+      {:ok, pairs} -> {:ok, Map.new(pairs)}
+      {:error, errors} -> {:error, errors}
+    end
+  end
+
+  defp ink_pair(draft, key, payload) do
+    with {:ok, _question} <- question(draft, key),
+         {:ok, ink} <- capture(payload, key) do
+      {:ok, [{key, Ink.to_payload(ink)}]}
+    end
+  end
+
+  defp cast_ink(draft, ink) do
+    ink
+    |> Enum.sort_by(&elem(&1, 0))
+    |> Normalize.collect(fn {key, payload} -> ink_pair(draft, key, payload) end)
+    |> case do
+      {:ok, pairs} -> {:ok, Map.new(pairs)}
+      {:error, errors} -> {:error, errors}
+    end
+  end
+
+  defp capture(payload, key) when is_map(payload) do
+    case Ink.from_payload(payload) do
+      {:ok, ink} -> {:ok, ink}
+      {:error, [{_field, error} | _rest]} -> {:error, [{key, error}]}
+    end
+  end
+
+  defp capture(_payload, key) do
+    {:error, [{key, {"is not the %{shape} of canon-v1 §6.7", [shape: "h, strokes, w"]}}]}
   end
 
   # --- scope -----------------------------------------------------------------

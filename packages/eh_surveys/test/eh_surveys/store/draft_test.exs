@@ -274,4 +274,87 @@ defmodule EhSurveys.Store.DraftTest do
     assert loaded.outcomes == %{}
     assert %FieldType.Boolean{} = loaded.questions["agree"].type
   end
+
+  describe "signature geometry" do
+    test "is written into the state and read back through EhSurveys.Ink" do
+      definition = published()
+      draft = Fixtures.draft(definition)
+      {:ok, signed} = Draft.put_ink(draft, "sign", Fixtures.ink(), now: draft.updated_at)
+
+      row = row!(signed)
+
+      assert row.state["ink"] == %{"sign" => Fixtures.ink()}
+      assert row.state["outcomes"]["sign"] == "answered"
+
+      assert {:ok, read} = Row.from_row(row, definition)
+      assert read.ink == signed.ink
+    end
+
+    test "absent from a state means no ink, which is what an older row holds" do
+      definition = published()
+      row = row!(Fixtures.draft(definition))
+      without = %{row | state: Map.delete(row.state, "ink")}
+
+      assert {:ok, read} = Row.from_row(without, definition)
+      assert read.ink == %{}
+    end
+
+    test "a state whose ink is not a map is refused rather than half-read" do
+      definition = published()
+      row = row!(Fixtures.draft(definition))
+
+      assert {:error, [state: {message, opts}]} =
+               Row.from_row(%{row | state: Map.put(row.state, "ink", "scribble")}, definition)
+
+      assert message =~ "which is not a map of captures"
+      assert opts[:member] == "ink"
+    end
+
+    test "geometry that is not a capture is refused, on the way out and on the way in" do
+      definition = published()
+      draft = Fixtures.draft(definition)
+
+      # The struct is public, so a caller can put anything in `ink`.
+      assert {:error, [{"sign", {message, _opts}}]} =
+               Row.to_row(%{draft | ink: %{"sign" => "scribble"}})
+
+      assert message =~ "is not the"
+
+      assert {:error, [{"sign", {message, opts}}]} =
+               Row.to_row(%{
+                 draft
+                 | ink: %{"sign" => %{"h" => 1, "strokes" => [[[0.0, 9.0]]], "w" => 1}}
+               })
+
+      assert message =~ "coordinate outside"
+      assert opts[:range] == "0..1"
+
+      row = row!(draft)
+
+      assert {:error, [{"sign", {message, _opts}}]} =
+               Row.from_row(%{row | state: Map.put(row.state, "ink", %{"sign" => 7})}, definition)
+
+      assert message =~ "is not the"
+    end
+
+    test "ink for something that is not a question of this definition is refused" do
+      definition = published()
+      draft = Fixtures.draft(definition)
+
+      assert {:error, [{"elsewhere", {message, _opts}}]} =
+               Row.to_row(%{draft | ink: %{"elsewhere" => Fixtures.ink()}})
+
+      assert message =~ "is not a question of"
+
+      row = row!(draft)
+
+      assert {:error, [{"elsewhere", {message, _opts}}]} =
+               Row.from_row(
+                 %{row | state: Map.put(row.state, "ink", %{"elsewhere" => Fixtures.ink()})},
+                 definition
+               )
+
+      assert message =~ "is not a question of"
+    end
+  end
 end

@@ -104,6 +104,7 @@ defmodule EhSurveys.Store.Conformance do
     {"a record with no successor has none", :record_no_successor},
     {"withdrawal changes a plain record and refuses a sealed one", :record_withdraw},
     {"a draft round-trips, holding an answer of every type", :draft_round_trip},
+    {"a draft holds signature geometry, and a refusal clears it", :draft_ink},
     {"a stale write cannot overwrite a newer fill", :draft_stale},
     {"two writers from one loaded draft: one wins, one is told", :draft_concurrent},
     {"updating a draft that was never stored is a validation error", :draft_unstored},
@@ -575,6 +576,36 @@ defmodule EhSurveys.Store.Conformance do
 
     ensure!(drafts(ctx, :delete_draft, ["fill-1"]) == :ok, "deleting a stored draft must succeed")
     error!(drafts(ctx, :fetch_draft, ["fill-1"]), :not_found)
+  end
+
+  # A signature drawn halfway through a fill is work the draft keeps, so `ink`
+  # is part of the state a store round-trips — and it is a separate check
+  # because it is a separate way to get it wrong: the answers can survive
+  # perfectly while the geometry is dropped, and the fill then cannot be
+  # completed at all (`canon-v1` §6.6.4).
+  defp run(:draft_ink, ctx) do
+    definition = published!(ctx, slug: "inkable")
+    draft = Fixtures.draft(definition, id: "fill-ink")
+
+    {:ok, signed} = Draft.put_ink(draft, "sign", Fixtures.ink(), now: draft.updated_at)
+    stored = ok!(drafts(ctx, :insert_draft, [signed]))
+
+    same!(stored.ink, signed.ink, "a stored draft must come back holding its geometry")
+    same!(stored.outcomes["sign"], :answered, "signing must record the outcome beside the ink")
+
+    fetched = ok!(drafts(ctx, :fetch_draft, ["fill-ink"]))
+    same!(fetched.ink, signed.ink, "a write must return what the next read returns")
+
+    {:ok, declined} = Draft.put_outcome(fetched, "sign", :refused, now: fetched.updated_at)
+    updated = ok!(drafts(ctx, :update_draft, [declined]))
+
+    same!(updated.ink, %{}, "declining after signing must leave no geometry behind")
+
+    same!(
+      ok!(drafts(ctx, :fetch_draft, ["fill-ink"])).ink,
+      %{},
+      "a cleared capture must stay cleared through a read"
+    )
   end
 
   defp run(:draft_stale, ctx) do

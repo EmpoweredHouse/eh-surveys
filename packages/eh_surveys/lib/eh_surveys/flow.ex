@@ -61,6 +61,7 @@ defmodule EhSurveys.Flow do
   alias EhSurveys.Flow.Expr
   alias EhSurveys.Flow.Graph
   alias EhSurveys.Flow.Node
+  alias EhSurveys.Flow.Position
   alias EhSurveys.Flow.Step
   alias EhSurveys.Flow.Traversal
   alias EhSurveys.Gate
@@ -72,8 +73,31 @@ defmodule EhSurveys.Flow do
   # can be a statement under another spelling.
   @statement "statement"
 
+  # The specification this module implements, as a stored record names it
+  # (`canon-v1` §6.3). It is a constant rather than a configuration: a change
+  # is `flow-v2`, with its own module and its own vector set.
+  @version "flow-v1"
+
   @typedoc "An error in the shape a changeset uses."
   @type error :: Graph.error()
+
+  @doc """
+  The flow specification this module implements.
+
+  A record names the version its path was produced under, and §11.3 obliges a
+  reader to apply the version the record names — so this is the string that
+  goes into `submissions.flow_version` and, from `:sealed` up, into the payload
+  (`canon-v1` §6.3). `EhSurveys.Canonical.V1.canon_version/0` is its
+  counterpart for the encoding.
+
+  ## Examples
+
+      iex> EhSurveys.Flow.version()
+      "flow-v1"
+
+  """
+  @spec version() :: String.t()
+  def version, do: @version
 
   @doc """
   Compiles a graph from `:entry` and `:nodes`, or returns every reason it is
@@ -137,9 +161,62 @@ defmodule EhSurveys.Flow do
         }) :: {:ok, Traversal.t()} | {:error, [error()]}
   def traverse(%Graph{} = graph, answers, outcomes)
       when is_map(answers) and is_map(outcomes) do
+    with {:ok, position} <- walk_from_entry(graph, answers, outcomes, :complete) do
+      Position.traversal(position)
+    end
+  end
+
+  @doc """
+  Walks as far as the recorded outcomes reach, and says what is being asked
+  next.
+
+  `traverse/3` is the question a finished fill asks — what path did these
+  answers produce — and it gives every reached node an outcome, so a node
+  nobody has answered yet comes back `:skipped`. Halfway through a fill that is
+  wrong: the respondent has not passed the question over, they have not got to
+  it. So this walks the same graph under the same rules and **stops** at the
+  first reached node with no recorded outcome, returning an
+  `EhSurveys.Flow.Position`.
+
+  Everything else is `traverse/3`'s: the same three-valued evaluator, the same
+  first-match edge selection (§5.5), the same refusal of a `:blocking` node
+  recorded as skipped and of a `statement` recorded as anything but presented.
+  A statement is **not** presented automatically here — it is a node the
+  respondent has to be shown, so the fill stops at it until something records
+  that it was.
+
+  There is no cursor: the steps are recomputed from the entry every time, which
+  is what makes a changed branching answer reroute the fill rather than leave a
+  stale path behind. `EhSurveys.Flow.Position` says what that costs and buys.
+
+  ## Examples
+
+      iex> alias EhSurveys.Flow
+      iex> {:ok, graph} = Flow.compile(%{entry: "a", nodes: %{
+      ...>   "a" => %{type: "boolean", edges: [
+      ...>     %{guard: ["eq", "a", false], target: {:terminal, "bypassed"}},
+      ...>     %{target: {:node, "b"}}]},
+      ...>   "b" => %{edges: [%{target: {:terminal, "done"}}]}}})
+      iex> {:ok, position} = Flow.advance(graph, %{"a" => true}, %{"a" => :answered})
+      iex> {position.next, Enum.map(position.steps, & &1.question)}
+      {{:question, "b"}, ["a"]}
+      iex> {:ok, position} = Flow.advance(graph, %{"a" => false}, %{"a" => :answered})
+      iex> position.next
+      {:terminal, "bypassed"}
+
+  """
+  @spec advance(Graph.t(), %{optional(String.t()) => term()}, %{
+          optional(String.t()) => Outcome.t()
+        }) :: {:ok, Position.t()} | {:error, [error()]}
+  def advance(%Graph{} = graph, answers, outcomes)
+      when is_map(answers) and is_map(outcomes) do
+    walk_from_entry(graph, answers, outcomes, :incremental)
+  end
+
+  defp walk_from_entry(graph, answers, outcomes, mode) do
     with :ok <- known_keys(graph, answers, outcomes),
          :ok <- known_outcomes(outcomes) do
-      walk(graph, graph.entry, answers, outcomes, [], %{})
+      walk(graph, graph.entry, answers, outcomes, [], %{}, mode)
     end
   end
 
@@ -170,14 +247,23 @@ defmodule EhSurveys.Flow do
     if errors == [], do: :ok, else: {:error, errors}
   end
 
-  defp walk(graph, key, answers, outcomes, path, recorded) do
+  defp walk(graph, key, answers, outcomes, path, recorded, mode) do
     node = Map.fetch!(graph.nodes, key)
-    outcome = outcome(node, answers, outcomes)
 
-    case outcome_errors(node, outcome) ++ missing_answer(node, outcome, answers) do
-      [] -> advance(graph, node, outcome, answers, outcomes, path, recorded)
-      errors -> {:error, errors}
+    case outcome(node, answers, outcomes, mode) do
+      :none ->
+        {:ok, position(graph, path, {:question, key}, recorded)}
+
+      outcome ->
+        case outcome_errors(node, outcome) ++ missing_answer(node, outcome, answers) do
+          [] -> step(graph, node, outcome, answers, outcomes, path, recorded, mode)
+          errors -> {:error, errors}
+        end
     end
+  end
+
+  defp position(graph, path, next, recorded) do
+    %Position{steps: Enum.reverse(path), next: next, answers: prune(graph, recorded)}
   end
 
   defp missing_answer(%Node{key: key, type: type}, :answered, answers)
@@ -189,28 +275,28 @@ defmodule EhSurveys.Flow do
 
   defp missing_answer(_node, _outcome, _answers), do: []
 
-  defp advance(graph, node, outcome, answers, outcomes, path, recorded) do
+  defp step(graph, node, outcome, answers, outcomes, path, recorded, mode) do
     recorded = record(recorded, node, outcome, answers)
     edge = select(node.edges, recorded)
     path = [%Step{question: node.key, edge: edge.ordinal, outcome: outcome} | path]
 
     case edge.target do
       {:terminal, terminal} ->
-        {:ok,
-         %Traversal{path: Enum.reverse(path), terminal: terminal, answers: prune(graph, recorded)}}
+        {:ok, position(graph, path, {:terminal, terminal}, recorded)}
 
       {:node, next} ->
-        walk(graph, next, answers, outcomes, path, recorded)
+        walk(graph, next, answers, outcomes, path, recorded, mode)
     end
   end
 
   # §6.1.2: the outcome is determined *before* the outgoing edges are
   # evaluated, which is what makes a node's own answer available to its own
   # guards — the ordinary case, per §4.2.3.
-  defp outcome(%Node{key: key, type: type}, answers, outcomes) do
+  defp outcome(%Node{key: key, type: type}, answers, outcomes, mode) do
     cond do
       Map.has_key?(outcomes, key) -> Map.fetch!(outcomes, key)
       Map.has_key?(answers, key) -> :answered
+      mode == :incremental -> :none
       type == @statement -> :presented
       true -> :skipped
     end

@@ -31,10 +31,13 @@ defmodule EhSurveys.Access.Invitation do
 
   `:open_draft`, `:continue_draft` and `:complete` — the actions of filling
   something in, which is what an invitation invites somebody to do. It refuses
-  `:correct`, `:read` and `:export_evidence` for the reason
+  everything else, including the three authoring actions, for the reason
   `EhSurveys.Access.Public` refuses them: those are a different authority, and
   a link in an email is not how a host decides who may supersede a signed
-  record or read everybody's answers.
+  record, read everybody's answers or publish a form.
+
+  It refuses by allow-list, so an action added later is refused here without
+  this file being edited.
 
   ## A use is spent per authorisation
 
@@ -45,8 +48,10 @@ defmodule EhSurveys.Access.Invitation do
   do" a number the host chose rather than a consequence of how many times the
   library happens to ask.
 
-  A host driving a whole fill from one authorisation is `M19`'s `Runner`, which
-  holds the grant across the fill and does not ask again.
+  A host driving a whole fill from one authorisation is `EhSurveys.Runner`,
+  which holds the grant across the fill and does not ask again;
+  `EhSurveys.Fill` asks once per durable operation, which is what a link good
+  for one page load rather than one fill means.
 
   ## Examples
 

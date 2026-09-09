@@ -1,0 +1,293 @@
+defmodule EhSurveys.Web.ParityTest do
+  @moduledoc """
+  The same scenario, run through the Elixir API and through the router, with
+  what came out compared.
+
+  This is the check ADR 0019 asks for, and it is the only thing that keeps two
+  surfaces over one domain from drifting apart. The comparison is on the
+  *records*, not on the two response shapes: what a route returns is a
+  rendering, and what matters is that the thing that ended up in the store is
+  the same thing either way — same path, same answers, same questions, same
+  bytes, same digest.
+  """
+
+  use EhSurveys.Web.Case, async: true
+
+  alias EhSurveys.Authoring
+  alias EhSurveys.Fill
+  alias EhSurveys.MemoryStore
+  alias EhSurveys.Submission
+
+  # Everything about the two runs that is not the surface is held fixed, so a
+  # difference between them can only be the surface. The moments included: a
+  # record carries `submitted_at`, and two runs a millisecond apart would
+  # differ for a reason that is not the point.
+  @submitted_at ~U[2026-09-07 08:30:00.123Z]
+  @received_at ~U[2026-09-07 08:30:01.000Z]
+
+  defp elixir_opts(mount) do
+    mount
+    |> Keyword.drop([:mint_id, :ttl])
+    |> Keyword.merge(
+      context: :elixir,
+      config: EhSurveys.Config.resolve(access: EhSurveys.Web.TestAccess.Everything)
+    )
+  end
+
+  # Each run gets its own store: they author the same slug, and the second
+  # would otherwise meet the first's published version.
+  defp fresh(mount) do
+    {:ok, table} = MemoryStore.start_link()
+    Keyword.put(mount, :table, table)
+  end
+
+  defp through_elixir(mount) do
+    opts = elixir_opts(mount)
+
+    {:ok, _draft} = Authoring.create_definition(definition_body(), opts)
+    {:ok, _published, []} = Authoring.publish_definition("intake", 1, opts)
+
+    fill = Keyword.merge(opts, id: "e_draft", ttl: {:hours, 2}, device_ref: "tablet_3")
+    {:ok, _descriptor} = Fill.open("intake", fill)
+
+    {:ok, _d} = Fill.answer("e_draft", "consent", true, opts)
+    {:ok, _d} = Fill.outcome("e_draft", "terms", :presented, opts)
+    {:ok, _d} = Fill.answer("e_draft", "colour", "red", opts)
+    {:ok, _d} = Fill.sign("e_draft", "sign", ink(), opts)
+
+    {:ok, record} =
+      Fill.complete(
+        "e_draft",
+        Keyword.merge(opts,
+          id: "e_record",
+          signer_role: "subject",
+          submitted_at: @submitted_at,
+          received_at: @received_at
+        )
+      )
+
+    record
+  end
+
+  defp through_http(mount) do
+    # The router mints ids and stamps the moments, so both are pinned to the
+    # Elixir run's: everything else about the two runs is already identical.
+    mount =
+      mount
+      |> Keyword.merge(
+        mint_id: minting(["h_draft", "h_record"]),
+        config: EhSurveys.Config.resolve(access: EhSurveys.Web.TestAccess.Everything),
+        submitted_at: @submitted_at,
+        received_at: @received_at
+      )
+
+    %{status: 201} = call(mount, :post, "/definitions", definition_body())
+    %{status: 200} = call(mount, :post, "/definitions/intake/1/publish")
+
+    %{status: 201, body: %{"draft_id" => id}} =
+      call(mount, :post, "/definitions/intake/fills", %{"device_ref" => "tablet_3"})
+
+    %{status: 200} =
+      call(mount, :post, "/fills/#{id}/answers", %{"question" => "consent", "value" => true})
+
+    %{status: 200} =
+      call(mount, :post, "/fills/#{id}/outcomes", %{
+        "question" => "terms",
+        "outcome" => "presented"
+      })
+
+    %{status: 200} =
+      call(mount, :post, "/fills/#{id}/answers", %{"question" => "colour", "value" => "red"})
+
+    %{status: 200} =
+      call(mount, :post, "/fills/#{id}/signatures", %{"question" => "sign", "ink" => ink()})
+
+    %{status: 201, body: body} =
+      call(mount, :post, "/fills/#{id}/complete", %{"signer_role" => "subject"})
+
+    {:ok, record} = MemoryStore.fetch_submission(body["id"], mount)
+    record
+  end
+
+  defp call(mount, method, path, body \\ nil) do
+    request(mount, method, path, body, [{"x-actor", "author"}])
+  end
+
+  defp drain(acc) do
+    receive do
+      {:asked, action, reference} -> drain([{action, reference} | acc])
+    after
+      0 -> Enum.reverse(acc)
+    end
+  end
+
+  defp minting(ids) do
+    counter = :counters.new(1, [])
+
+    fn ->
+      :counters.add(counter, 1, 1)
+      Enum.at(ids, :counters.get(counter, 1) - 1)
+    end
+  end
+
+  describe "the same scenario through both surfaces" do
+    test "produces the same record, byte for byte", %{mount: mount} do
+      elixir = through_elixir(fresh(mount))
+      http = through_http(fresh(mount))
+
+      # The identifiers differ because the host minted them, and everything
+      # else about the record is the same fill.
+      assert Submission.id(elixir) == "e_record"
+      assert Submission.id(http) == "h_record"
+
+      assert Submission.answers(elixir) == Submission.answers(http)
+      assert Submission.path(elixir) == Submission.path(http)
+      assert Submission.questions(elixir) == Submission.questions(http)
+      assert Submission.ink(elixir) == Submission.ink(http)
+      assert Submission.context(elixir) == Submission.context(http)
+      assert Submission.versions(elixir) == Submission.versions(http)
+
+      # The two that would catch anything the six above missed.
+      assert Submission.bytes(elixir) == Submission.bytes(http)
+      assert Submission.digest(elixir) == Submission.digest(http)
+
+      assert Submission.verify(elixir) == :ok
+      assert Submission.verify(http) == :ok
+    end
+
+    test "and the same definition, checksum included", %{mount: mount} do
+      by_elixir = fresh(mount)
+      by_http = fresh(mount)
+
+      _elixir = through_elixir(by_elixir)
+      _http = through_http(by_http)
+
+      {:ok, from_elixir} = MemoryStore.fetch_definition("intake", 1, by_elixir)
+      {:ok, from_http} = MemoryStore.fetch_definition("intake", 1, by_http)
+
+      # `published_at` is the only member that is a moment nobody pinned.
+      assert Map.drop(Map.from_struct(from_elixir), [:published_at]) ==
+               Map.drop(Map.from_struct(from_http), [:published_at])
+
+      assert from_elixir.checksum == from_http.checksum
+    end
+  end
+
+  describe "the router adds no capability the Elixir API lacks" do
+    test "every route is one call to Authoring or Fill" do
+      # Read from the router's own source: a route that reached past the two
+      # domain modules would be the drift this test exists to catch, and it
+      # would be invisible to any assertion about a response.
+      source = File.read!(Path.join(__DIR__, "../lib/eh_surveys/web/router.ex"))
+
+      called =
+        Regex.scan(~r/(?:Authoring|Fill)\.([a-z_]+)\(/, source)
+        |> Enum.map(&List.last/1)
+        # `Authoring.error()` is a type, not a call.
+        |> Enum.reject(&(&1 == "error"))
+        |> Enum.uniq()
+        |> Enum.sort()
+
+      assert called == ~w(
+               answer
+               complete
+               correct
+               create_definition
+               delete_definition
+               descriptor
+               open
+               outcome
+               publish_definition
+               sign
+               update_definition
+             )
+
+      # And nothing else in the library is reached for. `EhSurveys.Store` and
+      # `EhSurveys.Draft` are behind those two on purpose: a route calling a
+      # store directly would be a route with no authorisation in front of it.
+      refute source =~ ~r/\bStore\.[a-z_]+\(/
+      refute source =~ ~r/\bDraft\.[a-z_]+\(/
+      refute source =~ ~r/\bRunner\.[a-z_]+\(/
+    end
+
+    test "and every route asks one of the library's nine actions", %{mount: mount} do
+      # Recorded from a real run rather than read out of the source: what a
+      # route asks is what its `Access` adapter was asked, and an action the
+      # library does not know would have been refused before the adapter saw it
+      # (`EhSurveys.Access` checks the action first).
+      defmodule Recording do
+        @moduledoc false
+        @behaviour EhSurveys.Access
+
+        @impl EhSurveys.Access
+        def authorize({action, reference}, _context) do
+          send(self(), {:asked, action, reference})
+          EhSurveys.Grant.new(identity_method: "staff_sso", operator_ref: "staff_7")
+        end
+      end
+
+      mount =
+        mount
+        |> fresh()
+        |> Keyword.merge(
+          mint_id: minting(["h_draft", "h_record", "h_draft_2", "h_record_2"]),
+          config: EhSurveys.Config.resolve(access: Recording)
+        )
+
+      %{status: 201} = call(mount, :post, "/definitions", definition_body())
+      %{status: 200} = call(mount, :patch, "/definitions/intake/1", %{"assurance" => "plain"})
+      %{status: 200} = call(mount, :post, "/definitions/intake/1/publish")
+      %{status: 201} = call(mount, :post, "/definitions/intake/fills", %{})
+      %{status: 200} = call(mount, :get, "/fills/h_draft")
+
+      %{status: 200} =
+        call(mount, :post, "/fills/h_draft/answers", %{"question" => "consent", "value" => false})
+
+      %{status: 201} = call(mount, :post, "/fills/h_draft/complete", %{})
+
+      %{status: 201} = call(mount, :post, "/definitions/intake/fills", %{})
+
+      %{status: 200} =
+        call(mount, :post, "/fills/h_draft_2/answers", %{
+          "question" => "consent",
+          "value" => false
+        })
+
+      %{status: 201} =
+        call(mount, :post, "/submissions/h_record/corrections", %{
+          "draft_id" => "h_draft_2",
+          "reason" => "a correction"
+        })
+
+      %{status: 201} = call(mount, :post, "/definitions", definition_body(%{"slug" => "spare"}))
+      %{status: 204} = call(mount, :delete, "/definitions/spare/1")
+
+      asked = drain([])
+
+      assert Enum.uniq(Enum.map(asked, &elem(&1, 0))) |> Enum.sort() == [
+               :complete,
+               :continue_draft,
+               :correct,
+               :create_definition,
+               :edit_definition,
+               :open_draft,
+               :publish_definition
+             ]
+
+      # Every one of them is one the library knows, which is what makes the
+      # adapter reachable at all.
+      for {action, _reference} <- asked, do: assert(action in EhSurveys.Access.actions())
+
+      # And each names the thing the route was about: a slug for the four that
+      # name a definition, and the host's own identifier for the rest.
+      assert {:create_definition, "intake"} in asked
+      assert {:open_draft, "intake"} in asked
+      assert {:continue_draft, "h_draft"} in asked
+      assert {:complete, "h_draft"} in asked
+      assert {:correct, "h_record"} in asked
+
+      # Not the router's business, and never asked by it.
+      refute Enum.any?(asked, &(elem(&1, 0) in [:read, :export_evidence]))
+    end
+  end
+end

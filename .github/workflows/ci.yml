@@ -112,6 +112,32 @@ jobs:
         env:
           NEUTRALITY_DENYLIST: ${{ runner.temp }}/neutrality-denylist.txt
 
+  # The third optional package. No database and no server — the router is
+  # mounted in a test conn — so this job is the package's own gates and
+  # nothing else.
+  web:
+    name: web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with: { elixir-version: "1.18", otp-version: "27" }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            packages/eh_surveys_web/deps
+            packages/eh_surveys_web/_build
+            packages/eh_surveys_web/priv/plts
+          # The core is a path dependency here too, and dialyxir keys the PLT
+          # on `mix.lock`, which a path dependency's source changes do not
+          # touch. Hashing the core's source into the key is what stops a stale
+          # PLT reporting a module it has never seen as undefined. The core's
+          # test support is compiled into this package's test build, so it is
+          # hashed as well.
+          key: web-27-1.18-${{ hashFiles('packages/eh_surveys_web/mix.lock', 'packages/eh_surveys/lib/**/*.ex', 'packages/eh_surveys/test/support/**/*.ex', 'packages/eh_surveys/mix.exs') }}
+          restore-keys: web-27-1.18-
+      - run: ./scripts/web.sh
+
   postgres:
     name: postgres ${{ matrix.postgres }} (elixir ${{ matrix.elixir }})
     runs-on: ubuntu-latest
