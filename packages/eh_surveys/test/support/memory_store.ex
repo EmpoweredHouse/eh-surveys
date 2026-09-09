@@ -11,12 +11,14 @@ defmodule EhSurveys.MemoryStore do
   # exist and why exactly one of two concurrent draft writers wins.
 
   @behaviour EhSurveys.DraftStore
+  @behaviour EhSurveys.InvitationStore
   @behaviour EhSurveys.Store
 
   alias EhSurveys.Definition
+  alias EhSurveys.Invitation
   alias EhSurveys.Store
 
-  @empty %{definitions: %{}, submissions: %{}, drafts: %{}}
+  @empty %{definitions: %{}, submissions: %{}, drafts: %{}, invitations: %{}}
 
   @spec start_link(keyword()) :: Agent.on_start()
   def start_link(_opts \\ []), do: Agent.start_link(fn -> @empty end)
@@ -157,7 +159,8 @@ defmodule EhSurveys.MemoryStore do
     write(opts, fn state ->
       with {:ok, definition} <- stored_definition(state, submission, opts),
            {:ok, rows} <- to_submission_rows(submission, definition, opts),
-           :ok <- linkable(state, rows) do
+           :ok <- linkable(state, rows),
+           :ok <- unanswered(state, rows) do
         case state.submissions[rows.id] do
           nil ->
             {read_submission(rows, definition, opts), put_in(state.submissions[rows.id], rows)}
@@ -246,6 +249,20 @@ defmodule EhSurveys.MemoryStore do
       true ->
         :ok
     end
+  end
+
+  # One slot per definition slug, held by whichever record claimed it first. A
+  # record with no key claims nothing.
+  defp unanswered(_state, %{dedup_key: nil}), do: :ok
+
+  defp unanswered(state, rows) do
+    taken =
+      Enum.any?(state.submissions, fn {id, stored} ->
+        id != rows.id and stored.dedup_key == rows.dedup_key and
+          stored.definition_slug == rows.definition_slug
+      end)
+
+    if taken, do: conflict(:already_answered), else: :ok
   end
 
   defp stored_definition(state, submission, opts) do
@@ -400,6 +417,85 @@ defmodule EhSurveys.MemoryStore do
       {:ok, draft} -> {:ok, draft}
       {:error, errors} -> {:error, {:validation, errors}}
     end
+  end
+
+  # --- invitations -----------------------------------------------------------
+
+  @impl EhSurveys.InvitationStore
+  def put_invitation(%Invitation{} = invitation, opts) do
+    case Invitation.errors(invitation) do
+      [] ->
+        write(opts, fn state ->
+          if Map.has_key?(state.invitations, invitation.id) do
+            {conflict(:content_differs), state}
+          else
+            {{:ok, invitation}, put_in(state.invitations[invitation.id], invitation)}
+          end
+        end)
+
+      errors ->
+        validation(errors)
+    end
+  end
+
+  @impl EhSurveys.InvitationStore
+  def fetch_invitation(id, opts) do
+    read(opts, fn state ->
+      case state.invitations[id] do
+        nil -> {:error, :not_found}
+        invitation -> {:ok, invitation}
+      end
+    end)
+  end
+
+  @impl EhSurveys.InvitationStore
+  def redeem_invitation(token, %DateTime{} = now, opts) when is_binary(token) do
+    hash = Invitation.token_hash(token)
+
+    write(opts, fn state ->
+      case Enum.find(state.invitations, fn {_id, stored} -> stored.token_hash == hash end) do
+        nil ->
+          {{:error, :not_found}, state}
+
+        {id, invitation} ->
+          case Invitation.redeem(invitation, now) do
+            {:ok, grant, spent} ->
+              {{:ok, grant, spent}, put_in(state.invitations[id], spent)}
+
+            {:error, reason} when is_atom(reason) ->
+              {conflict(reason), state}
+
+            {:error, errors} ->
+              {validation(errors), state}
+          end
+      end
+    end)
+  end
+
+  @impl EhSurveys.InvitationStore
+  def revoke_invitation(id, %DateTime{} = at, opts) do
+    write(opts, fn state ->
+      case state.invitations[id] do
+        nil ->
+          {{:error, :not_found}, state}
+
+        invitation ->
+          revoked = Invitation.revoke(invitation, at)
+          {{:ok, revoked}, put_in(state.invitations[id], revoked)}
+      end
+    end)
+  end
+
+  @impl EhSurveys.InvitationStore
+  def delete_expired_invitations(%DateTime{} = at, opts) do
+    write(opts, fn state ->
+      {expired, live} =
+        Map.split_with(state.invitations, fn {_id, invitation} ->
+          DateTime.compare(invitation.expires_at, at) != :gt
+        end)
+
+      {{:ok, map_size(expired)}, %{state | invitations: live}}
+    end)
   end
 
   # --- the agent -------------------------------------------------------------

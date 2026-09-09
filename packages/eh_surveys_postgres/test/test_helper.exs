@@ -29,14 +29,14 @@ defmodule EhSurveys.Postgres.TestSchema do
     @moduledoc false
     use Ecto.Migration
 
-    def up, do: EhSurveys.Migration.up(version: 1, prefix: prefix() || "public")
+    def up, do: EhSurveys.Migration.up(prefix: prefix() || "public")
     def down, do: EhSurveys.Migration.down(version: 0, prefix: prefix() || "public")
   end
 
   @doc "Creates and migrates a fresh schema, and removes it when the test ends."
   @spec setup(function()) :: String.t()
   def setup(on_exit) do
-    prefix = "m17_#{System.unique_integer([:positive])}"
+    prefix = "eh_test_#{System.unique_integer([:positive])}"
 
     Ecto.Adapters.SQL.query!(Repo, ~s(CREATE SCHEMA "#{prefix}"), [])
     on_exit.(fn -> Ecto.Adapters.SQL.query!(Repo, ~s(DROP SCHEMA "#{prefix}" CASCADE), []) end)

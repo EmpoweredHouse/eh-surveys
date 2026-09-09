@@ -52,10 +52,12 @@ defmodule EhSurveys.Postgres.Store do
   """
 
   @behaviour EhSurveys.DraftStore
+  @behaviour EhSurveys.InvitationStore
   @behaviour EhSurveys.Store
 
   alias EhSurveys.Definition
   alias EhSurveys.Draft
+  alias EhSurveys.Invitation
   alias EhSurveys.Postgres.Json
   alias EhSurveys.Store
   alias EhSurveys.Submission
@@ -66,7 +68,7 @@ defmodule EhSurveys.Postgres.Store do
   @submission_columns ~w(id definition_id definition_slug definition_version assurance
     state subject_ref operator_ref device_ref scope channel identity_method signer_role
     submitted_at received_at supersedes_id superseded_reason signed_payload
-    canon_version flow_version)
+    canon_version flow_version dedup_key)
 
   @draft_columns ~w(id definition_id subject_ref operator_ref device_ref scope
     state lock_version started_at updated_at expires_at)
@@ -608,7 +610,8 @@ defmodule EhSurveys.Postgres.Store do
           rows.superseded_reason,
           rows.signed_payload,
           rows.canon_version,
-          rows.flow_version
+          rows.flow_version,
+          rows.dedup_key
         ]
       )
 
@@ -713,7 +716,8 @@ defmodule EhSurveys.Postgres.Store do
       superseded_reason,
       signed_payload,
       canon_version,
-      flow_version
+      flow_version,
+      dedup_key
     ] = row
 
     %{
@@ -736,6 +740,7 @@ defmodule EhSurveys.Postgres.Store do
       signed_payload: signed_payload,
       canon_version: canon_version,
       flow_version: flow_version,
+      dedup_key: dedup_key,
       path: read_path(ctx, id),
       answers: read_answers(ctx, id),
       ink: read_ink(ctx, id),
@@ -1039,6 +1044,241 @@ defmodule EhSurveys.Postgres.Store do
     )
   end
 
+  # --- invitations -----------------------------------------------------------
+
+  @invitation_columns ~w(id definition_slug definition_version token_hash subject_ref
+    operator_ref identity_method scope one_per one_per_key max_uses uses_remaining
+    created_at expires_at revoked_at)
+
+  @impl EhSurveys.InvitationStore
+  def put_invitation(%Invitation{} = invitation, opts) do
+    with {:ok, ctx} <- context(opts),
+         {:ok, values} <- invitation_values(invitation) do
+      transaction(ctx, fn ->
+        columns = Enum.join(@invitation_columns, ", ")
+        slots = Enum.map_join(1..length(@invitation_columns), ", ", &"$#{&1}")
+
+        ctx
+        |> query!(
+          "INSERT INTO #{table(ctx, "invitations")} (#{columns}) VALUES (#{slots})
+            ON CONFLICT DO NOTHING",
+          values
+        )
+        |> case do
+          %{num_rows: 0} -> rollback({:conflict, :content_differs})
+          _inserted -> read_invitation!(ctx, invitation.id)
+        end
+      end)
+    end
+  end
+
+  @impl EhSurveys.InvitationStore
+  def fetch_invitation(id, opts) do
+    with {:ok, ctx} <- context(opts) do
+      transaction(ctx, fn -> read_invitation!(ctx, id) end)
+    end
+  end
+
+  # One statement. The conditions that make an invitation good are in the
+  # `WHERE` clause rather than in a check before it, because two holders
+  # presenting the same one-use token at the same moment both pass a check and
+  # only one can win an `UPDATE`.
+  @impl EhSurveys.InvitationStore
+  def redeem_invitation(token, %DateTime{} = now, opts) when is_binary(token) do
+    with {:ok, ctx} <- context(opts) do
+      transaction(ctx, fn ->
+        hash = Invitation.token_hash(token)
+
+        ctx
+        |> query!(
+          "UPDATE #{table(ctx, "invitations")} SET uses_remaining = uses_remaining - 1
+            WHERE token_hash = $1 AND uses_remaining > 0 AND expires_at > $2
+              AND revoked_at IS NULL
+            RETURNING id",
+          [hash, now]
+        )
+        |> case do
+          %{rows: [[id]]} -> spent!(ctx, id)
+          %{num_rows: 0} -> rollback(unredeemable(ctx, hash, now))
+        end
+      end)
+    end
+  end
+
+  @impl EhSurveys.InvitationStore
+  def revoke_invitation(id, %DateTime{} = at, opts) do
+    with {:ok, ctx} <- context(opts) do
+      transaction(ctx, fn ->
+        ctx
+        |> query!(
+          "UPDATE #{table(ctx, "invitations")} SET revoked_at = $2
+            WHERE id = $1 AND revoked_at IS NULL",
+          [id, at]
+        )
+        |> case do
+          %{num_rows: 1} -> read_invitation!(ctx, id)
+          # Either it is already revoked — in which case the first moment is
+          # the fact and this call is somebody clicking twice — or there is no
+          # such invitation, which the read distinguishes.
+          %{num_rows: 0} -> read_invitation!(ctx, id)
+        end
+      end)
+    end
+  end
+
+  @impl EhSurveys.InvitationStore
+  def delete_expired_invitations(%DateTime{} = at, opts) do
+    with {:ok, ctx} <- context(opts) do
+      transaction(ctx, fn ->
+        query!(ctx, "DELETE FROM #{table(ctx, "invitations")} WHERE expires_at <= $1", [at]).num_rows
+      end)
+    end
+  end
+
+  # The row is read again rather than reconstructed from what was updated, so
+  # that a redemption returns what the next read returns like every other write.
+  defp spent!(ctx, id) do
+    invitation = read_invitation!(ctx, id)
+
+    case Invitation.grant(invitation) do
+      {:ok, grant} -> {:redeemed, grant, invitation}
+      {:error, errors} -> rollback({:validation, errors})
+    end
+  end
+
+  # The decrement said no; a second read says which of the three reasons it was.
+  # It is a read rather than a guess because "expired" and "already used" are
+  # different things to tell somebody holding a link.
+  defp unredeemable(ctx, hash, now) do
+    case query!(
+           ctx,
+           "SELECT revoked_at, expires_at, uses_remaining FROM #{table(ctx, "invitations")}
+             WHERE token_hash = $1",
+           [hash]
+         ).rows do
+      [] ->
+        :not_found
+
+      [[revoked_at, expires_at, uses_remaining]] ->
+        cond do
+          not is_nil(revoked_at) -> {:conflict, :revoked}
+          DateTime.compare(now, expires_at) != :lt -> {:conflict, :expired}
+          uses_remaining < 1 -> {:conflict, :exhausted}
+          true -> unexplained()
+        end
+    end
+  end
+
+  # The decrement matched nothing and the row says it should have. Reporting
+  # one of the three would be asserting something the row contradicts — a
+  # holder told their link is used up while it has a use left goes to support
+  # rather than back to the link — so this says what actually happened.
+  defp unexplained do
+    {:validation,
+     [
+       token: {"names an invitation whose stored state does not explain the refusal", []}
+     ]}
+  end
+
+  defp invitation_values(%Invitation{} = invitation) do
+    case Invitation.errors(invitation) do
+      [] ->
+        {one_per, one_per_key} = one_per(invitation.one_per)
+
+        with {:ok, scope} <- rows(EhSurveys.Store.Scope.encode(invitation.scope)) do
+          {:ok,
+           [
+             invitation.id,
+             invitation.definition_slug,
+             invitation.definition_version,
+             invitation.token_hash,
+             invitation.subject_ref,
+             invitation.operator_ref,
+             invitation.identity_method,
+             scope,
+             one_per,
+             one_per_key,
+             invitation.max_uses,
+             invitation.uses_remaining,
+             invitation.created_at,
+             invitation.expires_at,
+             invitation.revoked_at
+           ]}
+        end
+
+      errors ->
+        {:error, {:validation, errors}}
+    end
+  end
+
+  defp one_per(:none), do: {"none", nil}
+  defp one_per(:subject), do: {"subject", nil}
+  defp one_per({:key, digest}), do: {"key", digest}
+
+  defp read_invitation!(ctx, id) do
+    row =
+      case query!(
+             ctx,
+             "SELECT #{Enum.join(@invitation_columns, ", ")}
+               FROM #{table(ctx, "invitations")} WHERE id = $1",
+             [id]
+           ).rows do
+        [row] -> row
+        [] -> rollback(:not_found)
+      end
+
+    [
+      ^id,
+      definition_slug,
+      definition_version,
+      token_hash,
+      subject_ref,
+      operator_ref,
+      identity_method,
+      scope,
+      one_per,
+      one_per_key,
+      max_uses,
+      uses_remaining,
+      created_at,
+      expires_at,
+      revoked_at
+    ] = row
+
+    invitation = %Invitation{
+      id: id,
+      definition_slug: definition_slug,
+      definition_version: definition_version,
+      token_hash: token_hash,
+      subject_ref: subject_ref,
+      operator_ref: operator_ref,
+      identity_method: identity_method,
+      scope: decoded_scope!(scope),
+      one_per: stored_one_per(one_per, one_per_key),
+      max_uses: max_uses,
+      uses_remaining: uses_remaining,
+      created_at: created_at,
+      expires_at: expires_at,
+      revoked_at: revoked_at
+    }
+
+    case Invitation.errors(invitation) do
+      [] -> invitation
+      errors -> rollback({:validation, errors})
+    end
+  end
+
+  defp stored_one_per("none", _key), do: :none
+  defp stored_one_per("subject", _key), do: :subject
+  defp stored_one_per("key", key), do: {:key, key}
+
+  defp decoded_scope!(encoded) do
+    case EhSurveys.Store.Scope.decode(encoded) do
+      {:ok, scope} -> scope
+      {:error, error} -> rollback({:validation, [{:scope, error}]})
+    end
+  end
+
   # --- the plumbing ----------------------------------------------------------
 
   defp context(opts) do
@@ -1074,6 +1314,7 @@ defmodule EhSurveys.Postgres.Store do
 
     case ctx.repo.transaction(wrapped) do
       {:ok, {:published, definition, warnings}} -> {:ok, definition, warnings}
+      {:ok, {:redeemed, grant, invitation}} -> {:ok, grant, invitation}
       {:ok, value} -> {:ok, value}
       {:error, reason} -> {:error, reason}
     end
@@ -1186,7 +1427,10 @@ defmodule EhSurveys.Postgres.Store do
     cond do
       String.contains?(constraint, "supersedes_id") -> {:conflict, :already_superseded}
       String.contains?(constraint, "submissions_pkey") -> {:conflict, :content_differs}
+      String.contains?(constraint, "one_per") -> {:conflict, :already_answered}
       String.contains?(constraint, "definitions_slug_version") -> {:conflict, :content_differs}
+      String.contains?(constraint, "invitations_pkey") -> {:conflict, :content_differs}
+      String.contains?(constraint, "invitations_token_hash") -> {:conflict, :content_differs}
       true -> raise error
     end
   end

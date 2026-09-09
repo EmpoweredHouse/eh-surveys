@@ -13,19 +13,27 @@ defmodule EhSurveys.Config do
   `EhSurveys.Definition.publish/2` checks the keys a declared level needs at
   publication and refuses there.
 
-      config :eh_surveys, timestamp_client: MyApp.Timestamps
+      config :eh_surveys,
+        access: MyApp.SurveyAccess,
+        timestamp_client: MyApp.Timestamps
 
-  The values are modules implementing behaviours that land with the levels
+  `:access` is the one key whose absence is not merely a level this host has
+  not bought: with nothing configured, `EhSurveys.Access` refuses every action.
+  That is the deny-by-default of `docs/design.md` §3, and it is why `nil` here
+  means "no", never "yes".
+
+  The other values are modules implementing behaviours that land with the levels
   themselves — the timestamp client in `M30`, the qualified signer as a
-  documented seam. Nothing here calls them; this milestone only asks whether
-  they are present.
+  documented seam. Nothing here calls them; this module only asks whether they
+  are present.
   """
 
-  @keys [:timestamp_client, :qualified_signer]
+  @keys [:access, :timestamp_client, :qualified_signer]
 
-  defstruct timestamp_client: nil, qualified_signer: nil
+  defstruct access: nil, timestamp_client: nil, qualified_signer: nil
 
   @type t :: %__MODULE__{
+          access: module() | nil,
           timestamp_client: module() | nil,
           qualified_signer: module() | nil
         }
@@ -36,7 +44,7 @@ defmodule EhSurveys.Config do
   ## Examples
 
       iex> EhSurveys.Config.keys()
-      [:timestamp_client, :qualified_signer]
+      [:access, :timestamp_client, :qualified_signer]
 
   """
   @spec keys() :: [atom()]
@@ -54,7 +62,11 @@ defmodule EhSurveys.Config do
   ## Examples
 
       iex> EhSurveys.Config.resolve(timestamp_client: MyApp.Timestamps)
-      %EhSurveys.Config{timestamp_client: MyApp.Timestamps, qualified_signer: nil}
+      %EhSurveys.Config{
+        access: nil,
+        timestamp_client: MyApp.Timestamps,
+        qualified_signer: nil
+      }
 
   """
   @spec resolve(keyword()) :: t()

@@ -69,6 +69,32 @@ defmodule EhSurveys.Store.Scope do
   def tag, do: @tag
 
   @doc """
+  Whether a term is a scope this module could encode: a map, carrying only
+  data.
+
+  Public because a refusal is worth more early than late.
+  `EhSurveys.Grant` asks before a fill is opened, so a scope that could not be
+  stored is refused at authorisation rather than at the desk where the record
+  is written.
+
+  ## Examples
+
+      iex> EhSurveys.Store.Scope.data?(%{"tenant" => "acme"})
+      true
+
+      iex> EhSurveys.Store.Scope.data?(%{"who" => self()})
+      false
+
+      iex> EhSurveys.Store.Scope.data?("acme")
+      false
+
+  """
+  @spec data?(term()) :: boolean()
+  def data?(term) do
+    is_map(term) and not is_struct(term) and data_only(term) == :ok
+  end
+
+  @doc """
   Encodes a scope map, or `nil` for a fill that has none.
 
   Refuses anything that is not a map, and anything inside it that is not data.

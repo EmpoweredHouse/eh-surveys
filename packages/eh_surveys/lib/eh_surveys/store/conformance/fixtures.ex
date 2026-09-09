@@ -86,6 +86,9 @@ defmodule EhSurveys.Store.Conformance.Fixtures do
     * `:id` — the draft's identifier. Defaults to `"draft-1"`.
     * `:answers` — a map merged over the default answers, so a test can change
       one without restating fourteen.
+    * `:grant` — an `EhSurveys.Grant` to open the draft with. It supplies the
+      subject, the operator and the scope, so the three defaults below are
+      dropped when it is given: attribution is supplied once.
     * `:expires_at`, `:started_at`, `:subject_ref`, `:operator_ref`,
       `:device_ref`, `:scope` — passed through.
   """
@@ -93,18 +96,30 @@ defmodule EhSurveys.Store.Conformance.Fixtures do
   def draft(%Definition{} = definition, opts \\ []) do
     started_at = Keyword.get(opts, :started_at, ~U[2026-09-07 08:00:00.000000Z])
 
+    attribution =
+      case Keyword.get(opts, :grant) do
+        nil ->
+          %{
+            subject_ref: Keyword.get(opts, :subject_ref, "subject-1"),
+            operator_ref: Keyword.get(opts, :operator_ref, "operator-1"),
+            scope: Keyword.get(opts, :scope, %{"tenant" => "acme", "site" => 3})
+          }
+
+        grant ->
+          %{grant: grant}
+      end
+
     {:ok, draft} =
-      Draft.new(%{
-        id: Keyword.get(opts, :id, "draft-1"),
-        definition: definition,
-        questions: definition.questions,
-        started_at: started_at,
-        expires_at: Keyword.get(opts, :expires_at, DateTime.add(started_at, 7200, :second)),
-        subject_ref: Keyword.get(opts, :subject_ref, "subject-1"),
-        operator_ref: Keyword.get(opts, :operator_ref, "operator-1"),
-        device_ref: Keyword.get(opts, :device_ref, "device-1"),
-        scope: Keyword.get(opts, :scope, %{"tenant" => "acme", "site" => 3})
-      })
+      Draft.new(
+        Map.merge(attribution, %{
+          id: Keyword.get(opts, :id, "draft-1"),
+          definition: definition,
+          questions: definition.questions,
+          started_at: started_at,
+          expires_at: Keyword.get(opts, :expires_at, DateTime.add(started_at, 7200, :second)),
+          device_ref: Keyword.get(opts, :device_ref, "device-1")
+        })
+      )
 
     answers = Map.merge(answers(), Keyword.get(opts, :answers, %{}))
 
@@ -130,13 +145,29 @@ defmodule EhSurveys.Store.Conformance.Fixtures do
 
     * `:id` — the record's identifier. Defaults to `"record-1"`.
     * `:draft` — an existing draft to complete. Defaults to `draft/2`.
+    * `:grant` — the grant the fill was authorised with. It supplies
+      `identity_method`, so the default below is dropped when it is given, and
+      it opens the default draft too — attribution is supplied once, so a
+      record completed with a grant that did not open its draft is refused.
     * `:ink` — the §6.7 geometry map. Defaults to one stroke.
     * everything `EhSurveys.Submission.complete/2` takes.
   """
   @spec record(Definition.t(), keyword()) :: Submission.t()
   def record(%Definition{} = definition, opts \\ []) do
-    draft = Keyword.get_lazy(opts, :draft, fn -> draft(definition) end)
+    # A default draft is opened with the same grant, because attribution is
+    # supplied once: a record completed with a grant that did not open its
+    # draft is exactly what `complete/2` refuses.
+    draft =
+      Keyword.get_lazy(opts, :draft, fn ->
+        draft(definition, Keyword.take(opts, [:grant]))
+      end)
+
     {:ok, traversal} = traverse(definition, draft)
+
+    identity =
+      if Keyword.has_key?(opts, :grant),
+        do: [],
+        else: [identity_method: "operator_witnessed"]
 
     {:ok, record} =
       Submission.complete(
@@ -147,13 +178,12 @@ defmodule EhSurveys.Store.Conformance.Fixtures do
             definition: definition,
             path: traversal.path,
             channel: "kiosk",
-            identity_method: "operator_witnessed",
             signer_role: "subject",
             ink: Keyword.get(opts, :ink, %{"sign" => ink()}),
             submitted_at: ~U[2026-09-07 08:30:00.123456Z],
             received_at: ~U[2026-09-07 08:30:01.000000Z],
             flow_version: "flow-v1"
-          ],
+          ] ++ identity,
           Keyword.drop(opts, [:draft, :ink])
         )
       )

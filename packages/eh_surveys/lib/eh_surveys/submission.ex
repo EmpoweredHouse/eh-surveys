@@ -50,6 +50,7 @@ defmodule EhSurveys.Submission do
   alias EhSurveys.Definition
   alias EhSurveys.Draft
   alias EhSurveys.FieldType.Loader
+  alias EhSurveys.Grant
   alias EhSurveys.Integrity
   alias EhSurveys.Outcome
   alias EhSurveys.Question
@@ -93,6 +94,7 @@ defmodule EhSurveys.Submission do
     :flow_version,
     :supersedes_id,
     :superseded_reason,
+    :dedup_key,
     state: :complete
   ]
 
@@ -131,6 +133,7 @@ defmodule EhSurveys.Submission do
             flow_version: String.t() | nil,
             supersedes_id: String.t() | nil,
             superseded_reason: String.t() | nil,
+            dedup_key: String.t() | nil,
             state: :complete | :withdrawn
           }
 
@@ -147,9 +150,15 @@ defmodule EhSurveys.Submission do
       ordinal is a property of the graph.
     * `:channel` — the medium the form was presented through (`canon-v1`
       §6.2.1). Required, and never null: a host with one medium still names it.
-    * `:identity_method` — how the host identified the respondent. Required,
-      with no default at any level, because a library cannot supply a process
-      but it can refuse to let the field be forgotten.
+    * `:grant` — the `EhSurveys.Grant` the fill was authorised with. Supplies
+      `identity_method` and the slot the record occupies, and is checked
+      against the attribution the draft was opened with. Attribution is
+      supplied once, at draft open (`docs/design.md` §3); passing the grant
+      here is how the rest of it arrives without the host restating it.
+    * `:identity_method` — how the host identified the respondent. Required
+      unless `:grant` supplies it, with no default at any level, because a
+      library cannot supply a process but it can refuse to let the field be
+      forgotten.
     * `:signer_role` — the capacity in which the respondent signed, or `nil`.
     * `:ink` — captured geometry, keyed by question key. Defaults to `%{}`;
       populated in `M12`.
@@ -166,12 +175,13 @@ defmodule EhSurveys.Submission do
   @spec complete(Draft.t(), keyword()) :: {:ok, t()} | {:error, [error()]}
   def complete(%Draft{} = draft, opts) do
     with {:ok, definition} <- take_definition(draft, opts),
+         {:ok, grant} <- take_grant(draft, definition, opts),
          {:ok, path} <- take_path(draft, opts),
-         {:ok, strings} <- take_strings(opts),
+         {:ok, strings} <- take_strings(grant, opts),
          {:ok, flow_version} <- take_flow_version(definition, opts),
          {:ok, answers} <- prune(draft, path),
          {:ok, ink} <- take_ink(opts) do
-      build(draft, definition, path, answers, ink, strings, flow_version, opts)
+      build(draft, definition, path, answers, ink, strings, flow_version, grant, opts)
     end
   end
 
@@ -181,6 +191,13 @@ defmodule EhSurveys.Submission do
   The record being corrected is not touched and keeps verifying. Takes the same
   options as `complete/2`, plus a required `:reason` — because a correction
   whose ground is not recorded is indistinguishable from a contradiction.
+
+  **A correction occupies no slot.** Where a grant says `one_per: :subject`,
+  the record being corrected already holds that subject's one place, and a
+  chain is one response rather than two. So the successor's `dedup_key` is
+  `nil` whatever the grant says — which is also what makes a correction
+  storable at all, since a successor carrying the same key would collide with
+  its own predecessor.
   """
   @spec correct(t(), Draft.t(), keyword()) :: {:ok, t()} | {:error, [error()]}
   def correct(%__MODULE__{} = previous, %Draft{} = draft, opts) do
@@ -188,7 +205,7 @@ defmodule EhSurveys.Submission do
          :ok <- identified(previous),
          :ok <- same_document(previous, draft),
          {:ok, corrected} <- complete(draft, opts) do
-      {:ok, %{corrected | supersedes_id: previous.id, superseded_reason: reason}}
+      {:ok, %{corrected | supersedes_id: previous.id, superseded_reason: reason, dedup_key: nil}}
     end
   end
 
@@ -261,6 +278,7 @@ defmodule EhSurveys.Submission do
         # `withdraw/1` refuses a sealed record, so a stored one means either a
         # write that went around this module or a level that was edited after
         # the fact. Either way the row is not a record this module produced.
+        dedup(submission),
         if(submission.state == :withdrawn and submission.assurance != :plain,
           do: [
             state:
@@ -272,6 +290,26 @@ defmodule EhSurveys.Submission do
       ])
 
     if errors == [], do: :ok, else: {:error, errors}
+  end
+
+  # A correction occupies no slot, because the record it supersedes holds it —
+  # so a stored successor carrying one is a row that could not have been
+  # written by `correct/3` and would collide with its own predecessor.
+  defp dedup(%__MODULE__{supersedes_id: nil, dedup_key: key})
+       when is_nil(key) or (is_binary(key) and key != ""),
+       do: []
+
+  defp dedup(%__MODULE__{supersedes_id: nil, dedup_key: key}) do
+    [dedup_key: {"is %{given}, and a slot is an opaque key or absent", [given: inspect(key)]}]
+  end
+
+  defp dedup(%__MODULE__{dedup_key: nil}), do: []
+
+  defp dedup(%__MODULE__{}) do
+    [
+      dedup_key:
+        {"is present on a correction, and the record it supersedes already holds that slot", []}
+    ]
   end
 
   # §6.4.2, §6.6.3 and §6.6.4 are biconditionals, so both directions are
@@ -568,6 +606,17 @@ defmodule EhSurveys.Submission do
   def questions(%__MODULE__{} = submission), do: submission.questions
 
   @doc """
+  The slot this record occupies, or `nil` for one that occupies none.
+
+  `EhSurveys.Grant`'s `one_per` decides it and `EhSurveys.Store` constrains it.
+  It is not in the payload: which of a host's respondents a record is
+  deduplicated against is a fact about storage rather than about what was
+  answered, and `canon-v1` §6.1 is exhaustive.
+  """
+  @spec dedup_key(t()) :: String.t() | nil
+  def dedup_key(%__MODULE__{} = submission), do: submission.dedup_key
+
+  @doc """
   The captured signature geometry, keyed by question key, in the §6.7 shape.
   `%{}` when nothing was signed (§6.7.5).
   """
@@ -640,7 +689,7 @@ defmodule EhSurveys.Submission do
 
   # --- completion ------------------------------------------------------------
 
-  defp build(draft, definition, path, answers, ink, strings, flow_version, opts) do
+  defp build(draft, definition, path, answers, ink, strings, flow_version, grant, opts) do
     now = fn -> DateTime.utc_now() end
     submitted_at = Keyword.get_lazy(opts, :submitted_at, now)
     received_at = Keyword.get_lazy(opts, :received_at, now)
@@ -668,7 +717,8 @@ defmodule EhSurveys.Submission do
         ink: ink,
         questions: questions,
         canon_version: Canonical.V1.canon_version(),
-        flow_version: flow_version
+        flow_version: flow_version,
+        dedup_key: grant && Grant.dedup_key(grant)
       })
     end
   end
@@ -838,6 +888,53 @@ defmodule EhSurveys.Submission do
     end
   end
 
+  # A grant is optional here and required by anything that enforces a slot. The
+  # check is not a second authorisation: it is that the grant completing a fill
+  # is the grant that opened it, because a record attributed to one subject and
+  # deduplicated against another is a record that occupies somebody else's
+  # place.
+  defp take_grant(draft, definition, opts) do
+    case Keyword.get(opts, :grant) do
+      nil ->
+        {:ok, nil}
+
+      %Grant{} = grant ->
+        with :ok <- valid_grant(grant),
+             :ok <- granted_attribution(draft, grant),
+             :ok <- Grant.check(grant, definition) do
+          {:ok, grant}
+        end
+
+      _other ->
+        {:error, [grant: {"must be an %{struct}, or absent", [struct: Grant]}]}
+    end
+  end
+
+  # A struct can be assembled by hand, and the one that matters here is
+  # `one_per: :subject` with no subject: it produces no slot, so the constraint
+  # would not apply and the host would believe one response per person was
+  # being enforced. `EhSurveys.Access` checks what an adapter returns for the
+  # same reason; a grant arriving through the front door has been checked
+  # twice and one arriving any other way at least once.
+  defp valid_grant(grant) do
+    case Grant.errors(grant) do
+      [] -> :ok
+      errors -> {:error, errors}
+    end
+  end
+
+  defp granted_attribution(draft, grant) do
+    mismatched =
+      for {field, given} <- Grant.attribution(grant),
+          Map.fetch!(draft, field) != given do
+        {field,
+         {"is %{given} on the grant and %{opened} on the draft it is completing",
+          [given: inspect(given), opened: inspect(Map.fetch!(draft, field))]}}
+      end
+
+    if mismatched == [], do: :ok, else: {:error, mismatched}
+  end
+
   defp take_path(draft, opts) do
     case Keyword.get(opts, :path) do
       steps when is_list(steps) and steps != [] -> validate_steps(draft, steps)
@@ -880,9 +977,9 @@ defmodule EhSurveys.Submission do
     end
   end
 
-  defp take_strings(opts) do
+  defp take_strings(grant, opts) do
     channel = Keyword.get(opts, :channel)
-    identity_method = Keyword.get(opts, :identity_method)
+    identity_method = identity_method(grant, opts)
     signer_role = Keyword.get(opts, :signer_role)
 
     errors =
@@ -895,6 +992,30 @@ defmodule EhSurveys.Submission do
     else
       {:error, errors}
     end
+  end
+
+  # The grant is the authorisation, so its identity method wins over an option
+  # that disagrees with it — but a caller passing both is a caller who thinks
+  # one of them is being used, and only one is. Refusing is cheaper than
+  # picking.
+  defp identity_method(nil, opts), do: Keyword.get(opts, :identity_method)
+
+  defp identity_method(%Grant{} = grant, opts) do
+    granted = grant.identity_method
+
+    case Keyword.fetch(opts, :identity_method) do
+      :error -> granted
+      {:ok, ^granted} -> granted
+      {:ok, _other} -> :conflicting
+    end
+  end
+
+  defp required_string(:identity_method = field, :conflicting) do
+    [
+      {field,
+       {"was given both by %{option} and by the grant, and they disagree; " <>
+          "the grant is the authorisation", [option: ":identity_method"]}}
+    ]
   end
 
   defp required_string(_field, value) when is_binary(value) and value != "", do: []

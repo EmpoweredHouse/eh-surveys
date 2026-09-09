@@ -130,8 +130,9 @@ defmodule EhSurveys.Postgres.MigrationTest do
   end
 
   test "fresh, repeated up and empty down preserve the host schema", %{p: p} do
+    # Asking to go up to a version already passed is a no-op, not a downgrade.
     assert :ok = Ecto.Migrator.up(Repo, 2, Repeated, prefix: p, log: false)
-    assert [[1]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+    assert [[2]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
     assert :ok = Ecto.Migrator.down(Repo, 2, Repeated, prefix: p, log: false)
     assert :ok = Ecto.Migrator.down(Repo, 1, Initial, prefix: p, log: false)
     assert [[nil]] = sql("SELECT to_regclass($1)", [table(p, "definitions")]).rows
@@ -339,7 +340,7 @@ defmodule EhSurveys.Postgres.MigrationTest do
           [prefix: nil],
           [prefix: "a\";DROP SCHEMA public;--"],
           [prefix: String.duplicate("a", 64)],
-          [version: 2],
+          [version: 3],
           [version: "1"],
           [unknown: true],
           [prefix: "a", prefix: "b"],
@@ -348,7 +349,7 @@ defmodule EhSurveys.Postgres.MigrationTest do
       assert_raise ArgumentError, fn -> EhSurveys.Migration.up(opts) end
     end
 
-    assert_raise ArgumentError, fn -> EhSurveys.Migration.down(version: 1) end
+    assert_raise ArgumentError, fn -> EhSurveys.Migration.down(version: 2) end
   end
 
   test "non-owner role cannot update, delete, reparent, append or truncate protected content", %{
@@ -556,9 +557,176 @@ defmodule EhSurveys.Postgres.MigrationTest do
     sql("CREATE TABLE public.#{host} (id integer)")
     on_exit(fn -> sql("DROP TABLE public.#{host}") end)
     assert :ok = Ecto.Migrator.up(Repo, 9_010_001, DefaultPrefix, log: false)
-    assert [[1]] = sql("SELECT version FROM public.eh_surveys_schema_version").rows
+
+    # An unpinned `up/1` installs the newest version this release knows, which
+    # is what asking for no particular one means.
+    assert [[2]] = sql("SELECT version FROM public.eh_surveys_schema_version").rows
     assert :ok = Ecto.Migrator.down(Repo, 9_010_001, DefaultPrefix, log: false)
     assert [[true]] = sql("SELECT to_regclass($1) IS NOT NULL", ["public." <> host]).rows
+  end
+
+  defmodule ToV1 do
+    use Ecto.Migration
+    def up, do: EhSurveys.Migration.up(version: 1, prefix: prefix() || "public")
+    def down, do: EhSurveys.Migration.down(version: 0, prefix: prefix() || "public")
+  end
+
+  defmodule ToV2 do
+    use Ecto.Migration
+    def up, do: EhSurveys.Migration.up(version: 2, prefix: prefix() || "public")
+    def down, do: EhSurveys.Migration.down(version: 1, prefix: prefix() || "public")
+  end
+
+  describe "version 2" do
+    setup %{p: p} do
+      # The shared setup installs the newest version; these want the step.
+      sql("DROP SCHEMA \"#{p}\" CASCADE")
+      sql("CREATE SCHEMA \"#{p}\"")
+      assert :ok = Ecto.Migrator.up(Repo, 1, ToV1, prefix: p, log: false)
+      :ok
+    end
+
+    test "is reached from version 1 by adding, not by reinstalling", %{p: p} do
+      assert [[1]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+      assert [[nil]] = sql("SELECT to_regclass($1)", ["#{p}.eh_surveys_invitations"]).rows
+
+      definition = definition(p, "plain")
+      publish(p, definition)
+      record(p, definition, "kept", false)
+
+      assert :ok = Ecto.Migrator.up(Repo, 2, ToV2, prefix: p, log: false)
+
+      assert [[2]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+
+      assert [[true]] =
+               sql("SELECT to_regclass($1) IS NOT NULL", ["#{p}.eh_surveys_invitations"]).rows
+
+      # The record written before the step is still there, and its new column
+      # is null — which is what "no backfill of a row we may not touch" means.
+      assert [["kept", nil]] =
+               sql("SELECT id, dedup_key FROM #{table(p, "submissions")}").rows
+    end
+
+    test "widens the marker's own constraint, which version 1 pinned to itself", %{p: p} do
+      assert [["CHECK ((version = 1))"]] = marker_checks(p)
+
+      assert :ok = Ecto.Migrator.up(Repo, 2, ToV2, prefix: p, log: false)
+
+      assert [["CHECK ((version = ANY (ARRAY[1, 2])))"]] = marker_checks(p)
+    end
+
+    test "comes back off, and puts the marker back the way it was", %{p: p} do
+      assert :ok = Ecto.Migrator.up(Repo, 2, ToV2, prefix: p, log: false)
+      assert :ok = Ecto.Migrator.down(Repo, 2, ToV2, prefix: p, log: false)
+
+      assert [[1]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+      assert [[nil]] = sql("SELECT to_regclass($1)", ["#{p}.eh_surveys_invitations"]).rows
+      assert [["CHECK ((version = 1))"]] = marker_checks(p)
+
+      # And it goes back on afterwards, which is what makes the step reversible
+      # rather than merely undoable once.
+      assert :ok = Ecto.Migrator.up(Repo, 2, ToV2, prefix: p, log: false)
+      assert [[2]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+    end
+
+    test "refuses to come off while an invitation is stored", %{p: p} do
+      assert :ok = Ecto.Migrator.up(Repo, 2, ToV2, prefix: p, log: false)
+
+      sql("INSERT INTO #{table(p, "invitations")} (id, definition_slug, token_hash,
+          identity_method, one_per, max_uses, uses_remaining, created_at, expires_at)
+         VALUES ('inv', 'survey', 'sha256:00', 'invitation', 'none', 1, 1, now(),
+           now() + interval '1 day')")
+
+      assert_raise Ecto.MigrationError, ~r/containing data/, fn ->
+        Ecto.Migrator.down(Repo, 2, ToV2, prefix: p, log: false)
+      end
+    end
+
+    test "refuses to come off while a record occupies a slot", %{p: p} do
+      assert :ok = Ecto.Migrator.up(Repo, 2, ToV2, prefix: p, log: false)
+
+      definition = definition(p, "plain")
+      publish(p, definition)
+      record(p, definition, "answered", false)
+      sql("UPDATE #{table(p, "submissions")} SET dedup_key = 'u_1' WHERE id = 'answered'")
+
+      assert_raise Ecto.MigrationError, ~r/occupy one/, fn ->
+        Ecto.Migrator.down(Repo, 2, ToV2, prefix: p, log: false)
+      end
+    end
+
+    # The refusal is only worth its message if a record cannot claim a slot
+    # between the check and the drop. `ALTER TABLE ... DROP COLUMN` takes the
+    # lock anyway, so without taking it first the drop would wait for the
+    # writer and then erase what it had written.
+    test "takes the submissions lock before deciding whether a slot is occupied", %{p: p} do
+      assert :ok = Ecto.Migrator.up(Repo, 2, ToV2, prefix: p, log: false)
+      definition = definition(p, "plain")
+      publish(p, definition)
+      parent = self()
+
+      holder =
+        Task.async(fn ->
+          Repo.transaction(fn ->
+            _locked = sql("LOCK TABLE #{table(p, "submissions")} IN ROW EXCLUSIVE MODE")
+            send(parent, :holding)
+
+            receive do
+              :release -> :ok
+            after
+              5_000 -> raise "lock timeout"
+            end
+          end)
+        end)
+
+      assert_receive :holding, 2_000
+
+      downgrade =
+        Task.async(fn ->
+          Ecto.Migrator.down(Repo, 2, ToV2, prefix: p, log: false)
+        end)
+
+      # It must be waiting on the lock rather than reading past it.
+      assert is_nil(Task.yield(downgrade, 700))
+
+      send(holder.pid, :release)
+      assert {:ok, _} = Task.await(holder, 5_000)
+      assert :ok = Task.await(downgrade, 5_000)
+
+      assert [[1]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+    end
+
+    test "a fresh database reaches it in one call, running both files", %{p: p} do
+      sql("DROP SCHEMA \"#{p}\" CASCADE")
+      sql("CREATE SCHEMA \"#{p}\"")
+
+      assert :ok = Ecto.Migrator.up(Repo, 3, ToV2, prefix: p, log: false)
+
+      assert [[2]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+
+      assert [[true]] =
+               sql("SELECT to_regclass($1) IS NOT NULL", ["#{p}.eh_surveys_definitions"]).rows
+
+      assert [[true]] =
+               sql("SELECT to_regclass($1) IS NOT NULL", ["#{p}.eh_surveys_invitations"]).rows
+    end
+
+    test "truncating invitations is refused, like every other library table", %{p: p} do
+      assert :ok = Ecto.Migrator.up(Repo, 2, ToV2, prefix: p, log: false)
+
+      assert_raise Postgrex.Error, ~r/truncate is not supported/, fn ->
+        sql("TRUNCATE #{table(p, "invitations")}")
+      end
+    end
+  end
+
+  defp marker_checks(p) do
+    sql(
+      "SELECT pg_get_constraintdef(oid) FROM pg_constraint
+        WHERE conrelid = to_regclass($1) AND contype = 'c'
+          AND pg_get_constraintdef(oid) LIKE '%version%'",
+      ["#{p}.eh_surveys_schema_version"]
+    ).rows
   end
 
   test "migrations reject disabled transactions and corrupt version markers", %{p: p} do

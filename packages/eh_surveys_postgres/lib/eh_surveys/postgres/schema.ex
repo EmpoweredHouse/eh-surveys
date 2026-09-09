@@ -1,31 +1,134 @@
 defmodule EhSurveys.Postgres.Schema do
   @moduledoc """
-  Internal version-one schema resource used by `EhSurveys.Migration`.
+  Internal versioned schema resource used by `EhSurveys.Migration`.
 
   These helpers expose resource metadata, not database operations. Only the
   migration runner supplies validated, SQL-quoted schema identifiers.
+
+  A version's SQL is frozen once published: `v01.sql` is what
+  `EhSurveys.Migration` installed the day it shipped and is never edited, so a
+  database installed by an old release and one installed by a new one are the
+  same database. A change is a new file and a step in the dispatcher.
+
+  Each version above the first also has a `down` file, because removing an
+  addition is not the reverse of applying it read backwards — the order
+  differs, and the marker's own constraint has to be narrowed after the version
+  it permitted is gone rather than before.
   """
 
-  @tables ~w(definitions sections questions question_options flow_edges flow_edge_deps
-    submissions submission_hashes answers answer_selections submission_path submission_ink drafts)
-  @functions ~w(protect_definition protect_submission protect_content require_finalized no_truncate)
+  @versions %{
+    1 => %{
+      tables: ~w(definitions sections questions question_options flow_edges flow_edge_deps
+          submissions submission_hashes answers answer_selections submission_path
+          submission_ink drafts),
+      functions: ~w(protect_definition protect_submission protect_content
+        require_finalized no_truncate)
+    },
+    2 => %{tables: ~w(invitations), functions: []}
+  }
 
-  @doc "The version-one data tables, excluding the migration marker."
-  @spec tables() :: [String.t()]
-  def tables, do: Enum.map(@tables, &("eh_surveys_" <> &1))
+  @latest @versions |> Map.keys() |> Enum.max()
 
-  @doc "The version-one zero-argument trigger functions."
-  @spec functions() :: [String.t()]
-  def functions, do: Enum.map(@functions, &("eh_surveys_" <> &1))
+  @doc """
+  The newest version this release knows how to install.
 
-  @doc "Loads ordered SQL statements for a validated, SQL-quoted schema identifier."
-  @spec statements(String.t()) :: [String.t()]
-  def statements(quoted_schema) do
+  ## Examples
+
+      iex> EhSurveys.Postgres.Schema.latest()
+      2
+
+  """
+  @spec latest() :: pos_integer()
+  def latest, do: @latest
+
+  @doc """
+  Every installable version, in order.
+
+  ## Examples
+
+      iex> EhSurveys.Postgres.Schema.versions()
+      [1, 2]
+
+  """
+  @spec versions() :: [pos_integer()]
+  def versions, do: @versions |> Map.keys() |> Enum.sort()
+
+  @doc """
+  What one version adds: its data tables and its trigger functions, excluding
+  the migration marker.
+
+  ## Examples
+
+      iex> EhSurveys.Postgres.Schema.introduces(2)
+      %{tables: ["eh_surveys_invitations"], functions: []}
+
+  """
+  @spec introduces(pos_integer()) :: %{tables: [String.t()], functions: [String.t()]}
+  def introduces(version) do
+    added = Map.fetch!(@versions, version)
+
+    %{tables: prefixed(added.tables), functions: prefixed(added.functions)}
+  end
+
+  @doc """
+  Every data table an installation at this version holds, newest version last.
+
+  ## Examples
+
+      iex> EhSurveys.Postgres.Schema.tables(1) |> Enum.count()
+      13
+
+      iex> EhSurveys.Postgres.Schema.tables() |> List.last()
+      "eh_surveys_invitations"
+
+  """
+  @spec tables(pos_integer()) :: [String.t()]
+  def tables(through \\ @latest), do: accumulated(through, :tables)
+
+  @doc """
+  Every trigger function an installation at this version holds.
+
+  ## Examples
+
+      iex> EhSurveys.Postgres.Schema.functions() |> Enum.count()
+      5
+
+  """
+  @spec functions(pos_integer()) :: [String.t()]
+  def functions(through \\ @latest), do: accumulated(through, :functions)
+
+  @doc "Loads the ordered SQL that installs one version, for a quoted schema identifier."
+  @spec statements(pos_integer(), String.t()) :: [String.t()]
+  def statements(version, quoted_schema), do: read(file(version), quoted_schema)
+
+  @doc """
+  Loads the ordered SQL that removes one version, for a quoted schema
+  identifier.
+
+  Version 1 has none: removing it is a `DROP TABLE` over everything, which
+  `EhSurveys.Migration` builds from `tables/1` so that it can take the locks
+  and check for data in the same pass.
+  """
+  @spec removals(pos_integer(), String.t()) :: [String.t()]
+  def removals(version, quoted_schema), do: read(file(version) <> "-down", quoted_schema)
+
+  defp accumulated(through, key) do
+    for version <- versions(),
+        version <= through,
+        name <- Map.fetch!(introduces(version), key),
+        do: name
+  end
+
+  defp file(version), do: "v" <> String.pad_leading(Integer.to_string(version), 2, "0")
+
+  defp read(name, quoted_schema) do
     :eh_surveys_postgres
     |> :code.priv_dir()
-    |> Path.join("sql/v01.sql")
+    |> Path.join("sql/#{name}.sql")
     |> File.read!()
     |> String.replace("@schema@", quoted_schema)
     |> String.split("\n-- next\n", trim: true)
   end
+
+  defp prefixed(names), do: Enum.map(names, &("eh_surveys_" <> &1))
 end

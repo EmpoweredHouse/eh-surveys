@@ -9,7 +9,8 @@ defmodule EhSurveys.Postgres.StoreConformanceTest do
 
   use EhSurveys.Store.Conformance,
     store: EhSurveys.Postgres.Store,
-    draft_store: EhSurveys.Postgres.Store
+    draft_store: EhSurveys.Postgres.Store,
+    invitation_store: EhSurveys.Postgres.Store
 
   setup do
     prefix = EhSurveys.Postgres.TestSchema.setup(&on_exit/1)

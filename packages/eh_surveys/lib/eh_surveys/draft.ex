@@ -64,6 +64,7 @@ defmodule EhSurveys.Draft do
 
   alias EhSurveys.Definition
   alias EhSurveys.Gate
+  alias EhSurveys.Grant
   alias EhSurveys.Outcome
   alias EhSurveys.Question
 
@@ -135,8 +136,16 @@ defmodule EhSurveys.Draft do
     * `:lock_version` — assigned by whatever stores the draft, and the token an
       `EhSurveys.DraftStore` compares to refuse a stale write. `nil` means this
       draft has never been stored, so it cannot be an update of anything.
+    * `:grant` — the `EhSurveys.Grant` the fill was authorised with. Supplies
+      `subject_ref`, `operator_ref` and `scope`, and is checked against the
+      definition: an anonymous grant is refused at `:signed` and above, because
+      a signature whose signatory cannot be named is not a documentary-form
+      signature. This is "the host supplies attribution once, at draft open"
+      (`docs/design.md` §3), so supplying a grant **and** any of the three
+      references it carries is refused rather than merged.
     * `:subject_ref`, `:operator_ref`, `:device_ref`, `:scope` — opaque host
-      references, recorded and never interpreted.
+      references, recorded and never interpreted. `:device_ref` is not on a
+      grant: which tablet somebody used is not an authorisation.
     * `:started_at` — defaults to now, in UTC.
   """
   @spec new(map() | keyword()) :: {:ok, t()} | {:error, [error()]}
@@ -145,6 +154,7 @@ defmodule EhSurveys.Draft do
 
     with {:ok, started_at} <- take_started_at(attrs),
          {:ok, definition} <- take_definition(attrs),
+         {:ok, attrs} <- take_grant(attrs, definition),
          {:ok, questions} <- take_questions(attrs),
          {:ok, expires_at} <- take_expiry(attrs, started_at),
          {:ok, refs} <- take_refs(attrs) do
@@ -351,6 +361,48 @@ defmodule EhSurveys.Draft do
       _other ->
         {:error, [definition: {"must be an %{struct}", [struct: Definition]}]}
     end
+  end
+
+  # The grant is folded into the ordinary attributes rather than carried
+  # separately, so that everything after this point sees one shape and a draft
+  # opened with a grant is indistinguishable from one opened with the same
+  # references written out. What a grant adds is the check.
+  defp take_grant(attrs, definition) do
+    case Map.get(attrs, :grant) do
+      nil ->
+        {:ok, attrs}
+
+      %Grant{} = grant ->
+        attribution = Grant.attribution(grant)
+
+        with :ok <- valid_grant(grant),
+             :ok <- unclaimed(attrs, attribution),
+             :ok <- Grant.check(grant, definition) do
+          {:ok, attrs |> Map.delete(:grant) |> Map.merge(attribution)}
+        end
+
+      _other ->
+        {:error, [grant: {"must be an %{struct}, or absent", [struct: Grant]}]}
+    end
+  end
+
+  # A struct can be assembled by hand, and a grant nobody validated is how an
+  # unenforceable `one_per` reaches a record. `EhSurveys.Submission.complete/2`
+  # checks the same thing at the other end of the fill.
+  defp valid_grant(grant) do
+    case Grant.errors(grant) do
+      [] -> :ok
+      errors -> {:error, errors}
+    end
+  end
+
+  defp unclaimed(attrs, attribution) do
+    claimed =
+      for {field, _value} <- attribution, Map.has_key?(attrs, field) do
+        {field, {"is supplied by the grant; attribution is given once, at draft open", []}}
+      end
+
+    if claimed == [], do: :ok, else: {:error, claimed}
   end
 
   defp take_questions(attrs) do

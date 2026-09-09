@@ -375,11 +375,17 @@ a sealed row mutable.
 %EhSurveys.Grant{
   subject_ref: "u_8f3a" | nil,   # nil = anonymous, and that is legal
   operator_ref: "staff_7" | nil,
-  identity_method: :oauth_google,
-  scope: %{tenant: "acme"},
+  identity_method: "oauth_google",
+  scope: %{"tenant" => "acme"},
   one_per: :subject | :none | {:key, "sha256:..."}
 }
 ```
+
+`identity_method` is a **string**, not an atom: the record's is one
+(`canon-v1` §6.1), and a grant carrying an atom would have to be stringified on
+the way in — after which two different grants produce one record and reading it
+back means turning a column into an atom. ADR 0015 records the correction to
+the example this paragraph used to show.
 
 An externally-authenticated survey is then, in full: the host authenticates with
 whatever it already uses and returns `subject_ref` and `identity_method`. The
@@ -395,6 +401,13 @@ permitting the combination would let a host believe it holds evidence it does no
 is a partial unique index; `{:key, digest}` lets the host supply an opaque dedup
 key the library enforces while knowing nothing about it.
 
+M18 resolves it into a `dedup_key` on the record and constrains it **per slug**,
+because a person answers a form once rather than once per version of it. A
+correction occupies no slot — the record it supersedes holds it, and a chain is
+one response — which is also what stops a successor colliding with its own
+predecessor. `one_per: :subject` requires a subject, since anonymously it would
+produce no key and enforce nothing while looking as though it did.
+
 **Invitations** are the one deliberate scope crossing, and the distinction is
 precise: minting and validating a token is not distribution. A token is a
 capability, not an identity. The library mints it, stores only its hash, and
@@ -406,6 +419,27 @@ library never learns a recipient's address.
 `Invitation`. Deliberately not shipped: anything session-based, which would mean
 guessing the host's session shape — and a wrong guess inside an authorization
 component is worse than no component.
+
+Failing closed covers the adapter too, and ADR 0015 records what that costs to
+mean: an answer that is not an outcome of the behaviour, and a grant the library
+would not have built, are both **refusals** rather than crashes or passes. A
+host adapter is ordinary host code and will one day return `nil` from a `case`
+that missed a clause.
+
+`Public` is narrower than its name: it grants opening, continuing and
+completing a fill, and refuses correcting, reading and exporting. Public
+*filling in* is a decision hosts make; public reading of everybody's answers is
+a different one that nobody makes by configuring something called `Public`.
+Because it grants `continue_draft` with no authentication, a draft id is then
+the only thing between one respondent and another's answers, so a host using it
+must mint unguessable ids.
+
+Invitations are stored as a tagged SHA-256 of a 32-byte CSPRNG token — a plain
+digest rather than a password hash, because there is no low-entropy secret to
+make expensive to guess. `EhSurveys.InvitationStore` is a third store
+behaviour, and its `redeem/3` must be one atomic operation: two holders of a
+one-use invitation both pass a check, and only one can win a conditional
+update.
 
 ---
 

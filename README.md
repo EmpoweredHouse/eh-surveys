@@ -300,7 +300,12 @@ proves otherwise.
 - `EhSurveys.Question`, `EhSurveys.Gate`, `EhSurveys.Outcome`,
   `EhSurveys.Validator`, `EhSurveys.Key`, `EhSurveys.Config`
 - Publish-time graph analysis and `mix eh_surveys.graph`
-- `EhSurveys.Store` and `EhSurveys.DraftStore` — the persistence contracts:
+- `EhSurveys.Access`, `EhSurveys.Grant` and `EhSurveys.Invitation` — the one
+  question this library asks the host, what a host says back, and a capability
+  minted here and delivered by somebody else. Deny by default, and failing
+  closed on an adapter that misbehaves as well as on one that says no
+- `EhSurveys.Store`, `EhSurveys.DraftStore` and `EhSurveys.InvitationStore` —
+  the persistence contracts:
   four documented outcomes and nothing else, nothing raising for data, a write
   that returns what the next read returns, and drafts in their own behaviour
   with an optimistic version token. `EhSurveys.Store.Conformance` is the shared
@@ -309,8 +314,8 @@ proves otherwise.
   versioned migrations, database immutability enforcement and
   `EhSurveys.Postgres.Store`; it starts no Repo
 
-Not yet: access (M18), orchestration and the JSON API (M19), reading answers
-back (M35), rendering, signing, timestamping.
+Not yet: orchestration and the JSON API (M19), reading answers back (M35),
+rendering, signing, timestamping.
 
 ## Gates
 

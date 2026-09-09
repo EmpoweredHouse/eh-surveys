@@ -37,6 +37,17 @@ defmodule EhSurveys.Store.Submission do
   so an older release meeting a newer algorithm reports "cannot be checked"
   rather than "corrupt".
 
+  ## One response per person is a constraint, not a check
+
+  `dedup_key` is what `EhSurveys.Grant`'s `one_per` produced, and a store's job
+  is to make it **unique per definition slug** — not per version, because a
+  person answers "the intake form" once rather than once per version of it, and
+  not with a query, because two concurrent writes both find nothing.
+
+  A correction carries no key: the record it supersedes holds the slot, and a
+  chain is one response. `EhSurveys.Submission.correct/3` clears it, and
+  `load/1` refuses a stored successor that carries one.
+
   ## A stored record names the flow specification, at every level
 
   `EhSurveys.Submission.complete/2` requires a flow version from `:sealed` up,
@@ -108,6 +119,7 @@ defmodule EhSurveys.Store.Submission do
           received_at: DateTime.t(),
           supersedes_id: String.t() | nil,
           superseded_reason: String.t() | nil,
+          dedup_key: String.t() | nil,
           signed_payload: binary() | nil,
           canon_version: String.t(),
           flow_version: String.t() | nil,
@@ -168,6 +180,7 @@ defmodule EhSurveys.Store.Submission do
          received_at: received_at,
          supersedes_id: superseded.id,
          superseded_reason: superseded.reason,
+         dedup_key: Submission.dedup_key(submission),
          signed_payload: Submission.bytes(submission),
          canon_version: Submission.versions(submission).canon,
          flow_version: Submission.versions(submission).flow,
@@ -237,7 +250,8 @@ defmodule EhSurveys.Store.Submission do
         canon_version: rows.canon_version,
         flow_version: rows.flow_version,
         supersedes_id: rows.supersedes_id,
-        superseded_reason: rows.superseded_reason
+        superseded_reason: rows.superseded_reason,
+        dedup_key: rows.dedup_key
       })
     end
   end

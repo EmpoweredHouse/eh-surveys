@@ -1,6 +1,6 @@
 # M19 — Runner, Channel, Descriptor and the JSON API
 
-Phase: 3 · Estimate: 4d · Status: todo · Depends on: M18
+Phase: 3 · Estimate: 4d · Status: in-progress · Depends on: M18
 
 ## Goal
 

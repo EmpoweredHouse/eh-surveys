@@ -64,42 +64,44 @@ defmodule EhSurveys.Store.ConformanceTest do
     end
   end
 
+  defp stores(module), do: %{store: module, drafts: module, invitations: module}
+
   # The suite's own failure paths. A conformance suite that cannot fail is
   # worse than none: it reports a store as conforming whatever the store does.
   describe "a store that does not conform" do
     test "fails when it answers with something undocumented" do
       assert_raise RuntimeError, ~r/not one of the documented outcomes/, fn ->
-        Conformance.check!(:definition_absent, Undocumented, Undocumented, %{})
+        Conformance.check!(:definition_absent, stores(Undocumented), %{})
       end
     end
 
     test "fails when it reports success where the contract says not found" do
       assert_raise RuntimeError, ~r/expected \{:error, :not_found\}/, fn ->
-        Conformance.check!(:definition_absent, Permissive, Permissive, %{})
+        Conformance.check!(:definition_absent, stores(Permissive), %{})
       end
     end
 
     test "fails when it reports not found where the contract expects a record" do
       assert_raise RuntimeError, ~r/expected success/, fn ->
-        Conformance.check!(:definition_round_trip, Empty, Empty, %{})
+        Conformance.check!(:definition_round_trip, stores(Empty), %{})
       end
     end
 
     test "fails when it reports two values where the contract expects warnings" do
       assert_raise RuntimeError, ~r/expected success with warnings/, fn ->
-        Conformance.check!(:publish_freezes, Warningless, Warningless, %{})
+        Conformance.check!(:publish_freezes, stores(Warningless), %{})
       end
     end
 
     test "fails when it refuses in the wrong way" do
       assert_raise RuntimeError, ~r/expected a validation error/, fn ->
-        Conformance.check!(:definition_already_published, Empty, Empty, %{})
+        Conformance.check!(:definition_already_published, stores(Empty), %{})
       end
     end
 
     test "fails when what it stored is not what it returns" do
       assert_raise RuntimeError, ~r/must return what the next read returns/, fn ->
-        Conformance.check!(:definition_round_trip, Forgetful, Forgetful, %{})
+        Conformance.check!(:definition_round_trip, stores(Forgetful), %{})
       end
     end
   end

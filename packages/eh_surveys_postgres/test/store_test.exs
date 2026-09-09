@@ -336,6 +336,152 @@ defmodule EhSurveys.Postgres.StoreTest do
     end
   end
 
+  describe "one response per person" do
+    test "is a constraint, so two concurrent writers cannot both take the slot", context do
+      definition = published!(context, slug: "raced_slot", assurance: :plain)
+      grant = grant!(subject_ref: "u_1", one_per: :subject)
+
+      records =
+        for id <- ["first", "second"] do
+          draft = Fixtures.draft(definition, id: "draft_#{id}", grant: grant)
+          Fixtures.record(definition, id: id, draft: draft, grant: grant)
+        end
+
+      results =
+        records
+        |> Enum.map(fn record ->
+          Task.async(fn -> Store.put_submission(record, context.opts) end)
+        end)
+        |> Task.await_many(20_000)
+
+      assert Enum.count(results, &match?({:ok, _record}, &1)) == 1
+      assert Enum.count(results, &(&1 == {:error, {:conflict, :already_answered}})) == 1
+      assert %{rows: [[1]]} = sql("SELECT count(*) FROM #{table(context.prefix, "submissions")}")
+    end
+
+    test "is enforced by an index, not only by the store", context do
+      definition = published!(context, slug: "indexed_slot", assurance: :plain)
+      grant = grant!(subject_ref: "u_1", one_per: :subject)
+      {:ok, _stored} = Store.put_submission(answered(definition, grant, "first"), context.opts)
+
+      # Direct SQL, with no store in the way: the same slot on the same slug is
+      # refused by the database whoever is writing.
+      assert_raise Postgrex.Error, ~r/one_per/, fn ->
+        sql("INSERT INTO #{table(context.prefix, "submissions")}
+            (id, definition_id, definition_slug, definition_version, assurance, channel,
+             identity_method, submitted_at, canon_version, flow_version, dedup_key)
+           SELECT 'direct', id, slug, version, assurance, 'browser', 'session', now(),
+             'canon-v1', 'flow-v1', 'u_1'
+           FROM #{table(context.prefix, "definitions")} WHERE slug = 'indexed_slot'")
+      end
+    end
+
+    test "leaves a record with no slot unconstrained, however many arrive", context do
+      definition = published!(context, slug: "no_slot", assurance: :plain)
+      grant = grant!(subject_ref: "u_1")
+
+      for id <- ["a", "b", "c"] do
+        assert {:ok, _record} =
+                 Store.put_submission(answered(definition, grant, id), context.opts)
+      end
+    end
+  end
+
+  describe "invitations" do
+    test "a redemption is one statement, so two holders cannot both spend it", context do
+      {invitation, token} = minted!("inv_race")
+      {:ok, _stored} = Store.put_invitation(invitation, context.opts)
+
+      results =
+        [1, 2, 3]
+        |> Enum.map(fn _attempt ->
+          Task.async(fn ->
+            Store.redeem_invitation(token, DateTime.utc_now(), context.opts)
+          end)
+        end)
+        |> Task.await_many(20_000)
+
+      assert Enum.count(results, &match?({:ok, _grant, _invitation}, &1)) == 1
+      assert Enum.count(results, &(&1 == {:error, {:conflict, :exhausted}})) == 2
+
+      assert %{rows: [[0]]} =
+               sql("SELECT uses_remaining FROM #{table(context.prefix, "invitations")}
+                 WHERE id = 'inv_race'")
+    end
+
+    test "no raw token is stored, only its digest", context do
+      {invitation, token} = minted!("inv_secret")
+      {:ok, _stored} = Store.put_invitation(invitation, context.opts)
+
+      assert %{rows: [[stored]]} =
+               sql("SELECT token_hash FROM #{table(context.prefix, "invitations")}
+                 WHERE id = 'inv_secret'")
+
+      assert stored == EhSurveys.Invitation.token_hash(token)
+      refute stored =~ token
+
+      # And nothing anywhere in the row holds it.
+      assert %{rows: [[row]]} =
+               sql("SELECT row_to_json(i)::text FROM #{table(context.prefix, "invitations")} i
+                 WHERE id = 'inv_secret'")
+
+      refute row =~ token
+    end
+
+    test "a token whose invitation is not stored is not found", context do
+      assert {:error, :not_found} =
+               Store.redeem_invitation("not-a-real-token", DateTime.utc_now(), context.opts)
+    end
+
+    test "a row nobody should have written is a validation error", context do
+      {invitation, _token} = minted!("inv_broken")
+      {:ok, _stored} = Store.put_invitation(invitation, context.opts)
+
+      sql(
+        "UPDATE #{table(context.prefix, "invitations")} SET identity_method = 'x',
+          subject_ref = NULL, one_per = 'none' WHERE id = $1",
+        ["inv_broken"]
+      )
+
+      # The row is legal to the schema and the store reads it back happily; what
+      # it must not do is raise on one that is not.
+      assert {:ok, _invitation} = Store.fetch_invitation("inv_broken", context.opts)
+
+      sql(
+        "UPDATE #{table(context.prefix, "invitations")} SET token_hash = 'md5:00' WHERE id = $1",
+        ["inv_broken"]
+      )
+
+      assert {:error, {:validation, [token_hash: _]}} =
+               Store.fetch_invitation("inv_broken", context.opts)
+    end
+
+    test "the scope round-trips through the same envelope a fill uses", context do
+      {invitation, _token} =
+        minted!("inv_scoped", subject_ref: "u_1", scope: %{"tenant" => "acme", "site" => 3})
+
+      {:ok, _stored} = Store.put_invitation(invitation, context.opts)
+      assert {:ok, fetched} = Store.fetch_invitation("inv_scoped", context.opts)
+
+      assert fetched.scope == %{"tenant" => "acme", "site" => 3}
+      assert fetched.one_per == :none
+    end
+
+    test "one_per survives the two columns it is stored in", context do
+      for {id, one_per, attrs} <- [
+            {"inv_none", :none, []},
+            {"inv_subject", :subject, [subject_ref: "u_1"]},
+            {"inv_key", {:key, "sha256:household"}, []}
+          ] do
+        {invitation, _token} = minted!(id, [one_per: one_per] ++ attrs)
+        {:ok, _stored} = Store.put_invitation(invitation, context.opts)
+
+        assert {:ok, fetched} = Store.fetch_invitation(id, context.opts)
+        assert fetched.one_per == one_per
+      end
+    end
+  end
+
   describe "the schema prefix" do
     test "holds two independent copies of one slug", context do
       other = TestSchema.setup(&on_exit/1)
@@ -484,6 +630,34 @@ defmodule EhSurveys.Postgres.StoreTest do
       )
 
     record
+  end
+
+  defp grant!(attrs) do
+    {:ok, grant} = EhSurveys.Grant.new(Keyword.put_new(attrs, :identity_method, "badge"))
+    grant
+  end
+
+  defp answered(definition, grant, id) do
+    draft = Fixtures.draft(definition, id: "draft_#{id}", grant: grant)
+
+    Fixtures.record(definition, id: id, draft: draft, grant: grant)
+  end
+
+  defp minted!(id, attrs \\ []) do
+    {:ok, invitation, token} =
+      EhSurveys.Invitation.mint(
+        Keyword.merge(
+          [
+            id: id,
+            definition_slug: "conformance",
+            identity_method: "invitation",
+            expires_at: DateTime.add(DateTime.utc_now(), 3600, :second)
+          ],
+          attrs
+        )
+      )
+
+    {invitation, token}
   end
 
   defp correction(definition, original, id, reason) do

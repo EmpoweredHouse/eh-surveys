@@ -73,6 +73,8 @@ defmodule EhSurveys.Store do
   """
 
   alias EhSurveys.Definition
+  alias EhSurveys.Grant
+  alias EhSurveys.Invitation
   alias EhSurveys.Submission
 
   @typedoc """
@@ -94,6 +96,13 @@ defmodule EhSurveys.Store do
     * `:already_superseded` — the record a correction names already has a
       successor. A correction chain is linear; two successors would leave no
       answer to "which record is current".
+    * `:already_answered` — the slot this record's `one_per` names is taken.
+      Somebody the grant deduplicates against has already answered this
+      definition, and one response per person is what the host asked for.
+    * `:expired`, `:exhausted`, `:revoked` — an invitation that is stored and
+      is not good. Three facts rather than one, because a host tells a holder
+      three different things: ask for a fresh link, this one has been used, this
+      one was called back.
   """
   @type conflict ::
           :content_differs
@@ -103,6 +112,10 @@ defmodule EhSurveys.Store do
           | :unpublished_definition
           | :missing_predecessor
           | :already_superseded
+          | :already_answered
+          | :expired
+          | :exhausted
+          | :revoked
 
   @typedoc "A changeset-shaped error: a field or question key, a message template, and its values."
   @type validation_error :: {atom() | String.t(), {String.t(), keyword()}}
@@ -205,6 +218,23 @@ defmodule EhSurveys.Store do
   stored (`:missing_predecessor`) and must not already have a successor
   (`:already_superseded`); it is not modified either way.
 
+  ## One response per person
+
+  A record carrying a `dedup_key` — which is `EhSurveys.Grant`'s `one_per`,
+  resolved at completion — occupies one slot per definition **slug**, and a
+  second record claiming the same slot is
+  `{:error, {:conflict, :already_answered}}`. Per slug rather than per version
+  because a person answers a form once, not once per version of it.
+
+  A record with no key occupies no slot, and that is the default: a host that
+  wants one response per person says so on the grant, and one that says nothing
+  gets no constraint. This is deduplication rather than authorisation —
+  `EhSurveys.Access` already answered the second question — so silence here
+  means "as many as the host authorised" rather than "yes".
+
+  A correction carries no key by construction, because the record it supersedes
+  already holds the slot.
+
   ## The definition it pins
 
   `{:error, :not_found}` when the definition version the record names is not
@@ -258,8 +288,14 @@ defmodule EhSurveys.Store do
   Whether a term is one of the four documented outcomes.
 
   Written for the conformance suite, which asserts it about every result of
-  every callback: an undocumented return value is the failure mode this
-  behaviour exists to prevent, and it cannot be caught by reading.
+  every callback — this behaviour's, `EhSurveys.DraftStore`'s and
+  `EhSurveys.InvitationStore`'s. An undocumented return value is the failure
+  mode this behaviour exists to prevent, and it cannot be caught by reading.
+
+  Two successes carry three elements and they are named rather than admitted
+  generally: a publication returns its warnings, and a redemption returns the
+  grant it minted with the invitation as it now stands. A three-element `:ok`
+  that is neither is a store inventing a shape.
 
   ## Examples
 
@@ -273,7 +309,8 @@ defmodule EhSurveys.Store do
   @spec outcome?(term()) :: boolean()
   def outcome?(:ok), do: true
   def outcome?({:ok, _value}), do: true
-  def outcome?({:ok, _value, warnings}), do: is_list(warnings)
+  def outcome?({:ok, _value, warnings}) when is_list(warnings), do: true
+  def outcome?({:ok, %Grant{}, %Invitation{}}), do: true
   def outcome?({:error, :not_found}), do: true
 
   def outcome?({:error, {:conflict, reason}}) do
@@ -284,7 +321,11 @@ defmodule EhSurveys.Store do
       :sealed_record,
       :unpublished_definition,
       :missing_predecessor,
-      :already_superseded
+      :already_superseded,
+      :already_answered,
+      :expired,
+      :exhausted,
+      :revoked
     ]
   end
 

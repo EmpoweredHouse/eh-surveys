@@ -14,7 +14,7 @@ Add this package alongside the core, then call it from an Ecto migration:
 defmodule MyApp.Repo.Migrations.InstallSurveys do
   use Ecto.Migration
 
-  def up, do: EhSurveys.Migration.up(version: 1, prefix: "public")
+  def up, do: EhSurveys.Migration.up(version: 2, prefix: "public")
   def down, do: EhSurveys.Migration.down(version: 0, prefix: "public")
 end
 ```
@@ -23,11 +23,25 @@ The schema must already exist. Prefix defaults to `public`; it is a validated
 PostgreSQL identifier. All library tables/functions start with `eh_surveys_`, so
 host tables named `questions` or `submissions` do not collide. Ecto's migration
 prefix and the explicit prefix should agree for per-schema migration tracking.
-Keep Ecto's DDL transaction enabled. Targets are 1 (installed) and 0 (absent);
-repeating a target is harmless, an unknown version fails, and down refuses **any
-populated library table**. It never drops the host schema or uses `CASCADE`.
-The SQL for an installed version must remain unchanged; future releases add
-version files and dispatcher steps.
+Keep Ecto's DDL transaction enabled. Targets name the **state**, not a step: 0
+is absent, 1 is the initial schema, 2 adds invitations and the
+one-response-per-person slot. Asking for a target several versions away applies
+every step in between, so a fresh database at `version: 2` runs both files.
+Omitting `:version` means the newest this release knows, which is what an
+unpinned request means; a target already reached — or passed — is a no-op rather
+than a downgrade. An unknown version fails.
+
+Down to 0 refuses **any populated library table**. Down to 1 refuses if any
+invitation is stored or any record occupies a slot: dropping the column that
+records which would erase a fact about rows this library may not change.
+Neither ever drops the host schema or uses `CASCADE`.
+
+The SQL for an installed version must remain unchanged. `v01.sql` is
+byte-identical to the day it shipped; version 2's changes live in `v02.sql`,
+including the one `ALTER` it needs to the migration marker — whose own
+`CHECK (version = 1)` would otherwise forbid recording that anything else was
+ever installed. The marker holds bookkeeping rather than data, so widening it
+is not a change to a row anybody may not touch.
 
 ## Storing and reading
 
@@ -63,6 +77,19 @@ so a decimal answer of `1.0e10` would return as the integer `10000000000` — an
 `canon-v1` §3.2 and §3.3 encode those differently. `EhSurveys.Postgres.Json`
 writes floats in plain decimal notation and reads `jsonb` columns as `text`, so
 neither direction depends on how the host built its Repo.
+
+**One response per person is an index, not a check.** A grant's `one_per`
+resolves into `submissions.dedup_key`, and a partial unique index on
+`(definition_slug, dedup_key)` is what makes it true when two writers arrive at
+once. Per slug rather than per version, because a person answers a form once. A
+correction carries no key, since the record it supersedes holds the slot.
+
+**An invitation is redeemed by a conditional `UPDATE`, in one statement.**
+Expiry, revocation and the remaining uses are conditions in the `WHERE` clause
+rather than checks before it: two holders of a one-use token both pass a check,
+and only one can win an update. A second read afterwards says which of expired,
+exhausted or revoked it was, because a host tells a holder three different
+things. Only the token's digest is ever stored, and nothing returns a token.
 
 **A stored record names its flow specification at every level.**
 `submissions.flow_version` is `NOT NULL`, and a `:plain` record has no
@@ -160,6 +187,12 @@ nor a role setting that disables these guards.
   describes the equipment, `canon-v1` §6.7 keeps it out of the payload, and the
   record struct has no field for it to be read back into.
 
+Version 2 adds `eh_surveys_invitations` and one nullable column on
+`eh_surveys_submissions`. There is no foreign key from an invitation to a
+definition: `definition_slug` names a slug rather than a version, and a slug is
+not unique in `eh_surveys_definitions`. Its shape is checked instead, with the
+same identifier rule the rest of the library uses.
+
 Tables reserved for later milestones: requirements (M27), tombstones (M20, after
 resolving the erasure invariant), submission timestamps (M30) and optional
 answer facts (only if needed by later analytics). Version 1 introduces no
@@ -189,7 +222,13 @@ Repo is discovered automatically. `scripts/postgres.sh` requires an explicit
 URL, making the database prerequisite visible in CI and automation.
 
 The gates for this package are `format`, `compile --warnings-as-errors`,
-`credo --strict`, `test --warnings-as-errors` and `dialyzer`. The suite is the
+`credo --strict`, `test --warnings-as-errors` and `dialyzer`.
+
+The core is a **path dependency**, so its modules live in this package's PLT,
+and dialyxir keys that PLT on `mix.lock` — which a path dependency's source
+changes do not touch. After changing the core, delete
+`priv/plts/*deps-test.plt*` before trusting a dialyzer run here; CI hashes the
+core's source into its cache key for the same reason. The suite is the
 contract suite plus this adapter's own cases: malformed rows written with
 direct SQL, a transaction that fails part-way through, racing writers, prefix
 isolation, and the non-owner application role.

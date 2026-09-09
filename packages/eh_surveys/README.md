@@ -38,7 +38,16 @@ what exists so far.
 - `EhSurveys.Validator` — the three shipped rules: length, range, pattern
 - `EhSurveys.Key` — identifiers, per `canon-v1` §5.1
 - `EhSurveys.Config` — configuration, resolved once into a struct
-- `EhSurveys.Store` and `EhSurveys.DraftStore` — the persistence contracts, with
+- `EhSurveys.Access` — the one question this library asks the host, with
+  `Deny`, `Public` and `Invitation` shipped and deny-by-default meant
+  literally: an adapter that answers with something that is not an outcome, or
+  with a grant the library would not have built, is refused
+- `EhSurveys.Grant` — what a host says when it authorises: attribution, a
+  scope, and one response per person without knowing what a person is
+- `EhSurveys.Invitation` — a capability minted here, stored as a hash,
+  redeemed once or a few times, and delivered by somebody else
+- `EhSurveys.Store`, `EhSurveys.DraftStore` and `EhSurveys.InvitationStore` —
+  the persistence contracts, with
   four documented outcomes and nothing else; `EhSurveys.Store.Conformance` is
   the shared suite a host runs against its own implementation
 - `EhSurveys.Store.Definition`, `EhSurveys.Store.Submission` and
@@ -85,6 +94,35 @@ The report counts structural routes, ignoring guard feasibility. Its path count
 is an upper bound; satisfiability detection is deliberately incomplete and
 warnings never block publication. Published versions retain their content;
 editing begins with `Definition.draft_from/1`.
+
+## Asking whether somebody may
+
+The library owns no authentication, no user entity and no permission model. It
+asks one question and the host answers it:
+
+```elixir
+config :eh_surveys, access: MyApp.SurveyAccess
+
+defmodule MyApp.SurveyAccess do
+  @behaviour EhSurveys.Access
+
+  @impl true
+  def authorize({:open_draft, _slug}, %Plug.Conn{} = conn) do
+    EhSurveys.Grant.new(
+      subject_ref: conn.assigns.current_user.id,
+      identity_method: "oauth_google",
+      one_per: :subject
+    )
+  end
+
+  def authorize(_action, _context), do: {:error, :denied}
+end
+```
+
+With nothing configured every action is refused. `context` is `term()` and the
+library never inspects it — the suite runs with a context it could not possibly
+understand. `{:correct, id}` is asked separately from `{:complete, id}`,
+because correcting is a different authority from answering.
 
 ## Storing what you built
 

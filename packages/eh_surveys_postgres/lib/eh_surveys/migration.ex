@@ -7,12 +7,26 @@ defmodule EhSurveys.Migration do
   `eh_surveys_` name prefix, inside the requested schema (default `public`).
   The schema must already exist. PostgreSQL 16 or newer is supported.
 
-      def up, do: EhSurveys.Migration.up(version: 1, prefix: "public")
+      def up, do: EhSurveys.Migration.up(version: 2, prefix: "public")
       def down, do: EhSurveys.Migration.down(version: 0, prefix: "public")
 
-  Versions name the target state: 0 is absent, 1 is the initial schema. Repeating
-  the current target is a no-op. Down to 0 refuses if ANY library table contains
-  data, including plain records and drafts. It never drops the host schema.
+  Versions name the **target state**, not a step: 0 is absent, 1 is the initial
+  schema, 2 adds invitations and the one-response-per-person slot. Asking for a
+  target several versions away applies every step in between, so a fresh
+  database at `version: 2` runs both files in order. A target already reached —
+  or already passed, which is what `up(version: 1)` means on a database at 2 —
+  is a no-op rather than a downgrade: going down is `down/1`, and asking to go
+  up is never a request to lose a table. Omitting `:version` means the newest
+  this release knows,
+  which is what an unpinned request means; a host that wants a particular one
+  says so, and its migration then keeps installing that one forever.
+
+  Down to 0 refuses if ANY library table contains data, including plain records
+  and drafts. Down to 1 refuses if any invitation is stored or any record
+  occupies a slot, because dropping the column that records which would erase a
+  fact about records that are not allowed to change. Neither ever drops the
+  host schema.
+
   Both directions require a transaction and serialize on a schema-specific
   advisory lock. Database failures roll back the host migration.
 
@@ -24,31 +38,41 @@ defmodule EhSurveys.Migration do
 
   alias EhSurveys.Postgres.Schema
 
-  @doc "Queues migration to version 1 in the host migration transaction."
+  @doc """
+  Queues migration **up to** a target version in the host migration transaction.
+
+  Defaults to `EhSurveys.Postgres.Schema.latest/0`.
+  """
   @spec up(keyword()) :: :ok
   def up(opts \\ []) do
-    prefix = options!(opts, 1)
+    {target, prefix} = options!(opts, Schema.versions(), Schema.latest())
     host_repo = repo()
-    execute(fn -> migrate(host_repo, prefix, :up) end)
+    execute(fn -> migrate(host_repo, prefix, :up, target) end)
   end
 
-  @doc "Queues removal of an empty library schema (target version 0); never erases data."
+  @doc """
+  Queues removal **down to** a target version; never erases data.
+
+  Defaults to 0, which is the schema absent.
+  """
   @spec down(keyword()) :: :ok
   def down(opts \\ []) do
-    prefix = options!(opts, 0)
+    {target, prefix} = options!(opts, [0 | Schema.versions()] -- [Schema.latest()], 0)
     host_repo = repo()
-    execute(fn -> migrate(host_repo, prefix, :down) end)
+    execute(fn -> migrate(host_repo, prefix, :down, target) end)
   end
 
-  defp options!(opts, target) do
+  defp options!(opts, targets, default) do
     unless is_list(opts) and Keyword.keyword?(opts) and
              Enum.all?(Keyword.keys(opts), &(&1 in [:version, :prefix])) and
              length(Keyword.keys(opts)) == length(Enum.uniq(Keyword.keys(opts))) do
       raise ArgumentError, "expected unique :version and :prefix options"
     end
 
-    unless Keyword.get(opts, :version, target) === target,
-      do: raise(ArgumentError, "unsupported target schema version")
+    target = Keyword.get(opts, :version, default)
+
+    unless target in targets,
+      do: raise(ArgumentError, "unsupported target schema version #{inspect(target)}")
 
     prefix = Keyword.get(opts, :prefix, "public")
 
@@ -56,10 +80,10 @@ defmodule EhSurveys.Migration do
              Regex.match?(~r/\A[a-z_][a-z0-9_]*\z/, prefix),
            do: raise(ArgumentError, "prefix must be a PostgreSQL schema identifier")
 
-    prefix
+    {target, prefix}
   end
 
-  defp migrate(host_repo, prefix, direction) do
+  defp migrate(host_repo, prefix, direction, target) do
     unless host_repo.in_transaction?(),
       do: raise(Ecto.MigrationError, "eh_surveys migrations require a transaction")
 
@@ -69,30 +93,102 @@ defmodule EhSurveys.Migration do
       ])
 
     schema = ~s("#{prefix}")
-    marker = schema <> ".eh_surveys_schema_version"
-    %{rows: [[exists]]} = query(host_repo, "SELECT to_regclass($1)", [marker])
+    version = stored_version(host_repo, schema)
 
-    version =
-      if exists do
-        case query(host_repo, "SELECT version FROM #{marker}").rows do
-          [[1]] -> 1
-          _ -> raise Ecto.MigrationError, "unsupported stored eh_surveys schema version"
-        end
-      else
-        0
-      end
-
-    case {direction, version} do
-      {:up, 0} -> Enum.each(Schema.statements(schema), &query(host_repo, &1))
-      {:down, 1} -> remove_empty(host_repo, schema)
-      _ -> :ok
+    case direction do
+      :up -> Enum.each(steps(:up, version, target), &install(host_repo, schema, &1))
+      :down -> Enum.each(steps(:down, version, target), &remove(host_repo, schema, &1))
     end
 
     :ok
   end
 
+  # Up runs low to high and down runs high to low, so that each step sees the
+  # state the one before it left. The direction is a parameter rather than
+  # something inferred from the two numbers, because a target already reached
+  # is no steps in either direction and inferring it would silently run the
+  # other way.
+  defp steps(:up, current, target) when current >= target, do: []
+  defp steps(:up, current, target), do: Enum.to_list((current + 1)..target)
+  defp steps(:down, current, target) when current <= target, do: []
+  defp steps(:down, current, target), do: Enum.to_list(current..(target + 1)//-1)
+
+  defp install(host_repo, schema, version) do
+    Enum.each(Schema.statements(version, schema), &query(host_repo, &1))
+  end
+
+  defp remove(host_repo, schema, 1), do: remove_empty(host_repo, schema)
+
+  defp remove(host_repo, schema, version) do
+    :ok = removable(host_repo, schema, version)
+
+    Enum.each(Schema.removals(version, schema), &query(host_repo, &1))
+  end
+
+  defp stored_version(host_repo, schema) do
+    marker = schema <> ".eh_surveys_schema_version"
+    %{rows: [[exists]]} = query(host_repo, "SELECT to_regclass($1)", [marker])
+
+    if exists do
+      # The version set is `Schema`'s, not a second copy here: a release that
+      # adds a version and forgets this line would refuse the database it had
+      # just created.
+      case query(host_repo, "SELECT version FROM #{marker}").rows do
+        [[version]] -> if version in Schema.versions(), do: version, else: unsupported()
+        _rows -> unsupported()
+      end
+    else
+      0
+    end
+  end
+
+  @spec unsupported() :: no_return()
+  defp unsupported do
+    raise Ecto.MigrationError, "unsupported stored eh_surveys schema version"
+  end
+
+  # Every version above the first has to say what removing it would destroy,
+  # because the default cannot be "nothing": a version that adds a column to a
+  # table of sealed rows is one whose removal erases a fact about them.
+  #
+  # Version 2's addition to `eh_surveys_submissions` is a column, and
+  # PostgreSQL drops one from the catalogue without rewriting the table — so
+  # removing one that is null everywhere touches no record at all, which is the
+  # only case this permits.
+  defp removable(host_repo, schema, 2) do
+    Enum.each(Schema.introduces(2).tables, fn table ->
+      _locked = query(host_repo, "LOCK TABLE #{schema}.#{table} IN ACCESS EXCLUSIVE MODE")
+
+      if query(host_repo, "SELECT EXISTS (SELECT 1 FROM #{schema}.#{table})").rows == [[true]],
+        do: raise(Ecto.MigrationError, "cannot remove eh_surveys schema containing data")
+    end)
+
+    # The lock is the check. `ALTER TABLE ... DROP COLUMN` takes this lock
+    # anyway, so without taking it first a record could claim a slot between
+    # the query and the drop — and the drop would then wait for that writer and
+    # erase what it had just written. Held to the end of the transaction, like
+    # every other lock this module takes.
+    _locked =
+      query(host_repo, "LOCK TABLE #{schema}.eh_surveys_submissions IN ACCESS EXCLUSIVE MODE")
+
+    occupied =
+      "SELECT EXISTS (SELECT 1 FROM #{schema}.eh_surveys_submissions WHERE dedup_key IS NOT NULL)"
+
+    if query(host_repo, occupied).rows == [[true]] do
+      raise Ecto.MigrationError,
+            "cannot remove the one-response-per-person slot while records occupy one"
+    end
+
+    :ok
+  end
+
+  defp removable(_host_repo, _schema, version) do
+    raise Ecto.MigrationError,
+          "removing eh_surveys schema version #{version} is not implemented"
+  end
+
   defp remove_empty(host_repo, schema) do
-    tables = Enum.map(Schema.tables(), &(schema <> "." <> &1))
+    tables = Enum.map(Schema.tables(1), &(schema <> "." <> &1))
     _locked = query(host_repo, "LOCK TABLE #{Enum.join(tables, ", ")} IN ACCESS EXCLUSIVE MODE")
 
     occupied = Enum.map_join(tables, " OR ", &"EXISTS (SELECT 1 FROM #{&1})")
@@ -106,7 +202,7 @@ defmodule EhSurveys.Migration do
         "DROP TABLE " <> Enum.join(tables ++ [schema <> ".eh_surveys_schema_version"], ", ")
       )
 
-    Enum.each(Schema.functions(), &query(host_repo, "DROP FUNCTION #{schema}.#{&1}()"))
+    Enum.each(Schema.functions(1), &query(host_repo, "DROP FUNCTION #{schema}.#{&1}()"))
   end
 
   defp query(host_repo, sql, params \\ []), do: Ecto.Adapters.SQL.query!(host_repo, sql, params)

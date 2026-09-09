@@ -53,6 +53,10 @@ defmodule EhSurveys.Store.Conformance do
     * `:store` — the `EhSurveys.Store` implementation. Required.
     * `:draft_store` — the `EhSurveys.DraftStore` implementation. Defaults to
       `:store`, because one module usually implements both.
+    * `:invitation_store` — the `EhSurveys.InvitationStore` implementation.
+      Defaults to `:draft_store`, for the same reason: three behaviours because
+      three shapes want different homes, not because a host must give them
+      three.
 
   Per-test options for the implementation come from the test context under
   `:store_opts`, so a `setup` block can hand over a repo, a schema or a table
@@ -63,6 +67,8 @@ defmodule EhSurveys.Store.Conformance do
   alias EhSurveys.Definition
   alias EhSurveys.Draft
   alias EhSurveys.Flow
+  alias EhSurveys.Grant
+  alias EhSurveys.Invitation
   alias EhSurveys.Store
   alias EhSurveys.Store.Conformance.Fixtures
   alias EhSurveys.Submission
@@ -105,7 +111,21 @@ defmodule EhSurveys.Store.Conformance do
     {"a draft naming an unpublished definition conflicts", :draft_unpublished},
     {"an expired draft is readable, and a sweep removes it", :draft_expiry},
     {"deleting an absent draft is not found", :draft_delete_absent},
-    {"a scope that is not data is a validation error", :draft_bad_scope}
+    {"a scope that is not data is a validation error", :draft_bad_scope},
+    {"one response per subject is one, and the second conflicts", :one_per_subject},
+    {"one response per opaque key is one, and the second conflicts", :one_per_key},
+    {"a record with no slot is unconstrained", :one_per_none},
+    {"a slot is per slug, not per version", :one_per_across_versions},
+    {"a correction takes no slot of its own", :one_per_correction},
+    {"an invitation round-trips, and its token never comes back", :invitation_round_trip},
+    {"an absent invitation is not found, by id and by token", :invitation_absent},
+    {"inserting an invitation twice conflicts", :invitation_twice},
+    {"redeeming spends one use and mints the grant", :invitation_redeem},
+    {"an exhausted invitation conflicts", :invitation_exhausted},
+    {"an expired invitation conflicts", :invitation_expired},
+    {"a revoked invitation conflicts", :invitation_revoked},
+    {"two holders of a one-use invitation: one wins", :invitation_concurrent},
+    {"an expired invitation is swept", :invitation_sweep}
   ]
 
   @doc """
@@ -114,6 +134,7 @@ defmodule EhSurveys.Store.Conformance do
   defmacro __using__(opts) do
     store = Keyword.fetch!(opts, :store)
     draft_store = Keyword.get(opts, :draft_store, store)
+    invitation_store = Keyword.get(opts, :invitation_store, draft_store)
 
     tests =
       for {name, check} <- @checks do
@@ -121,8 +142,11 @@ defmodule EhSurveys.Store.Conformance do
           test unquote(name), context do
             EhSurveys.Store.Conformance.check!(
               unquote(check),
-              unquote(store),
-              unquote(draft_store),
+              %{
+                store: unquote(store),
+                drafts: unquote(draft_store),
+                invitations: unquote(invitation_store)
+              },
               context
             )
           end
@@ -153,11 +177,11 @@ defmodule EhSurveys.Store.Conformance do
   assertions so that this module compiles and is documented in every
   environment, including one where the test framework is not loaded.
   """
-  @spec check!(atom(), module(), module(), map()) :: :ok
-  def check!(name, store, draft_store, context) do
+  @spec check!(atom(), %{store: module(), drafts: module(), invitations: module()}, map()) :: :ok
+  def check!(name, stores, context) do
     opts = Keyword.put_new(Map.get(context, :store_opts, []), :loaders, Fixtures.loaders())
 
-    run(name, %{store: store, drafts: draft_store, opts: opts})
+    run(name, Map.put(stores, :opts, opts))
   end
 
   # --- definitions -----------------------------------------------------------
@@ -655,6 +679,192 @@ defmodule EhSurveys.Store.Conformance do
     validation!(drafts(ctx, :insert_draft, [draft]))
   end
 
+  # --- one response per person ----------------------------------------------
+
+  defp run(:one_per_subject, ctx) do
+    definition = published!(ctx, slug: "one_per_subject", assurance: :plain)
+    grant = grant!(subject_ref: "u_1", one_per: :subject)
+
+    _stored = ok!(store(ctx, :put_submission, [answered(definition, grant, "first")]))
+
+    conflict!(
+      store(ctx, :put_submission, [answered(definition, grant, "second")]),
+      :already_answered
+    )
+
+    error!(store(ctx, :fetch_submission, ["second"]), :not_found)
+
+    # Somebody else's slot is somebody else's.
+    other = grant!(subject_ref: "u_2", one_per: :subject)
+    _stored = ok!(store(ctx, :put_submission, [answered(definition, other, "third")]))
+  end
+
+  defp run(:one_per_key, ctx) do
+    definition = published!(ctx, slug: "one_per_key", assurance: :plain)
+    grant = grant!(one_per: {:key, "sha256:household_7"})
+
+    _stored = ok!(store(ctx, :put_submission, [answered(definition, grant, "first")]))
+
+    conflict!(
+      store(ctx, :put_submission, [answered(definition, grant, "second")]),
+      :already_answered
+    )
+  end
+
+  defp run(:one_per_none, ctx) do
+    definition = published!(ctx, slug: "one_per_none", assurance: :plain)
+    grant = grant!(subject_ref: "u_1")
+
+    _first = ok!(store(ctx, :put_submission, [answered(definition, grant, "first")]))
+    second = ok!(store(ctx, :put_submission, [answered(definition, grant, "second")]))
+
+    ensure!(
+      is_nil(Submission.dedup_key(second)),
+      "a grant that asks for no slot must produce a record that occupies none"
+    )
+  end
+
+  defp run(:one_per_across_versions, ctx) do
+    first = published!(ctx, slug: "one_per_versions", version: 1, assurance: :plain)
+    second = published!(ctx, slug: "one_per_versions", version: 2, assurance: :plain)
+    grant = grant!(subject_ref: "u_1", one_per: :subject)
+
+    _stored = ok!(store(ctx, :put_submission, [answered(first, grant, "on_v1")]))
+
+    conflict!(
+      store(ctx, :put_submission, [answered(second, grant, "on_v2")]),
+      :already_answered
+    )
+  end
+
+  defp run(:one_per_correction, ctx) do
+    definition = published!(ctx, slug: "one_per_corrected", assurance: :plain)
+    grant = grant!(subject_ref: "u_1", one_per: :subject)
+
+    original = answered(definition, grant, "original")
+    _stored = ok!(store(ctx, :put_submission, [original]))
+
+    {:ok, correction} = correction(definition, original, "successor", "the age was wrong")
+
+    ensure!(
+      is_nil(Submission.dedup_key(correction)),
+      "a correction must take no slot; its predecessor holds one"
+    )
+
+    _stored = ok!(store(ctx, :put_submission, [correction]))
+  end
+
+  # --- invitations -----------------------------------------------------------
+
+  defp run(:invitation_round_trip, ctx) do
+    {invitation, _token} = minted!("inv_round_trip")
+
+    stored = ok!(invitations(ctx, :put_invitation, [invitation]))
+    same!(stored, invitation, "a write must return what the next read returns")
+
+    fetched = ok!(invitations(ctx, :fetch_invitation, ["inv_round_trip"]))
+    same!(fetched, invitation, "a stored invitation must come back as it went in")
+
+    ensure!(
+      not (inspect(fetched) =~ fetched.token_hash),
+      "an invitation must not print the key to its own capability"
+    )
+  end
+
+  defp run(:invitation_absent, ctx) do
+    error!(invitations(ctx, :fetch_invitation, ["nonesuch"]), :not_found)
+    error!(invitations(ctx, :revoke_invitation, ["nonesuch", now()]), :not_found)
+    error!(invitations(ctx, :redeem_invitation, ["not-a-real-token", now()]), :not_found)
+  end
+
+  defp run(:invitation_twice, ctx) do
+    {invitation, _token} = minted!("inv_twice")
+    _stored = ok!(invitations(ctx, :put_invitation, [invitation]))
+
+    conflict!(invitations(ctx, :put_invitation, [invitation]), :content_differs)
+  end
+
+  defp run(:invitation_redeem, ctx) do
+    {invitation, token} = minted!("inv_redeem", max_uses: 2, subject_ref: "u_1")
+    _stored = ok!(invitations(ctx, :put_invitation, [invitation]))
+
+    {grant, spent} = ok2!(invitations(ctx, :redeem_invitation, [token, now()]))
+
+    same!(grant.subject_ref, "u_1", "redeeming must mint the grant the invitation carries")
+    same!(grant.identity_method, "invitation", "the identity method comes from the invitation")
+    same!(spent.uses_remaining, 1, "redeeming must spend exactly one use")
+
+    fetched = ok!(invitations(ctx, :fetch_invitation, ["inv_redeem"]))
+    same!(fetched, spent, "a redemption must return what the next read returns")
+  end
+
+  defp run(:invitation_exhausted, ctx) do
+    {invitation, token} = minted!("inv_exhausted")
+    _stored = ok!(invitations(ctx, :put_invitation, [invitation]))
+
+    {_grant, _spent} = ok2!(invitations(ctx, :redeem_invitation, [token, now()]))
+    conflict!(invitations(ctx, :redeem_invitation, [token, now()]), :exhausted)
+  end
+
+  defp run(:invitation_expired, ctx) do
+    {invitation, token} = minted!("inv_expired", expires_at: ~U[2026-01-01 00:00:00.000000Z])
+    _stored = ok!(invitations(ctx, :put_invitation, [invitation]))
+
+    conflict!(
+      invitations(ctx, :redeem_invitation, [token, ~U[2026-06-01 00:00:00.000000Z]]),
+      :expired
+    )
+  end
+
+  defp run(:invitation_revoked, ctx) do
+    {invitation, token} = minted!("inv_revoked")
+    _stored = ok!(invitations(ctx, :put_invitation, [invitation]))
+
+    revoked = ok!(invitations(ctx, :revoke_invitation, ["inv_revoked", now()]))
+    ensure!(not is_nil(revoked.revoked_at), "revoking must record when it happened")
+
+    conflict!(invitations(ctx, :redeem_invitation, [token, now()]), :revoked)
+
+    # Twice is somebody clicking twice, and the first moment is the fact.
+    again = ok!(invitations(ctx, :revoke_invitation, ["inv_revoked", now()]))
+    same!(again.revoked_at, revoked.revoked_at, "revoking again must keep the first moment")
+  end
+
+  defp run(:invitation_concurrent, ctx) do
+    {invitation, token} = minted!("inv_race")
+    _stored = ok!(invitations(ctx, :put_invitation, [invitation]))
+
+    results =
+      [1, 2]
+      |> Enum.map(fn _attempt ->
+        Task.async(fn -> invitations(ctx, :redeem_invitation, [token, now()]) end)
+      end)
+      |> Task.await_many(15_000)
+
+    won = Enum.count(results, &match?({:ok, _grant, _invitation}, &1))
+    lost = Enum.count(results, &(&1 == {:error, {:conflict, :exhausted}}))
+
+    ensure!(
+      won == 1 and lost == 1,
+      "a one-use invitation must be redeemed once, whoever asks at the same moment: " <>
+        inspect(results)
+    )
+  end
+
+  defp run(:invitation_sweep, ctx) do
+    {expired, _token} = minted!("inv_stale", expires_at: ~U[2026-01-01 00:00:00.000000Z])
+    {live, _token} = minted!("inv_live")
+
+    _stored = ok!(invitations(ctx, :put_invitation, [expired]))
+    _stored = ok!(invitations(ctx, :put_invitation, [live]))
+
+    swept = ok!(invitations(ctx, :delete_expired_invitations, [~U[2026-06-01 00:00:00.000000Z]]))
+    ensure!(swept == 1, "the sweep must remove exactly the expired invitation, and said #{swept}")
+
+    error!(invitations(ctx, :fetch_invitation, ["inv_stale"]), :not_found)
+    _live = ok!(invitations(ctx, :fetch_invitation, ["inv_live"]))
+  end
+
   # --- calling a store ------------------------------------------------------
 
   # Every call goes through here, so that every result is checked against the
@@ -668,6 +878,10 @@ defmodule EhSurveys.Store.Conformance do
     outcome!(ctx.drafts, function, apply(ctx.drafts, function, args ++ [ctx.opts]))
   end
 
+  defp invitations(ctx, function, args) do
+    outcome!(ctx.invitations, function, apply(ctx.invitations, function, args ++ [ctx.opts]))
+  end
+
   defp outcome!(module, function, result) do
     ensure!(
       Store.outcome?(result),
@@ -679,6 +893,44 @@ defmodule EhSurveys.Store.Conformance do
   end
 
   # --- helpers --------------------------------------------------------------
+
+  defp now, do: ~U[2026-09-09 10:00:00.000000Z]
+
+  defp grant!(attrs) do
+    {:ok, grant} = Grant.new(Keyword.put_new(attrs, :identity_method, "conformance"))
+    grant
+  end
+
+  # A record made under a grant, so that the slot the grant asks for reaches
+  # the store the way a fill would deliver it.
+  defp answered(definition, grant, id) do
+    draft = Fixtures.draft(definition, id: "draft_#{id}", grant: grant)
+
+    Fixtures.record(definition, id: id, draft: draft, grant: grant)
+  end
+
+  # An invitation that has already expired is minted before it expired, which
+  # is the only way to have one: `mint/1` refuses an expiry that is not after
+  # the moment of minting.
+  defp minted!(id, attrs \\ []) do
+    expires_at = Keyword.get(attrs, :expires_at, ~U[2030-01-01 00:00:00.000000Z])
+
+    {:ok, invitation, token} =
+      Invitation.mint(
+        Keyword.merge(
+          [
+            id: id,
+            definition_slug: "conformance",
+            identity_method: "invitation",
+            created_at: DateTime.add(expires_at, -3600, :second),
+            expires_at: expires_at
+          ],
+          attrs
+        )
+      )
+
+    {invitation, token}
+  end
 
   defp published!(ctx, opts \\ []) do
     definition = Fixtures.definition(opts)
