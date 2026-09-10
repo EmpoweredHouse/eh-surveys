@@ -131,7 +131,17 @@ defmodule EhSurveys.Tsa.Client.Httpc do
     # be a list of integers somebody has to convert back. `sync: true` because
     # the caller's process is where a round trip belongs: this library owns no
     # process to receive an async reply in.
-    options = Keyword.merge([body_format: :binary, sync: true], Keyword.get(opts, :options, []))
+    #
+    # Both are put **after** the host's options rather than merged under them.
+    # A host that passed `sync: false` would get `{:ok, request_id}` back and a
+    # reply delivered as a message to a process this module does not have, and
+    # the behaviour's contract is a body — so the two settings this module
+    # depends on are not the host's to override, while everything else about
+    # the request still is.
+    options =
+      [body_format: :binary]
+      |> Keyword.merge(Keyword.get(opts, :options, []))
+      |> Keyword.merge(body_format: :binary, sync: true)
 
     profile = Keyword.get(opts, :profile, :default)
 
@@ -147,6 +157,13 @@ defmodule EhSurveys.Tsa.Client.Httpc do
 
       {:error, reason} ->
         {:error, {:httpc, reason}}
+
+      # A shape neither this module nor OTP's documentation names. Reported
+      # rather than raised at, because every other failure here is an answer
+      # and a client that raised on the odd one would be a client a caller
+      # cannot handle uniformly.
+      other ->
+        {:error, {:httpc, {:not_an_answer, other}}}
     end
   end
 

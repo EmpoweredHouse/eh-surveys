@@ -25,6 +25,15 @@ therefore does not cover — and one dishonest one, which is shipping the second
 while the table implies the first. This is the second, said out loud, in the
 ladder table and in `EhSurveys.Assurance`'s own documentation.
 
+**Why a later CRL does not settle it**, stated precisely because the loose
+version of this sentence was in four documents until a review caught it: a CRL
+speaks for the moment it was issued, and RFC 5280 §5 *permits* a CA to drop an
+entry once the certificate it names has expired — it does not require it, and
+ETSI defines an `expiredCertsOnCRL` extension for authorities that keep them. So
+a CRL consulted years later that lists the certificate proves it **was**
+revoked, and one that does not list it proves nothing at all. It is the second
+direction this rung would need, and it is the one no later evidence can supply.
+
 The reasons, in the order they decided it.
 
 **Capturing it is an HTTP fetch, and transport is not this library's.** A CRL
@@ -341,7 +350,9 @@ above.
   archiving revocation information as of the moment of stamping, and on archive
   timestamps over a previous token. Both are what §1's decision declines to
   implement rather than what it disputes.
-- RFC 5280 §5, on CRLs, their own validity windows, and the reason an expired
-  certificate stops being listed.
+- RFC 5280 §5, on CRLs and their own validity windows, and on a CA being
+  *permitted* rather than obliged to drop an entry once the certificate has
+  expired — which is why a later CRL can prove revocation and cannot prove its
+  absence.
 - ADR 0030, for every measurement this decision rests on, and
   `spikes/m29-rfc-3161/`, which is where they can be re-run.

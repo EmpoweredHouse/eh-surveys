@@ -58,7 +58,12 @@ defmodule EhSurveys.Tsa.ArchiveTest do
             # request-time choice a host made once, years ago, and the `bare`
             # case below is what happens when it chose otherwise.
             assert {:ok, verdict} = result
-            assert verdict.certificates[unquote(name)] == :token
+
+            # Keyed by the certificate's own digest rather than by its common
+            # name, because two certificates can carry one name — this
+            # package's fixtures include such a pair — and a map keyed by name
+            # would report one origin for two certificates.
+            assert verdict.certificates[Fixtures.identity("stale.crt")] == :token
         end
       end
     end
@@ -72,10 +77,14 @@ defmodule EhSurveys.Tsa.ArchiveTest do
       # Every certificate came from the archive, which is what makes the
       # withholding results below unambiguous.
       assert verdict.certificates == %{
-               "eh_surveys Fixture Root CA" => :archive,
-               "eh_surveys Fixture Issuing CA" => :archive,
-               "eh_surveys Fixture TSA (live)" => :archive
+               Fixtures.identity("root.crt") => :archive,
+               Fixtures.identity("sub.crt") => :archive,
+               Fixtures.identity("live.crt") => :archive
              }
+
+      # The names are still reported, where a reader wants them.
+      assert verdict.anchor == Fixtures.name("root")
+      assert verdict.chain == [Fixtures.name("sub"), Fixtures.name("live")]
     end
 
     test "and withholding any one of the three then breaks it" do

@@ -123,6 +123,17 @@ defmodule EhSurveys.Tsa.Fixtures do
     ]
 
   @doc """
+  The key a verdict's `certificates` map uses for a fixture certificate: the
+  tagged digest of its own bytes.
+
+  Not its common name, because two certificates can carry one — `twin.crt` and
+  `root.crt` do, on purpose — and an origin map keyed by name would report one
+  answer for two certificates.
+  """
+  @spec identity(String.t()) :: Integrity.tagged()
+  def identity(fixture), do: fixture |> certificate() |> Integrity.digest()
+
+  @doc """
   The common name of a fixture certificate, so a test names it once.
 
   `EhSurveys.Tsa.Certificate.common_name/1` answers `nil` for a certificate

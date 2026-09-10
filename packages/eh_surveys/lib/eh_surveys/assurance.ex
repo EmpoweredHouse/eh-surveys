@@ -35,13 +35,15 @@ defmodule EhSurveys.Assurance do
   within the tolerance the token states or with no stated tolerance at all —
   **not** that the timestamp authority was in good standing at that moment. A
   token binds a digest to a moment and a signer; whether that signer's
-  certificate had been revoked before it expired is not in the token, and once
-  it has expired no revocation list answers either, because a certificate
-  authority stops listing certificates that have expired. Nothing archived
-  beside the token records it, deliberately: capturing it is an HTTP fetch and
-  this library owns no transport. ADR 0031 records the decision and what a host
-  that needs the stronger claim does instead. `docs/design.md` §1.1 is the
-  table.
+  certificate had been revoked before it expired is not in the token, and a
+  revocation list consulted later does not settle it: a CRL speaks for the
+  moment it was issued, and RFC 5280 §5 permits a certificate authority to drop
+  an entry once the certificate has expired. A later CRL that lists the
+  certificate proves it *was* revoked; one that does not proves nothing.
+  Nothing archived beside the token records it, deliberately: capturing it at
+  the moment of stamping is an HTTP fetch and this library owns no transport.
+  ADR 0031 records the decision and what a host that needs the stronger claim
+  does instead. `docs/design.md` §1.1 is the table.
 
   ## `:timestamped` arrives after the record is sealed
 

@@ -143,6 +143,18 @@ defmodule EhSurveys.Tsa.HttpcTest do
       assert {:ok, ^answer} = Httpc.request(<<0x30, 0x00>>, endpoint: url)
     end
 
+    test "an asynchronous request is not the host's to ask for" do
+      # `sync: false` answers `{:ok, request_id}` and delivers the reply as a
+      # message to a process this module does not have — while the behaviour's
+      # contract is a body. So the two settings this module depends on are put
+      # after the host's, and the round trip still happens.
+      answer = Fixtures.read("stamp2.tst")
+      {url, _socket} = listen(reply(200, ["content-type: application/timestamp-reply"], answer))
+
+      assert {:ok, ^answer} =
+               Httpc.request(<<0x30, 0x00>>, endpoint: url, options: [sync: false])
+    end
+
     test "a transport failure carries httpc's own reason" do
       # A port nothing is listening on, which is the ordinary Tuesday this
       # client must report rather than raise at.

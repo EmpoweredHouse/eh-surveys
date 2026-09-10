@@ -325,14 +325,21 @@ defmodule EhSurveys.Timestamp do
         digest: timestamp.digest,
         gen_time: timestamp.gen_time,
         token: redacted(timestamp.token),
-        anchors: length(timestamp.anchors),
-        certificates: length(timestamp.certificates)
+        anchors: counted(timestamp.anchors),
+        certificates: counted(timestamp.certificates)
       }
 
       concat(["#", inspect(Timestamp), "<", to_doc(fields, opts), ">"])
     end
 
     defp redacted(token) when is_binary(token), do: "#{byte_size(token)} bytes redacted"
-    defp redacted(_token), do: nil
+    defp redacted(other), do: other
+
+    # `length/1` on a struct nobody validated would raise, and an `Inspect`
+    # implementation has to be **total**: the value most likely to be printed
+    # is a half-built one, on the way to an error tracker. `validate/1` is what
+    # refuses a chain that is not a list; this only has to survive one.
+    defp counted(chain) when is_list(chain), do: length(chain)
+    defp counted(other), do: other
   end
 end

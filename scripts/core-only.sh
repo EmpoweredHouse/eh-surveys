@@ -23,7 +23,13 @@ answer=$(MIX_ENV=test mix run --no-start --no-compile -e '
       {_, _, o} when is_list(o) -> o
       _ -> []
     end
-    Keyword.get(opts, :runtime) == false or Keyword.has_key?(opts, :only)
+    # `:only` is not by itself an exemption. A dependency declared
+    # `only: [:prod, :test]` ships, and reading any `:only` as "not a runtime
+    # dependency" would let exactly that one through a gate whose whole job is
+    # to be unfoolable. What exempts a dependency is being absent from `:prod`,
+    # or `runtime: false`.
+    Keyword.get(opts, :runtime) == false or
+      :prod not in List.wrap(Keyword.get(opts, :only, [:prod]))
   end)
   |> Enum.map(&elem(&1, 0))
   |> Enum.join(",")

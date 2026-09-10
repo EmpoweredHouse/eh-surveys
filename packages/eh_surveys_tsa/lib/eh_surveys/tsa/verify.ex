@@ -46,6 +46,7 @@ defmodule EhSurveys.Tsa.Verify do
   within, and nothing here improves on either.
   """
 
+  alias EhSurveys.Integrity
   alias EhSurveys.Tsa.Archive
   alias EhSurveys.Tsa.Certificate
   alias EhSurveys.Tsa.Der
@@ -59,7 +60,10 @@ defmodule EhSurveys.Tsa.Verify do
     `certificates` says where each certificate came from — the token or the
     archive — because "it verified from the archive" is a stronger finding than
     "it verified", and a verdict that did not say which material it used could
-    not support the first.
+    not support the first. It is keyed by each certificate's **tagged digest**
+    rather than by its common name: two certificates can carry one name, a
+    re-keyed authority reissuing itself is the ordinary way that happens, and a
+    map keyed by name would report one origin for two certificates.
 
     `archive` is the smallest archive this verification would need again: the
     one anchor it reached and the chain it climbed, as DER. It is what
@@ -108,7 +112,7 @@ defmodule EhSurveys.Tsa.Verify do
             archive: EhSurveys.Tsa.Archive.t(),
             digest_algorithm: String.t(),
             signature_algorithm: String.t(),
-            certificates: %{optional(String.t()) => :token | :archive}
+            certificates: %{optional(EhSurveys.Integrity.tagged()) => :token | :archive}
           }
   end
 
@@ -341,9 +345,17 @@ defmodule EhSurveys.Tsa.Verify do
       Enum.map(token.certificates, &{&1, :token}) ++
         Enum.map(archive.certificates, &{&1, :archive})
 
-    origins = %{Certificate.common_name(signer) => origin}
-    climb([signer], pool, archive.anchors, origins, @max_chain)
+    climb([signer], pool, archive.anchors, %{identity(signer) => origin}, @max_chain)
   end
+
+  # A certificate's identity here is the digest of its own bytes, not its
+  # common name. Two certificates can carry one name and mean different things
+  # — a re-keyed authority reissuing itself is the ordinary case, and this
+  # package's own fixtures include such a pair — so keying the origins map by
+  # name would report one origin for two certificates and quietly understate
+  # what the archive supplied. The name stays where it is useful, in `chain`
+  # and `signer`, which are for a reader rather than for a lookup.
+  defp identity(der), do: Integrity.digest(der)
 
   defp climb(_chain, _pool, _anchors, _origins, 0), do: {:error, {:chain, :too_long}}
 
@@ -370,13 +382,13 @@ defmodule EhSurveys.Tsa.Verify do
               [der | chain],
               pool,
               anchors,
-              Map.put(origins, Certificate.common_name(der), from),
+              Map.put(origins, identity(der), from),
               budget - 1
             )
         end
 
       anchor ->
-        {:ok, chain, anchor, Map.put(origins, Certificate.common_name(anchor), :archive)}
+        {:ok, chain, anchor, Map.put(origins, identity(anchor), :archive)}
     end
   end
 

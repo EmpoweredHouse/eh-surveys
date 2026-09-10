@@ -144,6 +144,31 @@ defmodule EhSurveys.Tsa.MalformedTest do
       assert info.tsa_name == nil
     end
 
+    test "a negative accuracy is refused where it is read, not where it is summed" do
+      # `INTEGER` is signed, so a token can carry `seconds: -1`. It is refused
+      # at parse time because `Accuracy.microseconds/1` is public and documented
+      # to answer a non-negative integer or `nil` — and a caller displaying a
+      # tolerance is the wrong place to discover that a token stated a negative
+      # one.
+      encapsulated = Builder.tst_info(accuracy: {-1, nil, nil})
+
+      malformed!(
+        Builder.content_info(Builder.signed_data(encapsulated: encapsulated)),
+        "which is not a tolerance"
+      )
+
+      # Zero is a tolerance, and a stated zero is a different fact from a
+      # stated nothing.
+      assert {:ok, token} =
+               Token.parse(
+                 Builder.content_info(
+                   Builder.signed_data(encapsulated: Builder.tst_info(accuracy: {0, nil, nil}))
+                 )
+               )
+
+      assert Token.Accuracy.microseconds(token.tst_info.accuracy) == 0
+    end
+
     test "microseconds are read, and a member this reader does not know is ignored" do
       encapsulated =
         Builder.tst_info(

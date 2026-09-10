@@ -109,7 +109,10 @@ checklist says.
 
 In this order, and the review is not optional:
 
-1. All gates green — `mix gates`, and the three scripts above.
+1. All gates green — `mix gates` in every package, and every script under
+   "Commands" above: `neutrality.sh`, `core-only.sh`, `conformance.sh`,
+   `tsa.sh` and `vector-coverage.py --check`. Named rather than counted,
+   because the count was wrong the first time a script was added.
 2. **Run `/code-review` over the milestone's changes, before committing.** The
    gates prove the code compiles, is covered and type-checks; they do not read
    it. Every finding is either fixed or answered in writing under "Decisions

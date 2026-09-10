@@ -96,15 +96,19 @@ ADR 0030 records both measurements.
 
 **It does not prove the authority was in good standing at that moment.** A
 token binds a digest to a `genTime` and a signer; it says nothing about whether
-that signer's certificate had been revoked before it expired — and once it has
-expired, no CRL will answer either, because a CA stops listing certificates
-that have expired. The long-term validation profiles archive revocation
-information as of the moment of stamping for exactly this reason, and this
-library does not: capturing it is an HTTP fetch, and transport is not the
-library's (§4). So the rung is what it is, said out loud rather than implied,
-and ADR 0031 records the decision, why the alternative was refused, and the
-three things a host that needs the stronger claim does instead — the first of
-which is buying from an authority whose own undertaking is the presumption.
+that signer's certificate had been revoked before it expired. **A revocation
+list consulted later cannot settle it either**, and the reason is worth stating
+precisely rather than as folklore: a CRL speaks for the moment it was issued,
+and RFC 5280 §5 permits a CA to drop an entry once the certificate it names has
+expired. So a later CRL that lists the certificate proves it *was* revoked,
+while one that does not list it proves nothing at all — which is the direction
+that matters here. Only evidence captured at the moment of stamping settles it,
+which is what the long-term validation profiles archive and what this library
+does not: capturing it is an HTTP fetch, and transport is not the library's
+(§4). So the rung is what it is, said out loud rather than implied, and ADR 0031
+records the decision, why the alternative was refused, and the three things a
+host that needs the stronger claim does instead — the first of which is buying
+from an authority whose own undertaking is the presumption.
 
 A perfect digest over a fabricated record is a perfect proof of a fabrication.
 Which is why `identity_method` is required with **no default**: a library cannot

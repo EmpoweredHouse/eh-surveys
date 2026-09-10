@@ -147,9 +147,14 @@ defmodule EhSurveys.Tsa.Token do
   @doc """
   Parses a `TimeStampResp` — the status and the token, RFC 3161 §2.4.2.
 
-  A non-zero status is returned as an error carrying the status integer and any
-  free text, because "granted with modifications" is a different fact from
-  "rejected" and a caller deciding whether to retry needs to tell them apart.
+  **Two statuses carry a token**: `granted` (0) and `grantedWithMods` (1), and
+  both are accepted here. A caller is not told which, and that is the honest
+  reading rather than an oversight — what "with modifications" means is that
+  the authority did not use every field of the request as given, and what the
+  token asserts is checked against the record regardless. Every other status is
+  an error carrying the integer and any free text the authority sent, because a
+  caller deciding whether to retry needs the authority's own words more than it
+  needs ours.
   """
   @spec parse_response(binary()) :: {:ok, t()} | {:error, term()}
   def parse_response(der) when is_binary(der) do
@@ -367,13 +372,25 @@ defmodule EhSurveys.Tsa.Token do
       sequence ->
         Enum.reduce(Der.children!(sequence), %Accuracy{}, fn member, accuracy ->
           cond do
-            member.tag == 0x02 -> %{accuracy | seconds: Der.integer!(member)}
+            member.tag == 0x02 -> %{accuracy | seconds: tolerance!(Der.integer!(member))}
             member.tag == 0x80 -> %{accuracy | millis: :binary.decode_unsigned(member.contents)}
             member.tag == 0x81 -> %{accuracy | micros: :binary.decode_unsigned(member.contents)}
             true -> accuracy
           end
         end)
     end
+  end
+
+  # `INTEGER` is signed and `Accuracy`'s seconds member is read as one, so a
+  # token can carry `seconds: -1`. A negative tolerance is not a tolerance, and
+  # refusing it here rather than where it is summed matters: `microseconds/1`
+  # is public, documented to answer a non-negative integer or `nil`, and a
+  # caller displaying an accuracy is not the place to find out. The two smaller
+  # members are read unsigned and cannot be negative.
+  defp tolerance!(seconds) when seconds >= 0, do: seconds
+
+  defp tolerance!(seconds) do
+    raise Der.Error, message: "Accuracy states #{seconds} seconds, which is not a tolerance"
   end
 
   defp ordering!(optional) do

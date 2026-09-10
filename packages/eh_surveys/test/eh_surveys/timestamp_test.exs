@@ -167,16 +167,23 @@ defmodule EhSurveys.TimestampTest do
     test "is total over a struct that was never validated" do
       # `EhSurveys.Evidence.Bundle`'s rule: the leak that happens is an error
       # tracker printing a struct, and a struct being printed is often one that
-      # is half-built.
-      assert inspect(%Timestamp{
-               submission_id: nil,
-               digest: nil,
-               token: nil,
-               anchors: [],
-               certificates: [],
-               gen_time: nil,
-               stamped_at: nil
-             }) =~ "EhSurveys.Timestamp"
+      # is half-built. A chain that is not a list is the case `length/1` would
+      # have raised at — from an `Inspect` implementation, which is the one
+      # place in a library that must never fail.
+      for chain <- [[], nil, "not a list", %{}] do
+        shown =
+          inspect(%Timestamp{
+            submission_id: nil,
+            digest: nil,
+            token: chain,
+            anchors: chain,
+            certificates: chain,
+            gen_time: nil,
+            stamped_at: nil
+          })
+
+        assert shown =~ "EhSurveys.Timestamp"
+      end
     end
   end
 

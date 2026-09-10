@@ -66,10 +66,13 @@ defmodule EhSurveys.Tsa do
   `docs/design.md` §1.1, and the part that belongs here: this rung proves the
   content existed no later than a stated moment, within a stated tolerance
   where the token states one — and it does **not** prove the signing authority
-  was in good standing at that moment. Once a TSA certificate has expired
-  nothing says whether it had been revoked first, and a CRL will not answer
-  because a CA stops listing certificates that have expired. ADR 0031 takes
-  that decision and says what a host that needs more does instead.
+  was in good standing at that moment. Nothing in the token says whether the
+  signer's certificate had been revoked, and a revocation list consulted later
+  does not settle it: a CRL speaks for the moment it was issued, and RFC 5280
+  §5 permits a CA to drop an entry once the certificate has expired, so a later
+  CRL that lists it proves it *was* revoked while one that does not proves
+  nothing. ADR 0031 takes that decision and says what a host that needs more
+  does instead.
   """
 
   alias EhSurveys.Config

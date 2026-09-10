@@ -171,10 +171,40 @@ echo "fixtures: signer valid for ten years"
 quiet openssl ca -batch -config openssl.cnf -keyfile sub.key -cert sub.crt \
   -extensions tsa_ext -notext -in live.csr -out live.crt -days 3650
 
+# Ahead of the six-second window below, and that is the whole reason it is
+# here rather than beside the tokens it feeds. Compiling the project and
+# running it takes longer than six seconds on a cold build, so computing the
+# digest *inside* the window would push `stamp1`'s `genTime` past the moment
+# its signer stops being valid — and the fixture set would then be one whose
+# central claim is false, produced by a script that looked like it worked.
+echo "fixtures: the digest of a record built by the library"
+# Compiled first, and only the last line taken: `mix run` prints "Compiling 2
+# files" on stdout when anything is stale, and the first version of this line
+# captured that too. The length check below is what caught it, which is why it
+# is a check and not a comment.
+digest=$(
+  cd "$project" &&
+    MIX_ENV=test mix compile >/dev/null 2>&1 &&
+    MIX_ENV=test mix run --no-start -e 'IO.puts(EhSurveys.Tsa.TestRecord.digest())' 2>/dev/null |
+    tail -n 1
+)
+hex=${digest#sha256:}
+if [ ${#hex} -ne 64 ]; then
+  echo "fixtures: FAILED — expected a sha256 tagged digest, got '$digest'" >&2
+  exit 1
+fi
+echo "fixtures: record digest $digest"
+
+
 # Six seconds wide. `genTime` lands inside it; `notAfter` is in the past by the
-# time anything verifies the token, and stays there.
+# time anything verifies the token, and stays there. `window_opened` is what
+# the check further down measures against, so that a slow machine produces a
+# clear failure here rather than a fixture set whose central claim is false.
+window_seconds=6
+window_opened=$SECONDS
 start=$(date -u +%Y%m%d%H%M%SZ)
-end=$(date -u -v+6S +%Y%m%d%H%M%SZ 2>/dev/null || date -u -d '+6 seconds' +%Y%m%d%H%M%SZ)
+end=$(date -u -v+${window_seconds}S +%Y%m%d%H%M%SZ 2>/dev/null ||
+  date -u -d "+${window_seconds} seconds" +%Y%m%d%H%M%SZ)
 echo "fixtures: signer valid $start to $end"
 quiet openssl ca -batch -config openssl.cnf -keyfile sub.key -cert sub.crt \
   -extensions tsa_ext -notext -in stale.csr -out stale.crt \
@@ -231,24 +261,6 @@ quiet openssl ts -reply -config openssl.cnf -queryfile nocert.tsq \
 # and is a `:timestamped` record built through the documented API, so the
 # committed tokens keep matching it — and stop matching loudly if the core's
 # encoder ever moves.
-echo "fixtures: stamping a record built by the library"
-# Compiled first, and only the last line taken: `mix run` prints "Compiling 2
-# files" on stdout when anything is stale, and the first version of this line
-# captured that too. The length check below is what caught it, which is why it
-# is a check and not a comment.
-digest=$(
-  cd "$project" &&
-    MIX_ENV=test mix compile >/dev/null 2>&1 &&
-    MIX_ENV=test mix run --no-start -e 'IO.puts(EhSurveys.Tsa.TestRecord.digest())' 2>/dev/null |
-    tail -n 1
-)
-hex=${digest#sha256:}
-if [ ${#hex} -ne 64 ]; then
-  echo "fixtures: FAILED — expected a sha256 tagged digest, got '$digest'" >&2
-  exit 1
-fi
-echo "fixtures: record digest $digest"
-
 quiet openssl ts -query -digest "$hex" -sha256 -cert -out record.tsq
 quiet openssl ts -reply -config openssl.cnf -queryfile record.tsq \
   -inkey stale.key -signer stale.crt -out stamp1.tsr
@@ -259,8 +271,27 @@ for n in live stale bare stamp1 stamp2; do
   quiet openssl ts -reply -in "$n.tsr" -out "$n.tst" -token_out
 done
 
+# The claim the whole fixture set exists for: `stale` and `stamp1` were stamped
+# while their signer was still valid. `openssl ts -reply` signs with whatever
+# key it is given and never checks, so a window that closed before the tokens
+# were made would produce a set that looks fine here and fails every
+# verification later, at a distance from the cause.
+#
+# Checked by elapsed seconds rather than by parsing a `genTime`: the two `date`
+# implementations this script has to run under disagree about how to read one,
+# and a check whose portability is doubtful is worse than no check because it
+# fails for the wrong reason. Everything between issuing the signer and
+# emitting the last token it signed is inside `$window`.
+elapsed=$((SECONDS - window_opened))
+if [ "$elapsed" -ge "$window_seconds" ]; then
+  echo "fixtures: FAILED — the stale signer's window is ${window_seconds}s and stamping took ${elapsed}s," >&2
+  echo "fixtures: so its tokens may carry a genTime after it stopped being valid." >&2
+  openssl x509 -in stale.crt -noout -dates >&2
+  exit 1
+fi
+
 echo "fixtures: waiting for the stale signer to expire"
-sleep 7
+sleep $((window_seconds + 1))
 if openssl x509 -in stale.crt -noout -checkend 0 >/dev/null 2>&1; then
   echo "fixtures: FAILED — the stale signer is still valid; criterion 4 needs it expired" >&2
   exit 1

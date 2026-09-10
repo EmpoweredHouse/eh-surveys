@@ -109,11 +109,14 @@ policy. A reader that reported `genTime` as exact would claim a precision the
 token declined to, so `verdict.accuracy` is `nil` rather than `0`.
 
 **It does not prove the signing authority was in good standing at that
-moment.** Once a TSA certificate has expired, nothing says whether it had been
-revoked before it expired, and a CRL will not answer because a CA stops listing
-certificates that have expired. `docs/adr/0031` takes that decision, says why
-capturing an answer at stamping time is an HTTP fetch this library does not
-make, and says what a host that needs more does instead.
+moment.** Nothing in a token says whether the signer's certificate had been
+revoked, and a revocation list consulted later does not settle it: a CRL speaks
+for the moment it was issued, and RFC 5280 §5 permits a CA to drop an entry once
+the certificate has expired — so a later CRL that lists the certificate proves
+it *was* revoked, while one that does not proves nothing. Only evidence
+captured at the moment of stamping settles it. `docs/adr/0031` takes that
+decision, says why capturing it is an HTTP fetch this library does not make, and
+says what a host that needs more does instead.
 
 **No provider is named or recommended here.** The protocol is free and a token
 from a free authority verifies through exactly the same checks. What a paid

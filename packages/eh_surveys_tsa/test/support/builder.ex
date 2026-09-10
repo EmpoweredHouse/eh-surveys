@@ -208,7 +208,7 @@ defmodule EhSurveys.Tsa.Builder do
 
       {seconds, millis, micros} ->
         members =
-          maybe(seconds, &Der.encode_integer/1) ++
+          maybe(seconds, &encode_seconds/1) ++
             maybe(millis, &Der.encode(0x80, :binary.encode_unsigned(&1))) ++
             maybe(micros, &Der.encode(0x81, :binary.encode_unsigned(&1))) ++
             Keyword.get(opts, :accuracy_extra, [])
@@ -216,6 +216,13 @@ defmodule EhSurveys.Tsa.Builder do
         [Der.encode_sequence(members)]
     end
   end
+
+  # `Der.encode_integer/1` writes non-negative integers only, which is right for
+  # everything this package emits. A negative `Accuracy` is not something a
+  # library should be able to write and is something a reader has to refuse, so
+  # it is encoded here by hand.
+  defp encode_seconds(value) when value >= 0, do: Der.encode_integer(value)
+  defp encode_seconds(value), do: Der.encode(0x02, <<value::signed-8>>)
 
   defp maybe(nil, _encode), do: []
   defp maybe(value, encode), do: [encode.(value)]
