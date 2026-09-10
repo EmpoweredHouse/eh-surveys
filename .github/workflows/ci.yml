@@ -127,15 +127,24 @@ jobs:
           path: |
             packages/eh_surveys_web/deps
             packages/eh_surveys_web/_build
-            packages/eh_surveys_web/priv/plts
-          # The core is a path dependency here too, and dialyxir keys the PLT
-          # on `mix.lock`, which a path dependency's source changes do not
-          # touch. Hashing the core's source into the key is what stops a stale
-          # PLT reporting a module it has never seen as undefined. The core's
-          # test support is compiled into this package's test build, so it is
-          # hashed as well.
           key: web-27-1.18-${{ hashFiles('packages/eh_surveys_web/mix.lock', 'packages/eh_surveys/lib/**/*.ex', 'packages/eh_surveys/test/support/**/*.ex', 'packages/eh_surveys/mix.exs') }}
           restore-keys: web-27-1.18-
+      # The PLT is cached separately and with **no** `restore-keys`, which is
+      # the whole point. The core is a path dependency here too, and dialyxir
+      # keys the PLT *filename* on Erlang, Elixir and the environment alone —
+      # a path dependency's source changes do not touch it. Hashing the core's
+      # source into the key is what stops a stale PLT reporting a module it
+      # has never seen as undefined, and that guard only holds if a miss
+      # builds a fresh PLT: a prefix restore hands dialyxir an older PLT under
+      # the name it expects, so it runs `check_plt: false`, never notices the
+      # core's beams moved, and reports every core module as undefined. The
+      # core's test support is compiled into this package's test build, so it
+      # is hashed as well. `deps` and `_build` above keep their prefix restore
+      # because mix recompiles what changed; only the PLT cannot.
+      - uses: actions/cache@v4
+        with:
+          path: packages/eh_surveys_web/priv/plts
+          key: web-plt-27-1.18-${{ hashFiles('packages/eh_surveys_web/mix.lock', 'packages/eh_surveys/lib/**/*.ex', 'packages/eh_surveys/test/support/**/*.ex', 'packages/eh_surveys/mix.exs') }}
       - run: ./scripts/web.sh
 
   postgres:
@@ -171,14 +180,19 @@ jobs:
           path: |
             packages/eh_surveys_postgres/deps
             packages/eh_surveys_postgres/_build
-            packages/eh_surveys_postgres/priv/plts
-          # The core is a path dependency, so its modules live in this
-          # package's PLT — and dialyxir keys that PLT on `mix.lock`, which a
-          # path dependency's source changes do not touch. Hashing the core's
-          # source into the key is what stops a stale PLT reporting a module it
-          # has never seen as undefined.
           key: postgres-${{ matrix.otp }}-${{ matrix.elixir }}-${{ hashFiles('packages/eh_surveys_postgres/mix.lock', 'packages/eh_surveys/lib/**/*.ex', 'packages/eh_surveys/mix.exs') }}
           restore-keys: postgres-${{ matrix.otp }}-${{ matrix.elixir }}-
+      # The PLT is cached separately and with **no** `restore-keys`, for the
+      # reason spelled out in the `web` job: the core is a path dependency, so
+      # its modules live in this package's PLT, and dialyxir keys that PLT's
+      # filename on Erlang, Elixir and the environment alone. Hashing the
+      # core's source into the key only guards against a stale PLT if a miss
+      # builds a fresh one; a prefix restore reinstates exactly the PLT the
+      # hash was added to reject.
+      - uses: actions/cache@v4
+        with:
+          path: packages/eh_surveys_postgres/priv/plts
+          key: postgres-plt-${{ matrix.otp }}-${{ matrix.elixir }}-${{ hashFiles('packages/eh_surveys_postgres/mix.lock', 'packages/eh_surveys/lib/**/*.ex', 'packages/eh_surveys/mix.exs') }}
       # The optional package now carries the SQL, the transactions and the
       # store, so its gates are the core's: format, compile, credo, tests and
       # dialyzer. The PLT is cached with the build.
