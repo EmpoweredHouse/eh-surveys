@@ -1,6 +1,6 @@
 # M30 — The TSA client, the providers, and long-term re-stamping
 
-Phase: 7 · Estimate: 5d · Status: in-progress · Depends on: M29, and M11 and M20
+Phase: 7 · Estimate: 5d · Status: done · Depends on: M29, and M11 and M20
 
 > This file was a **reservation** until the work started, written the way
 > `M21`'s, `M22`'s, `M26`'s and `M29`'s were: the constraints already settled
@@ -456,4 +456,148 @@ than lowering it.
 
 ## Decisions taken
 
-None yet.
+ADR 0031 records the three the reservation reserved, and three it did not. The
+short form, with what the reviews changed:
+
+- **`:timestamped` says what it proves, and revocation is what it does not.**
+  The decision the reservation warned gets made by not making it, taken as
+  ADR 0030's second honest outcome rather than its first. Capturing revocation
+  data at stamping time is an HTTP `GET` of a distribution point, and transport
+  is not this library's — the alternatives are a second callback on a behaviour
+  whose whole virtue is that it is one `POST`, or this library fetching a URL it
+  read out of a certificate. Consuming it is unmeasured on a path `M29` measured
+  to the function. And the absence is visible rather than hidden, which is
+  `Spike.Archive`'s principle. The ladder table, `docs/design.md` §1.1,
+  `README.md`, `EhSurveys.Assurance` and `EhSurveys.Tsa` all say it, and a host
+  that needs the stronger claim has three moves, named.
+
+- **The archived chain is two `bytea` columns beside the token**, not a
+  certificate relation. The relation stores each shared certificate once, which
+  is the argument for it and is a number rather than a design constraint; what
+  decided against it is that a row saying "this token was verified against
+  exactly these bytes" is a record of a fact, while a normalised store plus a
+  join is an optimisation the same fact can be reassembled from — and a chain
+  that can be reassembled can be reassembled wrongly. `EhSurveys.Store.Chain`
+  is the codec, and it is deliberately not `EhSurveys.Store.Scope`: a format
+  that can only produce a list of binaries can refuse more than a general term
+  format, and splitting plain DER would need an ASN.1 reader in a package that
+  must not carry one.
+
+- **`EhSurveys.Integrity` does not gain a second algorithm**, and not here.
+  Permitted additively by `canon-v1` §7.5, wanted by nothing in this flow, and a
+  core change with a frozen corpus behind it does not get made because a
+  re-stamp was nearby.
+
+- **No eleventh `Access` action.** Stamping takes a record the caller already
+  holds, removes and reveals nothing, and has no actor to attribute — ADR 0023's
+  reading of per-record verification. No HTTP route either, sharpened by one
+  fact that erasure did not have: this operation bills the host per call.
+
+- **The evidence bundle does not grow**, and now says where to get a token
+  instead. `Evidence.of/1`'s purity is what `M22` chose, and a field that is
+  empty on one path and full on the other is a field that lies.
+
+- **The one the reservation missed**, and it is the fourth time the pattern has
+  held: the gate resting on the missing contract could not fail. This file says,
+  correctly, that `EhSurveys.Config` has read `:timestamp_client` since `M08`
+  while no module says what it must implement — and does not notice that
+  `Config.configured?/2` tests only for `nil`, so **`timestamp_client: 42`
+  published a `:timestamped` definition**. `Config.usable?/2` and
+  `Config.contract/1` close it, and three empty `FakeTimestampClient` modules in
+  the core's own tests had to grow a `request/2` to keep passing — the check
+  biting on the day it was added.
+
+- **A criterion was written that the code did not have, again.** Criterion 3's
+  second half — that a token carrying a self-signed root does not become its own
+  trust anchor — was `M29` prose. It is now a test on the stamping path, and it
+  passed on the first run: `Verify` already refused it, because anchors and
+  believed certificates were separate fields from the start. The criterion was
+  worth writing anyway; a check that passes is not the same as a check nobody
+  made.
+
+- **`/code-review high` found three, and two were two adapters disagreeing.** An
+  identical retry of a hand-built `%Timestamp{}` answered
+  `{:conflict, :content_differs}`, because a `timestamptz(6)` column normalises
+  precision and the in-memory store does not — the conformance suite could not
+  see it, because its fixture goes through `new/1`. `Timestamp.stored/1` is the
+  rule, both adapters call it, and the suite now asserts it with a struct
+  nobody normalised. `EhSurveys.Tsa` would have stamped a `:qualified` record no
+  store accepts, paying an authority for a token that could not be filed. And
+  the reference client raised at a header value nobody set.
+
+- **CodeRabbit found eleven, and its best one was about a claim rather than
+  about code** — for the second milestone running. "A CA stops listing
+  certificates that have expired" was in four documents and is practice rather
+  than rule: RFC 5280 §5 *permits* the removal. The precise version carries the
+  argument better, because what a later CRL cannot do is prove the *absence* of
+  a revocation. Two more were gates that could be fooled — `core-only.sh` and
+  `tsa.sh` read any `:only` as an exemption, so a dependency declared
+  `only: [:prod, :test]`, which ships, passed both. And one was a fixture
+  generator whose correctness depended on how fast the machine was: the record
+  digest was computed inside the six-second window its expiring signer is valid
+  for, and computing it means compiling the project.
+
+  Two were answered rather than fixed, and both in writing. The tsa PLT cache
+  key does not need the package's own sources — the PLT lists them, but
+  dialyzer re-analyses everything in `files:` and those shadow the PLT copy,
+  probed against a warm PLT and standing proved by the core's own dialyzer job,
+  keyed on `mix.lock` alone across thirty milestones. Trap 67's mechanism is
+  dependencies, and the core is one.
+
+- **The oracle is not on every supported release, which is criterion 7 arriving
+  as a fact.** `CryptographicMessageSyntax-2009` is in `public_key/ebin` on OTP
+  28 and **absent on OTP 27**, so the `tsa` job went red the first time it ran —
+  on the oracle test rather than on the verification path. ADR 0030 refused to
+  rest a decades-long promise on an undocumented module name; it turned out not
+  to need a decade. The comparison is conditional now, and the condition is
+  asserted rather than assumed, because a conditional test that quietly stopped
+  comparing would be `M29`'s coverage lesson repeating.
+
+## Verification
+
+Local, on `4467683`:
+
+- core: **321 doctests, 4 properties, 1484 tests**, 99.8% coverage, Dialyzer
+  clean, credo clean, zero runtime dependencies
+- `eh_surveys_tsa`: **182 tests**, 95.6% coverage, Dialyzer clean, offline, no
+  hex runtime dependency — and green with and without `--cover`, which is
+  where the oracle assertion had to hold in both modes
+- `eh_surveys_postgres`: **3 doctests and 177 tests** on PostgreSQL **16 and
+  18**, including the contract suite at 79 points
+- `eh_surveys_web`: 8 doctests and 95 tests, Dialyzer clean
+- 56 canon and 30 flow vectors; `core-only`, `conformance`, `vector-coverage`,
+  `tsa` and scheme-only `neutrality` all green
+- schema at version **5**; `v01.sql`…`v04.sql` untouched; `EhSurveys.Store` has
+  **nineteen** callbacks; `EhSurveys.Access` still has **ten** actions; the
+  definition checksum is still `d3`; `spec/` untouched; five `jsonb` locations,
+  still five
+
+In CI: **to be filled in from the run of the closing commit.** `neutrality` is
+expected to stay red until the `NEUTRALITY_DENYLIST` secret is set — it is empty
+in this repository, the gate fails by design rather than passing on the scheme
+check alone, and the fix is the secret rather than the script. That is stated
+here rather than omitted, because `M29` was closed reporting green while `main`
+was red on four jobs.
+
+**The proof proper**, and it is about the half that outlives the vendor:
+
+- **A token read back out of PostgreSQL verifies at its `genTime` and fails
+  under a wall clock.** One row, one test, both directions, over the record the
+  committed tokens were actually stamped over — and the signer is asserted
+  expired, so neither direction is vacuous. `M29` proved this about a struct it
+  had just built; the escalation is the round trip through columns.
+- **The archive in the row is what the verification consumed**, and withholding
+  the anchor or the intermediate breaks it. Withholding the signer does not,
+  because this token carries its own — which is ADR 0030's finding rather than a
+  gap, and the signer is archived anyway because `certReq` is a request-time
+  choice a future reader must not depend on.
+- **A re-stamp is an append against real triggers**: two tokens over one
+  record's immutable bytes, both verifying at their own moments, the record
+  byte-identical and re-read through the store which re-encodes and compares,
+  and both rows refusing `UPDATE` and `DELETE` on PostgreSQL 16 and 18.
+- **A token carrying a self-signed root does not become its own trust anchor**,
+  and the same token verifies once the host's own copy of that root is archived
+  as one.
+- **Nothing shipped reaches OTP's undocumented CMS module**, asserted over the
+  compiled call graph in both coverage modes — and the package carries no hex
+  runtime dependency, asserted by a script in CI rather than by a report.
