@@ -11,7 +11,8 @@ defmodule EhSurveys.Migration do
       def down, do: EhSurveys.Migration.down(version: 0, prefix: "public")
 
   Versions name the **target state**, not a step: 0 is absent, 1 is the initial
-  schema, 2 adds invitations and the one-response-per-person slot. Asking for a
+  schema, 2 adds invitations and the one-response-per-person slot, 5 adds the
+  RFC 3161 timestamps a `:timestamped` record is stamped with. Asking for a
   target several versions away applies every step in between, so a fresh
   database at `version: 2` runs both files in order. A target already reached —
   or already passed, which is what `up(version: 1)` means on a database at 2 —
@@ -24,7 +25,9 @@ defmodule EhSurveys.Migration do
   Down to 0 refuses if ANY library table contains data, including plain records
   and drafts. Down to 1 refuses if any invitation is stored or any record
   occupies a slot, because dropping the column that records which would erase a
-  fact about records that are not allowed to change. Neither ever drops the
+  fact about records that are not allowed to change. Down to 4 refuses if any
+  timestamp is stored, for the same reason and more sharply: a stored token is
+  the only evidence of a moment nobody can obtain again. Neither ever drops the
   host schema.
 
   Both directions require a transaction and serialize on a schema-specific
@@ -194,6 +197,16 @@ defmodule EhSurveys.Migration do
   # to check rather than because nobody wrote one, which is why this clause
   # exists at all instead of falling through to "not implemented".
   defp removable(_host_repo, _schema, 4), do: :ok
+
+  # Version 5 adds one table, and what is in it is the only evidence that a
+  # record existed no later than a stated moment — the proof somebody paid an
+  # authority for and cannot obtain again for the moment it names. It comes out
+  # while it is empty and not otherwise.
+  defp removable(host_repo, schema, 5) do
+    empty!(host_repo, schema, 5)
+
+    :ok
+  end
 
   defp removable(_host_repo, _schema, version) do
     raise Ecto.MigrationError,

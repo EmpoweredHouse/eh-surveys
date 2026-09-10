@@ -32,7 +32,8 @@ defmodule EhSurveys.Postgres.Schema do
     },
     2 => %{tables: ~w(invitations), functions: []},
     3 => %{tables: ~w(tombstones), functions: ~w(protect_tombstone)},
-    4 => %{tables: [], functions: []}
+    4 => %{tables: [], functions: []},
+    5 => %{tables: ~w(submission_timestamps), functions: ~w(protect_timestamp)}
   }
 
   @latest @versions |> Map.keys() |> Enum.max()
@@ -43,7 +44,7 @@ defmodule EhSurveys.Postgres.Schema do
   ## Examples
 
       iex> EhSurveys.Postgres.Schema.latest()
-      4
+      5
 
   """
   @spec latest() :: pos_integer()
@@ -55,7 +56,7 @@ defmodule EhSurveys.Postgres.Schema do
   ## Examples
 
       iex> EhSurveys.Postgres.Schema.versions()
-      [1, 2, 3, 4]
+      [1, 2, 3, 4, 5]
 
   """
   @spec versions() :: [pos_integer()]
@@ -87,7 +88,7 @@ defmodule EhSurveys.Postgres.Schema do
       13
 
       iex> EhSurveys.Postgres.Schema.tables() |> List.last()
-      "eh_surveys_tombstones"
+      "eh_surveys_submission_timestamps"
 
   """
   @spec tables(pos_integer()) :: [String.t()]
@@ -99,7 +100,7 @@ defmodule EhSurveys.Postgres.Schema do
   ## Examples
 
       iex> EhSurveys.Postgres.Schema.functions() |> Enum.count()
-      6
+      7
 
   """
   @spec functions(pos_integer()) :: [String.t()]

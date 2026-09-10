@@ -63,6 +63,7 @@ defmodule EhSurveys.Postgres.Store do
   alias EhSurveys.Postgres.Json
   alias EhSurveys.Store
   alias EhSurveys.Submission
+  alias EhSurveys.Timestamp
 
   @definition_columns ~w(slug version status kind assurance signature_required
     validity_days retention_years entry_key published_at published_by checksum)
@@ -77,6 +78,9 @@ defmodule EhSurveys.Postgres.Store do
 
   @tombstone_columns ~w(submission_id definition_slug definition_version assurance digest
     submitted_at received_at erased_at ground)
+
+  @timestamp_columns ~w(submission_id token_digest digest token anchors certificates
+    gen_time stamped_at)
 
   # --- definitions -----------------------------------------------------------
 
@@ -1007,6 +1011,258 @@ defmodule EhSurveys.Postgres.Store do
     |> Enum.map(&String.to_existing_atom/1)
     |> Enum.zip(row)
     |> Map.new()
+  end
+
+  # --- timestamps ------------------------------------------------------------
+
+  # An append beside the record and nothing else. The record's row is not read
+  # for update, not touched and not locked *for* modification — the advisory
+  # lock is taken so that two writers of the same token cannot both see no row
+  # and both insert, and the trigger takes the record's own row lock so a
+  # concurrent finalization cannot slip past the level check.
+  @impl EhSurveys.Store
+  def put_timestamp(timestamp, opts) do
+    with {:ok, ctx} <- context(opts),
+         :ok <- storable(timestamp),
+         {:ok, row} <- timestamp_row(timestamp) do
+      transaction(ctx, fn ->
+        lock_submissions(ctx, [timestamp.submission_id])
+        stampable!(ctx, timestamp)
+
+        case read_timestamp(ctx, timestamp.submission_id, row.token_digest) do
+          nil -> insert_timestamp(ctx, row)
+          ^timestamp -> :ok
+          _different -> rollback({:conflict, :content_differs})
+        end
+
+        read_timestamp!(ctx, timestamp.submission_id, row.token_digest)
+      end)
+    end
+  end
+
+  @impl EhSurveys.Store
+  def list_timestamps(id, opts) do
+    with {:ok, ctx} <- context(opts) do
+      transaction(ctx, fn ->
+        _record = stored_id!(ctx, id)
+
+        ctx
+        |> query!(
+          "SELECT #{Enum.join(@timestamp_columns, ", ")}
+             FROM #{table(ctx, "submission_timestamps")}
+             WHERE submission_id = $1 ORDER BY stamped_at, token_digest",
+          [id]
+        )
+        |> Map.fetch!(:rows)
+        |> Enum.map(&timestamp!/1)
+      end)
+    end
+  end
+
+  # `NOT EXISTS` rather than a left join with a null test: the two plan the
+  # same way here, and an anti-join written as a join stops being one the day
+  # somebody adds a column from the outer table to the `SELECT` list.
+  @impl EhSurveys.Store
+  def list_unstamped(after_id, limit, opts) do
+    with {:ok, ctx} <- context(opts) do
+      transaction(ctx, fn ->
+        rows =
+          query!(
+            ctx,
+            "SELECT s.id, s.submitted_at FROM #{table(ctx, "submissions")} AS s
+               WHERE s.assurance = 'timestamped' AND s.storage_state = 'finalized'
+                 AND ($1::text IS NULL OR s.id > $1)
+                 AND NOT EXISTS (
+                   SELECT 1 FROM #{table(ctx, "submission_timestamps")} AS t
+                     WHERE t.submission_id = s.id)
+               ORDER BY s.id LIMIT $2",
+            [after_id, limit]
+          ).rows
+
+        hashes = page_hashes(ctx, Enum.map(rows, &hd/1))
+
+        Enum.map(rows, &candidate!(&1, hashes))
+      end)
+    end
+  end
+
+  @spec storable(Timestamp.t()) :: :ok | {:error, EhSurveys.Store.error()}
+  defp storable(timestamp) do
+    case Timestamp.validate(timestamp) do
+      [] -> :ok
+      errors -> validation(errors)
+    end
+  end
+
+  # The two things a store is the only party able to check, and the reason both
+  # are validation errors rather than conflicts: a record's level and its digest
+  # never move, so no amount of retrying makes this write land. Whether the
+  # token's own imprint *is* this digest is `EhSurveys.Tsa`'s question, asked
+  # before the timestamp was built and again on every verification; a store
+  # cannot parse a token and must not try.
+  #
+  # The trigger checks both again, because it holds against a writer that is
+  # not this module. What it cannot do is answer in the four outcomes
+  # `EhSurveys.Store` documents, which is why this is here as well.
+  @spec stampable!(map(), Timestamp.t()) :: :ok
+  defp stampable!(ctx, timestamp) do
+    case query!(
+           ctx,
+           "SELECT s.assurance, h.algo || ':' || encode(h.digest, 'hex') = $2 AS binds
+              FROM #{table(ctx, "submissions")} AS s
+              LEFT JOIN #{table(ctx, "submission_hashes")} AS h ON h.submission_id = s.id
+              WHERE s.id = $1",
+           [timestamp.submission_id, timestamp.digest]
+         ).rows do
+      [] ->
+        rollback(:not_found)
+
+      rows ->
+        levels = Enum.map(rows, &hd/1) |> Enum.uniq()
+
+        cond do
+          levels != ["timestamped"] ->
+            rollback(
+              {:validation,
+               [
+                 assurance:
+                   {"record is %{level}; a timestamp asserts evidence only %{needed} claims",
+                    [level: hd(levels), needed: :timestamped]}
+               ]}
+            )
+
+          not Enum.any?(rows, &(Enum.at(&1, 1) == true)) ->
+            rollback({:validation, [digest: {"is not the digest of the record it names", []}]})
+
+          true ->
+            :ok
+        end
+    end
+  end
+
+  @spec stored_id!(map(), String.t()) :: String.t()
+  defp stored_id!(ctx, id) do
+    case query!(ctx, "SELECT id FROM #{table(ctx, "submissions")} WHERE id = $1", [id]).rows do
+      [[^id]] -> id
+      [] -> rollback(:not_found)
+    end
+  end
+
+  @spec timestamp_row(Timestamp.t()) :: {:ok, map()} | {:error, EhSurveys.Store.error()}
+  defp timestamp_row(timestamp) do
+    with {:ok, anchors} <- chain(:anchors, timestamp.anchors),
+         {:ok, certificates} <- chain(:certificates, timestamp.certificates) do
+      {:ok,
+       %{
+         submission_id: timestamp.submission_id,
+         token_digest: Timestamp.token_digest(timestamp),
+         digest: timestamp.digest,
+         token: timestamp.token,
+         anchors: anchors,
+         certificates: certificates,
+         gen_time: timestamp.gen_time,
+         stamped_at: timestamp.stamped_at
+       }}
+    end
+  end
+
+  defp chain(field, certificates) do
+    case Store.Chain.encode(certificates) do
+      {:ok, bytes} -> {:ok, bytes}
+      {:error, error} -> validation([{field, error}])
+    end
+  end
+
+  @spec insert_timestamp(map(), map()) :: :ok
+  defp insert_timestamp(ctx, row) do
+    insert_many(ctx, "submission_timestamps", @timestamp_columns, [
+      [
+        row.submission_id,
+        row.token_digest,
+        row.digest,
+        row.token,
+        row.anchors,
+        row.certificates,
+        row.gen_time,
+        row.stamped_at
+      ]
+    ])
+  end
+
+  @spec read_timestamp(map(), String.t(), String.t()) :: Timestamp.t() | nil
+  defp read_timestamp(ctx, id, token_digest) do
+    case query!(
+           ctx,
+           "SELECT #{Enum.join(@timestamp_columns, ", ")}
+              FROM #{table(ctx, "submission_timestamps")}
+              WHERE submission_id = $1 AND token_digest = $2",
+           [id, token_digest]
+         ).rows do
+      [] -> nil
+      [row] -> timestamp!(row)
+    end
+  end
+
+  @spec read_timestamp!(map(), String.t(), String.t()) :: Timestamp.t()
+  defp read_timestamp!(ctx, id, token_digest) do
+    case read_timestamp(ctx, id, token_digest) do
+      nil -> rollback(:not_found)
+      timestamp -> timestamp
+    end
+  end
+
+  defp timestamp!([
+         submission_id,
+         token_digest,
+         digest,
+         token,
+         anchors,
+         certificates,
+         gen_time,
+         stamped_at
+       ]) do
+    with {:ok, anchors} <- decode_chain(:anchors, anchors),
+         {:ok, certificates} <- decode_chain(:certificates, certificates),
+         {:ok, timestamp} <-
+           Timestamp.new(
+             submission_id: submission_id,
+             digest: digest,
+             token: token,
+             anchors: anchors,
+             certificates: certificates,
+             gen_time: gen_time,
+             stamped_at: stamped_at
+           ) do
+      # The stored identity and the one derived from the bytes are compared
+      # rather than assumed equal: they are two answers to "which token is
+      # this", and a row where they disagree is a row whose primary key does
+      # not name its own contents.
+      if Timestamp.token_digest(timestamp) == token_digest do
+        timestamp
+      else
+        rollback(
+          {:validation, [token: {"does not digest to the token_digest stored beside it", []}]}
+        )
+      end
+    else
+      {:error, errors} -> rollback({:validation, errors})
+    end
+  end
+
+  defp decode_chain(field, bytes) do
+    case Store.Chain.decode(bytes) do
+      {:ok, certificates} -> {:ok, certificates}
+      {:error, error} -> {:error, [{field, error}]}
+    end
+  end
+
+  defp candidate!([id, submitted_at], hashes) do
+    rows = %{id: id, submitted_at: submitted_at, hashes: Map.get(hashes, id, [])}
+
+    case Store.Submission.to_candidate(rows) do
+      {:ok, candidate} -> candidate
+      {:error, errors} -> rollback({:validation, errors})
+    end
   end
 
   # --- sweeps ----------------------------------------------------------------

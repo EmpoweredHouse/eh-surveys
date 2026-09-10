@@ -482,6 +482,167 @@ defmodule EhSurveys.Postgres.StoreTest do
     end
   end
 
+  describe "a stored timestamp" do
+    # What the conformance suite cannot ask: what this adapter does with a row
+    # only direct SQL could have written, and what the triggers refuse when the
+    # store is not the writer.
+    setup context do
+      # `:timestamped` needs a client configured to publish at all
+      # (`docs/design.md` §1.2), and `EhSurveys.Store.Conformance.Client` is
+      # one. It is never called: what is under test is storing a token, and
+      # obtaining one is `EhSurveys.Tsa`'s.
+      opts =
+        Keyword.put(
+          context.opts,
+          :config,
+          EhSurveys.Config.resolve(timestamp_client: EhSurveys.Store.Conformance.Client)
+        )
+
+      published = published!(%{context | opts: opts}, slug: "stamped", assurance: :timestamped)
+      record = Fixtures.record(published, id: "stamp-1")
+      {:ok, stored} = Store.put_submission(record, context.opts)
+
+      %{record: stored, timestamp: Fixtures.timestamp(stored)}
+    end
+
+    # A row the store would never write. The trigger still checks the level and
+    # the digest, so those are supplied correctly and the defect is in a column
+    # only a reader can catch.
+    defp insert_timestamp(context, overrides) do
+      timestamp = context.timestamp
+      {:ok, anchors} = EhSurveys.Store.Chain.encode(timestamp.anchors)
+      {:ok, certificates} = EhSurveys.Store.Chain.encode(timestamp.certificates)
+
+      values = [
+        timestamp.submission_id,
+        Keyword.get(overrides, :token_digest, EhSurveys.Timestamp.token_digest(timestamp)),
+        timestamp.digest,
+        timestamp.token,
+        Keyword.get(overrides, :anchors, anchors),
+        Keyword.get(overrides, :certificates, certificates),
+        timestamp.gen_time,
+        timestamp.stamped_at
+      ]
+
+      sql(
+        "INSERT INTO #{table(context.prefix, "submission_timestamps")}
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        values
+      )
+    end
+
+    test "round-trips its two chains through one bytea column each", context do
+      chain = [<<0x30, 0x01, 0x01>>, :crypto.strong_rand_bytes(1200)]
+
+      timestamp =
+        Fixtures.timestamp(context.record, anchors: [<<0x30, 0x01, 0x00>>], certificates: chain)
+
+      assert {:ok, written} = Store.put_timestamp(timestamp, context.opts)
+      assert {:ok, [read]} = Store.list_timestamps("stamp-1", context.opts)
+
+      assert written == read
+      assert read.certificates == chain
+      assert read.anchors == [<<0x30, 0x01, 0x00>>]
+
+      # One column each, and neither of them jsonb: `EhSurveys.Store.Chain` is
+      # the framing, and the column holds exactly what it wrote.
+      assert [[anchors, certificates]] =
+               sql(
+                 "SELECT anchors, certificates FROM
+                    #{table(context.prefix, "submission_timestamps")} WHERE submission_id = $1",
+                 ["stamp-1"]
+               ).rows
+
+      assert {:ok, [<<0x30, 0x01, 0x00>>]} = EhSurveys.Store.Chain.decode(anchors)
+      assert {:ok, ^chain} = EhSurveys.Store.Chain.decode(certificates)
+    end
+
+    test "keeps the moment to the microsecond, both of them", context do
+      timestamp =
+        Fixtures.timestamp(context.record,
+          gen_time: ~U[2026-09-11 09:14:07.123456Z],
+          stamped_at: ~U[2026-09-11 09:14:09.654321Z]
+        )
+
+      {:ok, _written} = Store.put_timestamp(timestamp, context.opts)
+      assert {:ok, [read]} = Store.list_timestamps("stamp-1", context.opts)
+
+      assert DateTime.compare(read.gen_time, timestamp.gen_time) == :eq
+      assert DateTime.compare(read.stamped_at, timestamp.stamped_at) == :eq
+    end
+
+    test "a chain column nobody should have written is a validation error", context do
+      # Written by `INSERT` rather than by `UPDATE`, because the trigger
+      # refuses an update of a stored timestamp even to the schema's owner —
+      # which is itself the point, and is asserted below. An insert is the only
+      # way a bad row can exist at all.
+      insert_timestamp(context, certificates: "not a chain")
+
+      assert {:error, {:validation, [certificates: {message, _options}]}} =
+               Store.list_timestamps("stamp-1", context.opts)
+
+      assert message =~ "known tag"
+    end
+
+    test "a token that does not digest to its own key is a validation error", context do
+      # The primary key and the bytes are two answers to "which token is
+      # this", and a row where they disagree is a row whose key does not name
+      # its own contents. Only direct SQL can make one, and the store says so
+      # rather than handing back a struct whose identity is wrong.
+      insert_timestamp(context, token_digest: EhSurveys.Integrity.digest("a different token"))
+
+      assert {:error, {:validation, [token: {message, _options}]}} =
+               Store.list_timestamps("stamp-1", context.opts)
+
+      assert message =~ "does not digest to"
+    end
+
+    test "the append the store makes is one the triggers permit, and no more", context do
+      {:ok, _written} = Store.put_timestamp(context.timestamp, context.opts)
+
+      for statement <- [
+            "UPDATE #{table(context.prefix, "submission_timestamps")} SET gen_time = now()",
+            "DELETE FROM #{table(context.prefix, "submission_timestamps")}"
+          ] do
+        error = assert_raise Postgrex.Error, fn -> sql(statement) end
+        assert error.postgres.message =~ "immutable"
+      end
+    end
+
+    test "a record with no timestamp is owed one, and stops being once it has one", context do
+      assert {:ok, [candidate]} = Store.list_unstamped(nil, 10, context.opts)
+      assert candidate.id == "stamp-1"
+      assert candidate.digest == Submission.digest(context.record)
+
+      assert DateTime.compare(candidate.submitted_at, Submission.submitted_at(context.record)) ==
+               :eq
+
+      {:ok, _written} = Store.put_timestamp(context.timestamp, context.opts)
+
+      assert {:ok, []} = Store.list_unstamped(nil, 10, context.opts)
+    end
+
+    test "a candidate always has a digest, because the database will not let it lose one",
+         context do
+      # `EhSurveys.Store.Submission.to_candidate/1` answers an error for a
+      # record with no hash row, and in this adapter that branch is
+      # unreachable — which is the better fact and is asserted here rather than
+      # assumed. The core's own suite exercises the branch.
+      error =
+        assert_raise Postgrex.Error, fn ->
+          sql(
+            "DELETE FROM #{table(context.prefix, "submission_hashes")} WHERE submission_id = $1",
+            ["stamp-1"]
+          )
+        end
+
+      assert error.postgres.message =~ "immutable"
+
+      assert {:ok, [candidate]} = Store.list_unstamped(nil, 10, context.opts)
+      assert candidate.digest == Submission.digest(context.record)
+    end
+  end
+
   describe "the schema prefix" do
     test "holds two independent copies of one slug", context do
       other = TestSchema.setup(&on_exit/1)

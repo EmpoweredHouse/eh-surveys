@@ -365,6 +365,69 @@ defmodule EhSurveys.Store.SubmissionTest do
     end
   end
 
+  describe "to_candidate/1" do
+    test "carries the identity, the digest and the moment, and nothing else" do
+      definition = published()
+      record = Fixtures.record(definition)
+      rows = rows!(record, definition)
+
+      assert {:ok, candidate} =
+               Rows.to_candidate(%{
+                 id: rows.id,
+                 submitted_at: rows.submitted_at,
+                 hashes: rows.hashes
+               })
+
+      assert candidate.id == rows.id
+      assert candidate.digest == Submission.digest(record)
+      assert candidate.submitted_at == rows.submitted_at
+
+      # Three fields: a stamp needs the digest, and a host prioritising by age
+      # needs the moment. No bytes, no answers, no path.
+      assert candidate |> Map.from_struct() |> Map.keys() |> Enum.sort() ==
+               [:digest, :id, :submitted_at]
+    end
+
+    test "applies the same digest-choice rule to_seal/1 applies" do
+      # One rule, one place: which hash row is *the* digest has a §7.5 reading
+      # in it, and a stamp taken over the wrong one of a record's digests would
+      # be a token binding to bytes nobody asked about.
+      definition = published()
+      record = Fixtures.record(definition)
+      rows = rows!(record, definition)
+      [sha256] = rows.hashes
+      future = %{algo: "sha3_512", digest: <<1, 2, 3>>, computed_at: sha256.computed_at}
+
+      hashes = [future, sha256]
+      assert {:ok, seal} = Rows.to_seal(%{rows | hashes: hashes})
+
+      assert {:ok, candidate} =
+               Rows.to_candidate(%{id: rows.id, submitted_at: rows.submitted_at, hashes: hashes})
+
+      assert candidate.digest == seal.digest
+    end
+
+    test "a record with no hash row is an error rather than a candidate with no digest" do
+      # Unreachable in the PostgreSQL adapter, where the hash row of a sealed
+      # record cannot be removed — asserted there. A store that lost one is
+      # still a store, and this says so rather than handing back a candidate a
+      # stamp cannot be taken over.
+      assert Rows.to_candidate(%{id: "sub_1", submitted_at: nil, hashes: []}) ==
+               {:error, [digest: {"is stored with no digest bytes", []}]}
+    end
+
+    test "a hash row with no digest bytes is the error that row deserves" do
+      assert {:error, [digest: {message, _}]} =
+               Rows.to_candidate(%{
+                 id: "sub_1",
+                 submitted_at: nil,
+                 hashes: [%{algo: "sha256", digest: "", computed_at: nil}]
+               })
+
+      assert message =~ "no digest bytes"
+    end
+  end
+
   describe "snapshot/2" do
     test "is what the payload's questions member holds, for the nodes on the path" do
       definition = published()

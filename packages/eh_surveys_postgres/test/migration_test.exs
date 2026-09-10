@@ -1,6 +1,7 @@
 defmodule EhSurveys.Postgres.MigrationTest do
   use ExUnit.Case, async: false
 
+  alias EhSurveys.Postgres.Schema
   alias EhSurveys.Postgres.TestRepo, as: Repo
 
   @moduletag :capture_log
@@ -138,7 +139,8 @@ defmodule EhSurveys.Postgres.MigrationTest do
   test "fresh, repeated up and empty down preserve the host schema", %{p: p} do
     # Asking to go up to a version already passed is a no-op, not a downgrade.
     assert :ok = Ecto.Migrator.up(Repo, 2, Repeated, prefix: p, log: false)
-    assert [[4]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+    assert [[latest]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+    assert latest == Schema.latest()
     assert :ok = Ecto.Migrator.down(Repo, 2, Repeated, prefix: p, log: false)
     assert :ok = Ecto.Migrator.down(Repo, 1, Initial, prefix: p, log: false)
     assert [[nil]] = sql("SELECT to_regclass($1)", [table(p, "definitions")]).rows
@@ -346,7 +348,7 @@ defmodule EhSurveys.Postgres.MigrationTest do
           [prefix: nil],
           [prefix: "a\";DROP SCHEMA public;--"],
           [prefix: String.duplicate("a", 64)],
-          [version: 5],
+          [version: 6],
           [version: "1"],
           [unknown: true],
           [prefix: "a", prefix: "b"],
@@ -357,7 +359,7 @@ defmodule EhSurveys.Postgres.MigrationTest do
 
     # Down never targets the newest version this release knows: that is not a
     # downgrade, and asking for it is a caller that meant `up/1`.
-    assert_raise ArgumentError, fn -> EhSurveys.Migration.down(version: 4) end
+    assert_raise ArgumentError, fn -> EhSurveys.Migration.down(version: Schema.latest()) end
   end
 
   test "non-owner role cannot update, delete, reparent, append or truncate protected content", %{
@@ -586,7 +588,8 @@ defmodule EhSurveys.Postgres.MigrationTest do
 
     # An unpinned `up/1` installs the newest version this release knows, which
     # is what asking for no particular one means.
-    assert [[4]] = sql("SELECT version FROM public.eh_surveys_schema_version").rows
+    assert [[latest]] = sql("SELECT version FROM public.eh_surveys_schema_version").rows
+    assert latest == Schema.latest()
     assert :ok = Ecto.Migrator.down(Repo, 9_010_001, DefaultPrefix, log: false)
     assert [[true]] = sql("SELECT to_regclass($1) IS NOT NULL", ["public." <> host]).rows
   end
@@ -607,6 +610,12 @@ defmodule EhSurveys.Postgres.MigrationTest do
     use Ecto.Migration
     def up, do: EhSurveys.Migration.up(version: 4, prefix: prefix() || "public")
     def down, do: EhSurveys.Migration.down(version: 3, prefix: prefix() || "public")
+  end
+
+  defmodule ToV5 do
+    use Ecto.Migration
+    def up, do: EhSurveys.Migration.up(version: 5, prefix: prefix() || "public")
+    def down, do: EhSurveys.Migration.down(version: 4, prefix: prefix() || "public")
   end
 
   defmodule ToV2 do
@@ -910,14 +919,328 @@ defmodule EhSurveys.Postgres.MigrationTest do
     end
 
     test "a fresh database reaches it in one unpinned call", %{p: p} do
+      # The version asserted is `Schema.latest/0` rather than a literal: what
+      # this checks is that an unpinned call installs the newest this release
+      # knows and that version 4's own addition is among what it installed, and
+      # neither of those is a claim about a particular number.
       sql("DROP SCHEMA \"#{p}\" CASCADE")
       sql("CREATE SCHEMA \"#{p}\"")
 
       assert :ok = Ecto.Migrator.up(Repo, 5, Unpinned, prefix: p, log: false)
 
-      assert [[4]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+      assert [[latest]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+      assert latest == Schema.latest()
       assert [["definition_slug, submitted_at, id"]] = results_index(p)
     end
+  end
+
+  describe "schema version 5" do
+    setup %{p: p} do
+      sql("DROP SCHEMA \"#{p}\" CASCADE")
+      sql("CREATE SCHEMA \"#{p}\"")
+      assert :ok = Ecto.Migrator.up(Repo, 4, ToV4, prefix: p, log: false)
+      :ok
+    end
+
+    test "is reached from version 4 by adding a table, and touches no record", %{p: p} do
+      definition = definition(p, "timestamped")
+      publish(p, definition)
+      record(p, definition, "kept")
+
+      assert :ok = Ecto.Migrator.up(Repo, 5, ToV5, prefix: p, log: false)
+
+      assert [[5]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+
+      assert [[true]] =
+               sql("SELECT to_regclass($1) IS NOT NULL", [
+                 "#{p}.eh_surveys_submission_timestamps"
+               ]).rows
+
+      assert [["kept"]] = sql("SELECT id FROM #{table(p, "submissions")}").rows
+      assert [["CHECK ((version = ANY (ARRAY[1, 2, 3, 4, 5])))"]] = marker_checks(p)
+    end
+
+    test "comes back off while it is empty, and puts the marker back", %{p: p} do
+      assert :ok = Ecto.Migrator.up(Repo, 5, ToV5, prefix: p, log: false)
+      assert :ok = Ecto.Migrator.down(Repo, 5, ToV5, prefix: p, log: false)
+
+      assert [[4]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+
+      assert [[nil]] =
+               sql("SELECT to_regclass($1)", ["#{p}.eh_surveys_submission_timestamps"]).rows
+
+      assert [["CHECK ((version = ANY (ARRAY[1, 2, 3, 4])))"]] = marker_checks(p)
+
+      assert :ok = Ecto.Migrator.up(Repo, 5, ToV5, prefix: p, log: false)
+      assert [[5]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+    end
+
+    test "refuses to come off while a timestamp is stored", %{p: p} do
+      # Removing the table would destroy the only evidence that a record
+      # existed no later than a stated moment — and unlike an index, that is a
+      # fact nobody can obtain again for the moment it names.
+      assert :ok = Ecto.Migrator.up(Repo, 5, ToV5, prefix: p, log: false)
+      stamped(p)
+
+      assert_raise Ecto.MigrationError, ~r/containing data/, fn ->
+        Ecto.Migrator.down(Repo, 5, ToV5, prefix: p, log: false)
+      end
+    end
+
+    test "a stored timestamp is append-only: no update, no delete, no truncate", %{p: p} do
+      # This is the criterion the whole level rests on, against the triggers
+      # rather than against a struct. A second token over the same record is an
+      # ordinary insert; touching either row is not.
+      assert :ok = Ecto.Migrator.up(Repo, 5, ToV5, prefix: p, log: false)
+      stamped(p)
+
+      assert_raise Postgrex.Error, ~r/immutable/, fn ->
+        sql("UPDATE #{table(p, "submission_timestamps")} SET gen_time = now()")
+      end
+
+      assert_raise Postgrex.Error, ~r/immutable/, fn ->
+        sql("DELETE FROM #{table(p, "submission_timestamps")}")
+      end
+
+      assert_raise Postgrex.Error, ~r/truncate is not supported/, fn ->
+        sql("TRUNCATE #{table(p, "submission_timestamps")}")
+      end
+
+      assert [[1]] =
+               sql("SELECT count(*)::integer FROM #{table(p, "submission_timestamps")}").rows
+    end
+
+    test "a re-stamp is an append, and the record does not move", %{p: p} do
+      assert :ok = Ecto.Migrator.up(Repo, 5, ToV5, prefix: p, log: false)
+      stamped(p, token_digest: "sha256:" <> String.duplicate("a", 64))
+
+      before = sql("SELECT signed_payload FROM #{table(p, "submissions")} WHERE id='stamp'").rows
+
+      stamped(p, token_digest: "sha256:" <> String.duplicate("b", 64))
+
+      assert [[2]] =
+               sql("SELECT count(*)::integer FROM #{table(p, "submission_timestamps")}").rows
+
+      assert before ==
+               sql("SELECT signed_payload FROM #{table(p, "submissions")} WHERE id='stamp'").rows
+
+      assert [[<<1, 2, 3>>]] =
+               sql(
+                 "SELECT digest FROM #{table(p, "submission_hashes")} WHERE submission_id='stamp'"
+               ).rows
+    end
+
+    test "the same token twice is one row, by the primary key", %{p: p} do
+      assert :ok = Ecto.Migrator.up(Repo, 5, ToV5, prefix: p, log: false)
+      stamped(p)
+
+      refused(
+        "INSERT INTO #{table(p, "submission_timestamps")}
+           VALUES ('stamp', 'sha256:" <>
+          String.duplicate("0", 64) <>
+          "', 'sha256:010203', '\\x3000', 'ehc1', 'ehc1', now(), now())",
+        [],
+        :unique_violation
+      )
+    end
+
+    test "a timestamp against a record below the level is refused by the database", %{p: p} do
+      # The store refuses this first and with a reason a caller can read. The
+      # trigger refuses it too, because it holds against a writer that is not
+      # the store — and a token filed against a `:sealed` record would assert
+      # evidence that record's own payload does not claim.
+      assert :ok = Ecto.Migrator.up(Repo, 5, ToV5, prefix: p, log: false)
+      sealed = definition(p, "sealed", "sealed_survey")
+      publish(p, sealed)
+      record(p, sealed, "sealed-record")
+
+      refused(
+        "INSERT INTO #{table(p, "submission_timestamps")}
+           VALUES ('sealed-record', 'sha256:" <>
+          String.duplicate("0", 64) <>
+          "', 'sha256:010203', '\\x3000', 'ehc1', 'ehc1', now(), now())"
+      )
+    end
+
+    test "a timestamp over a digest the record does not have is refused", %{p: p} do
+      # The row says which digest the token binds to, and the database is the
+      # last party able to check that against the record it names.
+      assert :ok = Ecto.Migrator.up(Repo, 5, ToV5, prefix: p, log: false)
+      stamped(p)
+
+      refused(
+        "INSERT INTO #{table(p, "submission_timestamps")}
+           VALUES ('stamp', 'sha256:" <>
+          String.duplicate("1", 64) <>
+          "', 'sha256:ffffff', '\\x3000', 'ehc1', 'ehc1', now(), now())"
+      )
+    end
+
+    test "a timestamp naming a record nobody has, or an unfinished one, is refused", %{p: p} do
+      assert :ok = Ecto.Migrator.up(Repo, 5, ToV5, prefix: p, log: false)
+
+      # The foreign key answers the first, and the trigger the second.
+      refused(
+        "INSERT INTO #{table(p, "submission_timestamps")}
+           VALUES ('nobody', 'sha256:" <>
+          String.duplicate("0", 64) <>
+          "', 'sha256:010203', '\\x3000', 'ehc1', 'ehc1', now(), now())",
+        [],
+        :foreign_key_violation
+      )
+
+      definition = definition(p, "timestamped", "building_survey")
+      publish(p, definition)
+
+      {:ok, _} =
+        Repo.transaction(fn ->
+          begin_submission(p, definition, "unfinished")
+          contents(p, definition, "unfinished")
+
+          sql("INSERT INTO #{table(p, "submission_hashes")} VALUES ($1,'sha256',$2,now())", [
+            "unfinished",
+            <<1, 2, 3>>
+          ])
+
+          refused(
+            "INSERT INTO #{table(p, "submission_timestamps")}
+               VALUES ('unfinished', 'sha256:" <>
+              String.duplicate("0", 64) <>
+              "', 'sha256:010203', '\\x3000', 'ehc1', 'ehc1', now(), now())"
+          )
+
+          Repo.rollback(:done)
+        end)
+        |> then(fn {:error, :done} -> {:ok, :done} end)
+    end
+
+    test "an empty archive is refused by the column checks", %{p: p} do
+      # ADR 0030's archival list was minimal item by item, so a row that could
+      # be stored with no anchor or no chain is a row that can stop verifying
+      # without anything having gone wrong.
+      assert :ok = Ecto.Migrator.up(Repo, 5, ToV5, prefix: p, log: false)
+      stamped(p)
+
+      for {column, position} <- [{"token", 4}, {"anchors", 5}, {"certificates", 6}] do
+        values =
+          ["'stamp'", "'sha256:#{String.duplicate("2", 64)}'", "'sha256:010203'"] ++
+            ["'\\x3000'", "'ehc1'", "'ehc1'"] ++ ["now()", "now()"]
+
+        empty = List.replace_at(values, position - 1, "''::bytea")
+
+        refused(
+          "INSERT INTO #{table(p, "submission_timestamps")} VALUES (#{Enum.join(empty, ", ")})"
+        )
+
+        _named = column
+      end
+    end
+
+    test "and it holds no answers: eight columns, none of them jsonb", %{p: p} do
+      assert :ok = Ecto.Migrator.up(Repo, 5, ToV5, prefix: p, log: false)
+
+      columns =
+        sql(
+          "SELECT column_name, data_type FROM information_schema.columns
+            WHERE table_schema = $1 AND table_name = 'eh_surveys_submission_timestamps'
+            ORDER BY column_name",
+          [p]
+        ).rows
+
+      assert length(columns) == 8
+      refute Enum.any?(columns, fn [_name, type] -> type == "jsonb" end)
+
+      assert Enum.map(columns, &hd/1) == [
+               "anchors",
+               "certificates",
+               "digest",
+               "gen_time",
+               "stamped_at",
+               "submission_id",
+               "token",
+               "token_digest"
+             ]
+
+      # The token and the chain are `bytea`, which is what keeps §2.4's five
+      # `jsonb` locations at five.
+      assert Enum.sort(for [name, type] <- columns, type == "bytea", do: name) ==
+               ["anchors", "certificates", "token"]
+    end
+
+    test "a fresh database reaches it in one call, running all five files", %{p: p} do
+      sql("DROP SCHEMA \"#{p}\" CASCADE")
+      sql("CREATE SCHEMA \"#{p}\"")
+
+      assert :ok = Ecto.Migrator.up(Repo, 6, ToV5, prefix: p, log: false)
+
+      assert [[5]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+
+      for name <- ["definitions", "invitations", "tombstones", "submission_timestamps"] do
+        assert [[true]] =
+                 sql("SELECT to_regclass($1) IS NOT NULL", ["#{p}.eh_surveys_#{name}"]).rows
+      end
+    end
+
+    test "the non-owner application role may insert a timestamp and nothing more", %{p: p} do
+      # The role that handles requests appends; it does not update, delete or
+      # truncate. That is the property the level is bought for, and it holds
+      # against the application rather than against the store's own good
+      # behaviour.
+      assert :ok = Ecto.Migrator.up(Repo, 5, ToV5, prefix: p, log: false)
+      definition = definition(p, "timestamped")
+      publish(p, definition)
+      record(p, definition, "stamp")
+
+      role = "m30_app_#{System.unique_integer([:positive])}"
+      sql("CREATE ROLE #{role} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE")
+      sql(~s(GRANT USAGE ON SCHEMA "#{p}" TO #{role}))
+
+      for name <- Schema.tables(),
+          do: sql(~s(GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON "#{p}".#{name} TO #{role}))
+
+      # `DROP OWNED BY` before `DROP ROLE`: a granted privilege is an object
+      # that depends on the role.
+      on_exit(fn ->
+        sql("DROP OWNED BY #{role}")
+        sql("DROP ROLE #{role}")
+      end)
+
+      {:ok, _} =
+        Repo.transaction(fn ->
+          sql("SET LOCAL ROLE #{role}")
+
+          sql("INSERT INTO #{table(p, "submission_timestamps")}
+               VALUES ('stamp', 'sha256:#{String.duplicate("0", 64)}', 'sha256:010203',
+                 '\\x3000', 'ehc1', 'ehc1', now(), now())")
+
+          assert_raise Postgrex.Error, ~r/immutable/, fn ->
+            sql("UPDATE #{table(p, "submission_timestamps")} SET gen_time = now()")
+          end
+
+          Repo.rollback(:done)
+        end)
+        |> then(fn {:error, :done} -> {:ok, :done} end)
+    end
+  end
+
+  # One `:timestamped` record called `stamp`, and one token over its digest.
+  # Called twice by the re-stamp test, so the record is made once and the token
+  # is what differs — which is the shape being asserted.
+  defp stamped(p, opts \\ []) do
+    if sql("SELECT 1 FROM #{table(p, "submissions")} WHERE id='stamp'").rows == [] do
+      definition = definition(p, "timestamped")
+      publish(p, definition)
+      record(p, definition, "stamp")
+    end
+
+    sql(
+      "INSERT INTO #{table(p, "submission_timestamps")}
+         VALUES ('stamp', $1, 'sha256:010203', $2, 'ehc1', 'ehc1', now(), now())",
+      [
+        Keyword.get(opts, :token_digest, "sha256:" <> String.duplicate("0", 64)),
+        <<0x30, 0x00>>
+      ]
+    )
   end
 
   # The columns of `M35`'s read index, in order, which is what makes an
