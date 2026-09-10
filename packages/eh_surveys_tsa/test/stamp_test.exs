@@ -80,7 +80,12 @@ defmodule EhSurveys.Tsa.StampTest do
       assert timestamp.submission_id == "tsa-fixture-record"
       assert timestamp.digest == Submission.digest(record())
       assert timestamp.digest == Fixtures.stamped_digest()
-      assert timestamp.gen_time == Fixtures.gen_time("stamp2")
+      # `DateTime.compare/2`, not `==`: `EhSurveys.Timestamp` normalises a
+      # stored moment to microsecond precision so that a write returns what the
+      # next read returns, and the token's own `genTime` carries the precision
+      # the authority wrote. The two name the same instant and are not the same
+      # term, which is the distinction and not an accident.
+      assert DateTime.compare(timestamp.gen_time, Fixtures.gen_time("stamp2")) == :eq
       assert %DateTime{} = timestamp.stamped_at
     end
 
@@ -89,7 +94,7 @@ defmodule EhSurveys.Tsa.StampTest do
 
       assert timestamp.token == Fixtures.read("stamp2.tst")
       assert {:ok, verdict} = Tsa.verify(timestamp, Submission.digest(record()))
-      assert verdict.judged_at == timestamp.gen_time
+      assert DateTime.compare(verdict.judged_at, timestamp.gen_time) == :eq
     end
 
     test "what it archives is what the verification consumed, not everything sent" do
@@ -313,7 +318,7 @@ defmodule EhSurveys.Tsa.StampTest do
       digest = Fixtures.stamped_digest()
 
       assert {:ok, verdict} = Tsa.verify(timestamp, digest)
-      assert verdict.judged_at == timestamp.gen_time
+      assert DateTime.compare(verdict.judged_at, timestamp.gen_time) == :eq
 
       assert {:error, {:certificate_not_valid_at, _name, _at, _period}} =
                Tsa.verify(timestamp, digest, validity_at: {:moment, DateTime.utc_now()})

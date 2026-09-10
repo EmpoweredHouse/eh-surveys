@@ -13,7 +13,7 @@ defmodule EhSurveys.Assurance do
   | `:plain` | nothing | none | zero |
   | `:sealed` | canonical bytes, a tagged digest, immutability | none | zero |
   | `:signed` | a captured signature, a signer role, an identity method | none | zero |
-  | `:timestamped` | an RFC 3161 token over the digest | a timestamp authority | non-zero |
+  | `:timestamped` | an RFC 3161 token over the digest, and the chain to verify it with | a timestamp authority | non-zero |
   | `:qualified` | a qualified electronic signature | a trust provider | non-zero |
 
   `:plain` through `:signed` are free and need nothing installed and nothing
@@ -30,6 +30,30 @@ defmodule EhSurveys.Assurance do
   why `identity_method` is recorded with no default at **every** level:
   `:signed` is where the argument bites hardest, not where the requirement
   stops.
+
+  And `:timestamped` proves the content existed no later than a stated moment,
+  within the tolerance the token states or with no stated tolerance at all —
+  **not** that the timestamp authority was in good standing at that moment. A
+  token binds a digest to a moment and a signer; whether that signer's
+  certificate had been revoked before it expired is not in the token, and once
+  it has expired no revocation list answers either, because a certificate
+  authority stops listing certificates that have expired. Nothing archived
+  beside the token records it, deliberately: capturing it is an HTTP fetch and
+  this library owns no transport. ADR 0031 records the decision and what a host
+  that needs the stronger claim does instead. `docs/design.md` §1.1 is the
+  table.
+
+  ## `:timestamped` arrives after the record is sealed
+
+  The one level whose evidence cannot be present at completion.
+  `EhSurveys.Submission.complete/2` never contacts an authority and cannot: the
+  token is taken over the digest completion produces, so the digest has to
+  exist first. Every `:timestamped` record is therefore unstamped for an
+  interval — a short one when the authority answers and a long one when it does
+  not — and `EhSurveys.Timestamp.Candidate` names that state rather than
+  implying it cannot happen. The configuration is checked at publication for
+  the related reason: the wrong time to discover a problem is while somebody
+  waits at a desk.
 
   ## Raising and lowering
 

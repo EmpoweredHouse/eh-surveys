@@ -40,6 +40,17 @@ defmodule EhSurveys.Evidence.Bundle do
   be making the legal claim this library refuses to make. It hands out what
   there is, including the honest `nil` where a `:plain` record has no proof.
 
+  **An RFC 3161 timestamp, at `:timestamped`.** A token is not a fact the
+  record carries: it is a row beside it, with its own archived certificate
+  chain, and `EhSurveys.Submission` does not hold one. `of/1` is pure over a
+  record the caller already has and asks nobody, which is what makes it
+  reorganise rather than disclose — so a bundle carries the bytes, the digest
+  and the projection, and a reader checking the *timestamp* needs
+  `EhSurveys.Store.list_timestamps/2` and `EhSurveys.Tsa.verify/3` as well.
+  Said here because a reader who concluded that a bundle is complete for the
+  top rung would have been misled by an omission. ADR 0031 records why the
+  bundle did not grow, and when that would be worth revisiting.
+
   ## Inspect redacts, and has to
 
   A bundle carries the answers, the geometry **and** the bytes, which makes it

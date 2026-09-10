@@ -3,27 +3,39 @@ defmodule EhSurveys.Tsa.OracleTest do
   Nothing undocumented is load-bearing, asserted rather than reported.
 
   ADR 0030's criterion 7 was answered once, by a spike, with a number and a
-  claim. A package undertaking to verify a record for thirty years needs the
-  claim asserted on every commit, and there are two halves to it. The
-  hand-written reader agrees with OTP's own CMS decoder about the bytes that
-  matter — which is what makes an undocumented module worth having as an
-  **oracle**. And the decoder it agrees with is reached from **here and
-  nowhere else**, asserted over the compiled call graph, because a test that
-  stops compiling when OTP renames a module costs an afternoon and a
-  verification path that stops working costs a record.
+  claim. A package undertaking to verify a record for as long as the record is
+  kept needs the claim asserted on every commit, and there are two halves to
+  it. The hand-written reader agrees with OTP's own CMS decoder about the bytes
+  that matter — which is what makes an undocumented module worth having as an
+  **oracle**. And the decoder it agrees with is reached from **here and nowhere
+  else**, asserted over the compiled call graph.
 
   `scripts/tsa.sh` is the other half of criterion 7 as a gate: that this
   package declares no hex runtime dependency at all.
+
+  ## The oracle is not present on every supported release
+
+  Which is the argument, arriving as a fact rather than as a worry.
+  `CryptographicMessageSyntax-2009` is in `public_key/ebin` on OTP 28 and
+  **absent on OTP 27**, so the comparison below runs on one of the two
+  releases this repository builds against and the verification path has to work
+  on both. ADR 0030 said a decades-long promise cannot rest on a module name in
+  somebody else's release that no document obliges them to keep; it turned out
+  not to need a decade — it needed one job in CI.
+
+  So the comparison is conditional, and the condition is **asserted rather than
+  assumed**: `oracle_test/0` reports which situation this release is in, and
+  the two tests below it hold either way. A conditional test that silently
+  became a no-op would be `M29`'s coverage lesson repeating, and the assertion
+  that the module is genuinely absent is what stops it.
   """
   use ExUnit.Case, async: true
 
   alias EhSurveys.Tsa.Fixtures
 
-  # OTP's CMS module, which `public_key` ships compiled and does not document.
-  # Named once, in a test, on purpose: an oracle is the honest use of an
-  # undocumented module, because a test that stops compiling when OTP renames
-  # it costs an afternoon and a verification path that stops working costs a
-  # record.
+  # OTP's CMS module, which `public_key` ships compiled on some releases and
+  # does not document on any. Named once, in a test, on purpose: an oracle is
+  # the honest use of an undocumented module.
   @oracle :"CryptographicMessageSyntax-2009"
 
   # `SignerInfo ::= SEQUENCE { version, sid, digestAlgorithm, signedAttrs,
@@ -31,7 +43,40 @@ defmodule EhSurveys.Tsa.OracleTest do
   # orders them.
   @signer_signature 6
 
+  # Available on OTP 28 and not on OTP 27, which is the finding. Decided at
+  # compile time, because the module either ships with the release the test is
+  # compiled and run on or it does not — and asked through
+  # `Code.ensure_loaded?/1` rather than by catching an `UndefinedFunctionError`,
+  # so that a genuine defect inside the module stays a failure.
+  @oracle? Code.ensure_loaded?(:"CryptographicMessageSyntax-2009")
+
+  describe "whether OTP ships a CMS decoder at all" do
+    test "it is present or it is absent, and either way the reader is ours" do
+      # The assertion that keeps the comparison below honest. Where the oracle
+      # is absent the comparison does not exist, and a test suite that quietly
+      # stopped comparing would be `M29`'s coverage lesson repeating — so this
+      # names which situation the release is in, and fails if the compile-time
+      # answer and the runtime one have come apart.
+      assert @oracle? == Code.ensure_loaded?(@oracle)
+
+      if @oracle? do
+        assert function_exported?(@oracle, :decode, 2)
+      end
+
+      # And in both situations the same eight checks reach a verdict, from the
+      # reader this package owns.
+      assert {:ok, _verdict} =
+               EhSurveys.Tsa.Verify.verify(
+                 Fixtures.token("live"),
+                 Fixtures.payload_digest(),
+                 Fixtures.archive()
+               )
+    end
+  end
+
   describe "the reader agrees with OTP's own decoder" do
+    @describetag oracle: @oracle?
+
     for name <- ~w(live stale bare stamp1 stamp2) do
       test "#{name}: the encapsulated TSTInfo bytes are the same bytes" do
         der = Fixtures.read("#{unquote(name)}.tst")

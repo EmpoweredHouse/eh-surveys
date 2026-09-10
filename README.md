@@ -34,7 +34,7 @@ packages a consumer never has to install.
 | `:plain` | nothing | an answer is stored | none | zero |
 | `:sealed` | canonical bytes, tagged digest, append-only, immutable versions | the content has not changed since it was recorded | none | zero |
 | `:signed` | a captured signature with `signer_role` and `identity_method` | a declaration of intent, attributable through the host's identity process | none | zero |
-| `:timestamped` | an RFC 3161 token over the digest, with archived certificate chain | the content existed no later than a stated moment, within a stated tolerance; a legal presumption where the authority is a qualified one, and ordering evidence otherwise | a timestamp authority | **non-zero** |
+| `:timestamped` | an RFC 3161 token over the digest, with archived certificate chain | the content existed no later than a stated moment, within a stated tolerance — and **not** that the authority was in good standing at that moment; a legal presumption where the authority is a qualified one, and ordering evidence otherwise | a timestamp authority | **non-zero** |
 | `:qualified` | a qualified electronic signature | written form under eIDAS | a trust provider | non-zero, seam only |
 
 ```mermaid
@@ -59,6 +59,7 @@ record is a perfect proof of a fabrication.
 |---|---|
 | Has the content changed since it was recorded? | the digest — `:sealed` |
 | Is the document antedated? | a third-party timestamp — `:timestamped`. Nothing below it. |
+| Was the timestamp authority in good standing at that moment? | **nothing archived here.** Once its certificate expires, no CRL answers either. `docs/adr/0031` says why, and what to do instead. |
 | Did this specific person draw this signature? | **nothing this library collects.** |
 | Was that person there at all? | **the host's identity process.** Not the library. |
 
@@ -117,7 +118,9 @@ analytics and graph-aware delta-fill possible at all.
 timestamp client, and the time to find out that nobody configured one is while
 a form is being authored — not while a respondent waits. The level's
 requirements are checked at `publish/1`, and the refusal names the key to set
-**or** the level to drop to.
+**or** the level to drop to — and checks the configured module against the
+contract rather than only against `nil`, because a module that implements
+nothing is the same discovery one step later.
 
 ### The boundaries
 
@@ -354,8 +357,15 @@ proves otherwise.
   router the host mounts, whose every route is one call to the same three
   modules an Elixir caller uses. The parity suite runs one fill and one read
   through both surfaces and compares what came out
+- The optional [timestamping package](packages/eh_surveys_tsa/README.md) —
+  RFC 3161, with **zero hex dependencies** like the core. Getting a token is a
+  69-byte `POST` the host's own client makes through one behaviour; verifying
+  one years later is ASN.1, CMS and certificate-path validation nobody should
+  write twice, with certificate validity judged at the token's own `genTime`
+  rather than at the wall clock. Re-stamping is an append beside a record that
+  does not move
 
-Not yet: timestamping, and the qualified seam above it.
+Not yet: the qualified seam above it.
 
 ## Gates
 
@@ -366,6 +376,7 @@ cd packages/eh_surveys && mix gates    # format, compile, credo, coverage, dialy
 ./scripts/neutrality.sh                # a repository-wide content gate
 ./scripts/postgres.sh                  # the PostgreSQL package, against a real database
 ./scripts/web.sh                       # the HTTP package; no database, no server
+./scripts/tsa.sh                       # the RFC 3161 package, and its zero-dependency claim
 ```
 
 A red gate means not done, whatever a checklist says.

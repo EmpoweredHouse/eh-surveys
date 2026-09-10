@@ -54,7 +54,7 @@ legitimately runs a `plain` satisfaction survey beside a `signed` consent.
 | `:plain` | nothing | an answer is stored | none | zero |
 | `:sealed` | canonical bytes, tagged digest, append-only, immutable versions | the content has not changed since it was recorded | none | zero |
 | `:signed` | a captured signature with `signer_role` and `identity_method` | a declaration of intent, attributable through the host's identity process | none | zero |
-| `:timestamped` | an RFC 3161 token over the digest, with archived certificate chain | the content existed no later than a stated moment, within a stated tolerance; a legal presumption where the authority is a qualified one, and ordering evidence otherwise | a timestamp authority | **non-zero** |
+| `:timestamped` | an RFC 3161 token over the digest, with archived certificate chain | the content existed no later than a stated moment, within a stated tolerance — and **not** that the authority was in good standing at that moment; a legal presumption where the authority is a qualified one, and ordering evidence otherwise | a timestamp authority | **non-zero** |
 | `:qualified` | a qualified electronic signature | written form under eIDAS | a trust provider | non-zero, seam only |
 
 `:plain` through `:signed` are entirely free, and entirely in the core: nothing
@@ -94,6 +94,18 @@ evidence rather than a presumption, which is a legitimate thing to want and a
 different thing to claim. The library names no provider and recommends none.
 ADR 0030 records both measurements.
 
+**It does not prove the authority was in good standing at that moment.** A
+token binds a digest to a `genTime` and a signer; it says nothing about whether
+that signer's certificate had been revoked before it expired — and once it has
+expired, no CRL will answer either, because a CA stops listing certificates
+that have expired. The long-term validation profiles archive revocation
+information as of the moment of stamping for exactly this reason, and this
+library does not: capturing it is an HTTP fetch, and transport is not the
+library's (§4). So the rung is what it is, said out loud rather than implied,
+and ADR 0031 records the decision, why the alternative was refused, and the
+three things a host that needs the stronger claim does instead — the first of
+which is buying from an authority whose own undertaking is the presumption.
+
 A perfect digest over a fabricated record is a perfect proof of a fabrication.
 Which is why `identity_method` is required with **no default**: a library cannot
 supply a process, but it can refuse to let the field be forgotten. That
@@ -125,7 +137,25 @@ level is where the argument bites hardest, not where the requirement stops.
   where it is.
 - `:timestamped` — additionally requires a configured timestamp client, **checked
   at `publish/1`, never at completion.** Discovering a missing configuration while
-  someone waits at a desk is the wrong time.
+  someone waits at a desk is the wrong time. Checked, from `M30`, against the
+  contract as well as against `nil`: `EhSurveys.Timestamp.Client` is one
+  callback, `EhSurveys.Config.usable?/2` asks whether the configured module
+  implements it, and `publish/2` tells "configure it" apart from "that is not a
+  client" because the two send a reader to different files.
+
+  `complete/2` never contacts an authority, and cannot: the token is taken over
+  the digest completion produces, so the digest has to exist first. **Every
+  `:timestamped` record is therefore unstamped for an interval** — a short one
+  when the authority answers and a long one when it does not, and the same
+  interval either way as far as the record is concerned. That state is named
+  (`EhSurveys.Timestamp.Candidate`) and enumerable
+  (`EhSurveys.Store.list_unstamped/3`) rather than implied to be impossible;
+  which records to stamp and when is the host's worker, exactly as `Policy`
+  answers staleness for a record the host selected. The token and its archived
+  chain are a row beside the record — `EhSurveys.Timestamp`, §2.2 — and
+  re-stamping is that append again, which buys a second authority's
+  independent assertion and does not extend the earlier one's moment.
+  ADR 0030 and ADR 0031.
 
 The canonicaliser, integrity functions and ink geometry stay **in core** even
 though only `:sealed`+ invoke them: they are dependency-free and small, and
@@ -292,20 +322,44 @@ A field type says how it is stored, rather than a store guessing:
 write rather than trusting it. ADR 0013 records why, including what a compiled
 `Regex` inside a hashed definition turned out to cost.
 
-Invitations (M18), tombstones (M20), submission timestamps (M30) and optional
-answer_facts are reserved for their owning milestones. A timestamp is two
-things to store rather than one: `M29` established that a stored RFC 3161 token
-is not verifiable on its own, because the certificate it was signed under
-expires and the trust anchor is never inside the token. So `M30` reserves the
-archived chain beside the token — as concatenated DER in a `bytea` column, or
-as a certificate relation keyed by digest, since certificates are shared across
-many tokens and a decades-long archive stores each one once. Neither shape is
-`jsonb`, so §2.4's five places are unaffected. ADR 0030. No requirements table is
-reserved: ADR 0016 retired the obligations model, and `EhSurveys.Policy` already
-answers whether a record the host selected has gone stale. M20
-must resolve the erasure/append-only contradiction before defining a destructive
-storage operation; its current pure tombstone needs only identity of the record,
-definition, assurance, digest, relevant timestamps and ground.
+Invitations came with M18 and tombstones with M20; optional answer_facts are
+still reserved. No requirements table is reserved: ADR 0016 retired the
+obligations model, and `EhSurveys.Policy` already answers whether a record the
+host selected has gone stale.
+
+```
+submission_timestamps  submission_id · token_digest · digest · token bytea
+                       anchors bytea · certificates bytea · gen_time · stamped_at
+```
+
+**A timestamp is two things to store rather than one**, which is what `M29`
+established: a stored RFC 3161 token is not verifiable on its own, because the
+certificate it was signed under expires and the trust anchor is never inside
+the token. So M30's version 5 holds the token *and* the archived chain, in one
+row beside the record, written in one transaction — `anchors` separate from
+`certificates`, because an anchor is trusted and a certificate is merely
+believed, and collapsing them would make an archived intermediate a trust
+anchor by accident.
+
+Both certificate columns are `bytea` rather than a certificate relation with a
+join, and both hold a version-tagged, length-prefixed concatenation that
+`EhSurveys.Store.Chain` reads. The relation would store each shared certificate
+once, which is the argument for it; what decided against it is that a row
+saying "this token was verified against exactly these bytes" is a record of a
+fact, while a normalised store plus a join is an optimisation the same fact can
+be reassembled from — and a chain that can be reassembled can be reassembled
+wrongly. It is §6.2's reasoning about `assurance` again: a record states its
+own terms. Neither shape is `jsonb`, so §2.4's five places are unaffected, and
+the codec is not `EhSurveys.Store.Scope` because a format that can only produce
+a list of binaries can refuse more than a general term format. ADR 0030 and
+ADR 0031.
+
+The row's primary key is the record's id and the **token's own digest**, which
+makes storing a token the store already has idempotent and a re-stamp a second
+row. Everything else a token asserts — its policy, its serial, its accuracy,
+the text its `genTime` was written as — stays inside the token, where its
+signature covers it; `gen_time` is the one projection, and it is there because
+ordering and indexing are what a column is for.
 
 
 Four things this buys that a `schema jsonb` column cannot: referential integrity

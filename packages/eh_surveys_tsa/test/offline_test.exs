@@ -51,7 +51,7 @@ defmodule EhSurveys.Tsa.OfflineTest do
     timestamp = Fixtures.timestamp("stamp2")
 
     assert {:ok, verdict} = Tsa.verify(timestamp, Submission.digest(Fixtures.record()))
-    assert verdict.judged_at == timestamp.gen_time
+    assert DateTime.compare(verdict.judged_at, timestamp.gen_time) == :eq
   end
 
   test "and so does one whose signer expired, which is the case that matters" do

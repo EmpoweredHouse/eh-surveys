@@ -33,7 +33,9 @@ proves otherwise in an ADR.
 **`eh_surveys` has zero runtime dependencies, at every assurance level.** The
 `core-only` CI job builds it and runs its whole suite with no optional package
 present. A break there is a design defect, not a build error: something leaked an
-optional module into a core code path.
+optional module into a core code path. `eh_surveys_tsa` has none either, and
+`tsa.sh` enforces it: a package promising to verify a record for as long as the
+record is kept does not acquire a supply chain to solve a Tuesday problem.
 
 **Sealed rows are never updated, deleted or backfilled.** Not by a migration, not
 by a "harmless" data fix, and not by an erasure: `Erasure.erase/2` refuses a
@@ -87,6 +89,7 @@ Localised text is content and belongs in example data or locale files.
     ./scripts/neutrality.sh                    # client-neutrality over the whole tree
     ./scripts/core-only.sh                     # the core builds with no runtime deps
     ./scripts/conformance.sh                   # both canon and flow corpora must be green
+    ./scripts/tsa.sh                           # the RFC 3161 package carries no hex dependency
     python3 scripts/vector-coverage.py         # regenerate spec/vectors/coverage.md
     python3 scripts/vector-coverage.py --check  # fail if it is stale, or a citation is unresolvable
 

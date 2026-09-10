@@ -56,8 +56,8 @@ id: `M35` is a phase-3 milestone and is listed among them.
 | ~~`M27`~~ | ~~`Requirement` and `outstanding/3`~~ — an obligation schedule; `Policy` already answers staleness | — | — | **retired, ADR 0016** | |
 | ~~`M28`~~ | ~~`Session` as a supervised process~~ — moves into the kiosk example, `M31` | — | — | **retired, ADR 0016** | |
 | `M29` | **GATE** RFC 3161 spike, with an explicit go/no-go | 7 | 2d | done | |
-| `M30` | TSA client, providers, long-term re-stamping | 7 | 5d | **→ current** | |
-| `M31` | The four examples, wired into CI — incl. the kiosk session and the LiveView reference | 8 | 5d | todo | |
+| `M30` | TSA client, providers, long-term re-stamping | 7 | 5d | done | |
+| `M31` | The four examples, wired into CI — incl. the kiosk session and the LiveView reference | 8 | 5d | **→ current** | |
 | `M32` | The guide ladder | 8 | 2d | todo | |
 | `M33` | README, `LEGAL.md`, ADR set, `CONTRIBUTING.md` | 8 | 2d | todo | |
 | `M34` | Hex publish and the adoption test | 8 | 1d | todo | |
@@ -105,3 +105,15 @@ One independent implementation is not interoperability.
 The no-go branch was real throughout and is not discarded: ADR 0030 records
 what it would have shipped, and in which phase, so a later reader can see the
 verdict had somewhere to go.
+
+**What `M30` then did with it.** The seam held: `eh_surveys_tsa` is the fourth
+package and carries no hex runtime dependency, which `scripts/tsa.sh` now
+asserts on every commit rather than a spike's report asserting it once. The
+proof escalated from a struct to a row — a token read back out of PostgreSQL
+verifies at its `genTime` and fails under a wall clock, and a re-stamp is an
+append against the triggers `M30` wrote. And the reserved decision was taken:
+ADR 0031 says the ladder claims existence at a moment **without** claiming the
+authority was in good standing at it, because capturing that is an HTTP fetch
+and transport is not this library's. The spike stays, still runnable, because
+the claim that a certificate which expired in 2026 still verifies has to be
+re-runnable rather than believed.
