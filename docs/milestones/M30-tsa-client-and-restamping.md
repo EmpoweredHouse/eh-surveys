@@ -572,12 +572,20 @@ Local, on `4467683`:
   definition checksum is still `d3`; `spec/` untouched; five `jsonb` locations,
   still five
 
-In CI: **to be filled in from the run of the closing commit.** `neutrality` is
-expected to stay red until the `NEUTRALITY_DENYLIST` secret is set — it is empty
-in this repository, the gate fails by design rather than passing on the scheme
-check alone, and the fix is the secret rather than the script. That is stated
-here rather than omitted, because `M29` was closed reporting green while `main`
-was red on four jobs.
+In CI, on `98154f6`: **ten of eleven jobs green**, including the new `tsa` job
+and both PostgreSQL versions. `neutrality` is red, and it is the only one — the
+`NEUTRALITY_DENYLIST` secret is empty in this repository, so the gate fails by
+design rather than passing on the scheme check alone. The fix is the secret,
+never the script. That is stated here rather than omitted, because `M29` was
+closed reporting green while `main` was red on four jobs, and the lesson was
+that a record claiming more than was checked is the defect class this project
+tracks in its own code.
+
+The `tsa` job earned its place twice on the way. It went red first because OTP's
+undocumented CMS module is absent on OTP 27 — criterion 7's argument arriving as
+a fact about a supported release — and again because an *excluded* test is still
+a **compiled** test, so naming a function in a module that release does not ship
+is a warning, and this package's gates make a warning an error.
 
 **The proof proper**, and it is about the half that outlives the vendor:
 
