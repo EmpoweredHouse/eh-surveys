@@ -130,7 +130,6 @@ defmodule EhSurveys.Results do
   alias EhSurveys.Results.Tally
   alias EhSurveys.Store
   alias EhSurveys.Store.Filters
-  alias EhSurveys.Store.Scope
   alias EhSurveys.Submission
 
   @typedoc "What a read may answer with instead of success: `EhSurveys.Authoring`'s six."
@@ -350,18 +349,16 @@ defmodule EhSurveys.Results do
 
   # --- one record ---------------------------------------------------------------
 
-  # The scope is compared over the encoded bytes rather than the decoded maps,
-  # because that is what a page's filter compares and one rule is better than
-  # two that agree today. `:not_found` rather than a refusal: see `submission/2`.
+  # `EhSurveys.Store.Filters.in_scope/2` is the comparison, so that this and
+  # `EhSurveys.Evidence.export/2` cannot drift apart about ADR 0024.
+  # `:not_found` rather than a refusal: see `submission/2`.
   @spec in_scope(Submission.t(), Filters.scope()) ::
           {:ok, Submission.t()} | {:error, error()}
-  defp in_scope(record, :any), do: {:ok, record}
-
-  defp in_scope(record, {:is, wanted}) do
-    case Scope.encode(Submission.context(record).scope) do
-      {:ok, ^wanted} -> {:ok, record}
-      {:ok, _other} -> {:error, :not_found}
-      {:error, error} -> {:error, {:validation, [scope: error]}}
+  defp in_scope(record, scope) do
+    case Filters.in_scope(Submission.context(record).scope, scope) do
+      :ok -> {:ok, record}
+      :out_of_scope -> {:error, :not_found}
+      {:error, errors} -> {:error, {:validation, errors}}
     end
   end
 

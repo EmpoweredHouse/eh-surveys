@@ -73,6 +73,7 @@ With no `EhSurveys.Access` implementation configured, every route answers `403`.
 | `GET` | `/definitions/:slug/answers` | `{:read, slug}` |
 | `GET` | `/definitions/:slug/tally` | `{:read, slug}` |
 | `GET` | `/submissions/:id` | `{:read, id}` |
+| `GET` | `/submissions/:id/evidence` | `{:export_evidence, id}` |
 
 `EhSurveys.Web.Router` documents the request and response shapes, and
 `EhSurveys.Web.Query` the filters a read accepts.
@@ -94,6 +95,17 @@ rather than a `403`. A page carries no label, because a label belongs to a
 definition version; `GET /submissions/:id` carries the record's own pinned
 snapshot, which is the text that respondent actually saw. A query parameter
 this router does not know is a `422`, because an ignored filter widens a read.
+
+**The evidence export is not a fifth read.** `GET /submissions/:id/evidence`
+is one call to `EhSurveys.Evidence.export/2` and asks `{:export_evidence, id}`
+— not `{:read, id}`, and not both, so that no host has to grant a collection
+read in order to permit one export. It is the widest yes in the vocabulary: the
+answers, the pinned question text, the signature strokes and the canonical
+bytes, base64 encoded, with a documented layout saying which members the digest
+covers. A reader hashes the bytes and compares them to the digest, which is
+`canon-v1` §8.1 and needs nothing from this library. The grant's scope applies
+exactly as it does to a read, and a `:plain` record exports with no bytes and a
+`"seal"` of `"not_sealed"` rather than a failure.
 
 Erasure has no route, deliberately (ADR 0023), and neither does
 `Results.stream/3`: an export is a loop a host runs, and ADR 0019 requires the

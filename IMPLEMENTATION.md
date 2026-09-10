@@ -48,11 +48,11 @@ id: `M35` is a phase-3 milestone and is listed among them.
 | `M35` | `Results` — reading answers back and counting, in Elixir and over HTTP | 3 | 4d | done | |
 | `M36` | `Section` — grouping questions into pages the graph can honour | 3 | 3d | done | |
 | `M21` | The signed tier and the category gate | 4 | 3d | done | |
-| `M22` | Evidence bundle | 4 | 3d | **→ current** | |
+| `M22` | Evidence bundle | 4 | 3d | done | |
 | ~~`M23`~~ | ~~HTML render from the record~~ — the projection is data, `M22`; the markup is an example, `M31` | — | — | **retired, ADR 0016** | |
 | ~~`M24`~~ | ~~PDF backend and Oban workers~~ — a derived view and the host's queue; a guide, not a package | — | — | **retired, ADR 0016** | |
 | ~~`M25`~~ | ~~Reference LiveView components~~ — moves into the examples, `M31` | — | — | **retired, ADR 0016** | |
-| `M26` | `Delta`, graph-aware | 6 | 3d | todo | |
+| `M26` | `Delta`, graph-aware | 6 | 3d | **→ current** | |
 | ~~`M27`~~ | ~~`Requirement` and `outstanding/3`~~ — an obligation schedule; `Policy` already answers staleness | — | — | **retired, ADR 0016** | |
 | ~~`M28`~~ | ~~`Session` as a supervised process~~ — moves into the kiosk example, `M31` | — | — | **retired, ADR 0016** | |
 | `M29` | **GATE** RFC 3161 spike, with an explicit go/no-go | 7 | 2d | todo | |

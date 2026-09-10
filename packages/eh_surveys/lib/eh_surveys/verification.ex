@@ -71,6 +71,7 @@ defmodule EhSurveys.Verification do
   `:loaders` travel with it.
   """
 
+  alias EhSurveys.Assurance
   alias EhSurveys.Authoring
   alias EhSurveys.Canonical
   alias EhSurveys.Integrity
@@ -136,15 +137,46 @@ defmodule EhSurveys.Verification do
 
   """
   @spec check(Seal.t()) :: Verdict.seal()
-  def check(%Seal{assurance: :plain, digest: nil, bytes: nil}), do: :not_sealed
-  def check(%Seal{assurance: :plain}), do: :incomplete
-  def check(%Seal{digest: nil}), do: :incomplete
-  def check(%Seal{bytes: nil}), do: :incomplete
+  def check(%Seal{} = seal), do: check(seal.assurance, seal.digest, seal.bytes)
 
-  def check(%Seal{} = seal) do
-    with {:ok, algorithm, _hex} <- Integrity.split(seal.digest),
+  @doc """
+  The same answer, from the three facts it is an answer about.
+
+  `check/1` is this over a seal a store listed. This arity exists for the
+  caller that holds the level, the digest and the bytes but no store row —
+  `EhSurveys.Evidence.verify/1`, over a bundle — because building a
+  `EhSurveys.Verification.Seal` to ask would mean inventing the `id` and the
+  versions a seal carries for a report this caller is not writing.
+
+  Everything the check reads is here, which is the point: the digest is
+  compared against **these bytes** and against nothing else (`canon-v1` §8.2).
+
+  ## Examples
+
+      iex> bytes = "{}"
+      iex> EhSurveys.Verification.check(:sealed, EhSurveys.Integrity.digest(bytes), bytes)
+      :ok
+
+      iex> EhSurveys.Verification.check(:sealed, EhSurveys.Integrity.digest("{}"), "tampered")
+      :digest_mismatch
+
+      iex> EhSurveys.Verification.check(:plain, nil, nil)
+      :not_sealed
+
+      iex> EhSurveys.Verification.check(:sealed, nil, "{}")
+      :incomplete
+
+  """
+  @spec check(Assurance.level(), Integrity.tagged() | nil, binary() | nil) :: Verdict.seal()
+  def check(:plain, nil, nil), do: :not_sealed
+  def check(:plain, _digest, _bytes), do: :incomplete
+  def check(_assurance, nil, _bytes), do: :incomplete
+  def check(_assurance, _digest, nil), do: :incomplete
+
+  def check(_assurance, digest, bytes) do
+    with {:ok, algorithm, _hex} <- Integrity.split(digest),
          true <- algorithm in Integrity.algorithms() do
-      if Integrity.verify(seal.bytes, seal.digest), do: :ok, else: :digest_mismatch
+      if Integrity.verify(bytes, digest), do: :ok, else: :digest_mismatch
     else
       _unreadable -> :unknown_algorithm
     end

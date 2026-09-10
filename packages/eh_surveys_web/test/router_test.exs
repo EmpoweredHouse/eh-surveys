@@ -991,6 +991,175 @@ defmodule EhSurveys.Web.RouterTest do
     end
   end
 
+  describe "the evidence export" do
+    setup %{mount: mount} do
+      _published = authored(mount)
+      %{record: filled(mount, "red")}
+    end
+
+    test "hands out the bytes, the digest and the projection", ctx do
+      %{mount: mount, record: record} = ctx
+
+      assert %{status: 200, body: body} =
+               request(mount, :get, "/submissions/#{record}/evidence")
+
+      assert body["id"] == record
+      assert body["state"] == "complete"
+      assert body["seal"] == "ok"
+      assert body["supersedes"] == nil
+      assert is_binary(body["received_at"])
+
+      payload = body["payload"]
+      assert payload["assurance"] == "sealed"
+      assert payload["canon"] == "canon-v1"
+      assert payload["flow"] == "flow-v1"
+      assert payload["channel"] == "web"
+      assert payload["signer_role"] == "subject"
+      assert payload["template"] == %{"slug" => "intake", "version" => 1}
+
+      assert Enum.map(payload["steps"], & &1["question"]) ==
+               ["consent", "terms", "colour", "sign"]
+
+      # Everything the digest covers is under `payload`, and the four columns
+      # beside it are not: a reader must be able to tell them apart.
+      for column <- ["id", "state", "received_at", "supersedes", "scope"] do
+        refute Map.has_key?(payload, column), "#{column} is not covered by the digest"
+      end
+    end
+
+    test "a reader checks the record with nothing but §8.1", ctx do
+      %{mount: mount, record: record} = ctx
+
+      assert %{status: 200, body: body} =
+               request(mount, :get, "/submissions/#{record}/evidence")
+
+      # No library call: decode the bytes, hash them with the algorithm the
+      # record names, and compare. This is the whole claim of the milestone,
+      # written the way somebody holding only the specifications would write it.
+      assert {:ok, bytes} = Base.decode64(body["bytes"])
+      assert ["sha256", hex] = String.split(body["digest"], ":")
+      assert :crypto.hash(:sha256, bytes) |> Base.encode16(case: :lower) == hex
+
+      # And the bytes are the record's own, self-describing per §6.3.
+      assert bytes =~ ~s("canon":"canon-v1")
+      assert bytes =~ ~s("channel":"web")
+    end
+
+    test "the strokes travel here, and only here", ctx do
+      %{mount: mount, record: record} = ctx
+
+      assert %{status: 200, body: read} = request(mount, :get, "/submissions/#{record}")
+      assert read["ink"]["sign"] == %{"w" => 400, "h" => 200, "strokes" => 1}
+
+      assert %{status: 200, body: exported} =
+               request(mount, :get, "/submissions/#{record}/evidence")
+
+      sign = Enum.find(exported["payload"]["steps"], &(&1["question"] == "sign"))
+
+      assert sign["ink"] == %{
+               "w" => 400,
+               "h" => 200,
+               "strokes" => [[[0.0, 0.0], [0.5, 0.25], [1.0, 1.0]]]
+             }
+
+      assert sign["value"] == nil
+      assert sign["outcome"] == "answered"
+    end
+
+    test "a step carries what the respondent saw, and null is never an answer", ctx do
+      %{mount: mount, record: record} = ctx
+
+      assert %{status: 200, body: body} =
+               request(mount, :get, "/submissions/#{record}/evidence")
+
+      steps = Map.new(body["payload"]["steps"], &{&1["question"], &1})
+
+      assert steps["consent"]["label"] == "Do you consent?"
+      assert steps["consent"]["hint"] == "You may withdraw at any time."
+      assert steps["consent"]["gate"] == "blocking"
+      assert steps["consent"]["value"] == true
+
+      assert steps["colour"]["options"] == [
+               %{"value" => "red", "label" => "Red"},
+               %{"value" => "blue", "label" => "Blue"}
+             ]
+
+      assert steps["terms"]["type"] == "statement"
+      assert steps["terms"]["outcome"] == "presented"
+      assert steps["terms"]["value"] == nil
+    end
+
+    test "a :plain record exports, and says so rather than failing", %{mount: mount} do
+      # The `:plain` warning is ADR 0027's and is not this test's subject.
+      %{status: 201} =
+        request(
+          mount,
+          :post,
+          "/definitions",
+          definition_body(%{"slug" => "plainer", "assurance" => "plain"})
+        )
+
+      %{status: 200} = request(mount, :post, "/definitions/plainer/1/publish")
+
+      %{status: 201, body: %{"draft_id" => draft}} =
+        as_subject(mount, :post, "/definitions/plainer/fills", %{})
+
+      %{status: 200} =
+        as_subject(mount, :post, "/fills/#{draft}/answers", %{
+          "question" => "consent",
+          "value" => true
+        })
+
+      %{status: 200} =
+        as_subject(mount, :post, "/fills/#{draft}/outcomes", %{
+          "question" => "terms",
+          "outcome" => "presented"
+        })
+
+      %{status: 200} =
+        as_subject(mount, :post, "/fills/#{draft}/answers", %{
+          "question" => "colour",
+          "value" => "red"
+        })
+
+      %{status: 200} =
+        as_subject(mount, :post, "/fills/#{draft}/signatures", %{
+          "question" => "sign",
+          "ink" => ink()
+        })
+
+      %{status: 201, body: %{"id" => record}} =
+        as_subject(mount, :post, "/fills/#{draft}/complete", %{})
+
+      assert %{status: 200, body: body} =
+               request(mount, :get, "/submissions/#{record}/evidence")
+
+      assert body["bytes"] == nil
+      assert body["digest"] == nil
+      assert body["seal"] == "not_sealed"
+      assert body["payload"]["assurance"] == "plain"
+
+      assert Enum.map(body["payload"]["steps"], & &1["question"]) == [
+               "consent",
+               "terms",
+               "colour",
+               "sign"
+             ]
+    end
+
+    test "an actor the host will not let export is 403", ctx do
+      %{mount: mount, record: record} = ctx
+
+      assert %{status: 403, body: %{"error" => "forbidden"}} =
+               as_subject(mount, :get, "/submissions/#{record}/evidence")
+    end
+
+    test "an absent record is 404", %{mount: mount} do
+      assert %{status: 404, body: %{"error" => "not_found"}} =
+               request(mount, :get, "/submissions/nothing/evidence")
+    end
+  end
+
   describe "what is not stored" do
     test "a fill on a slug with no published version is 404", %{mount: mount} do
       assert %{status: 404, body: body} =

@@ -59,6 +59,7 @@ defmodule EhSurveys.Web.Router do
   | `GET` | `/definitions/:slug/answers` | `{:read, slug}` | `200` one page of answers |
   | `GET` | `/definitions/:slug/tally` | `{:read, slug}` | `200` the counts |
   | `GET` | `/submissions/:id` | `{:read, id}` | `200` one record, whole |
+  | `GET` | `/submissions/:id/evidence` | `{:export_evidence, id}` | `200` the bytes, the digest and the projection |
 
   ## The four reads
 
@@ -79,6 +80,16 @@ defmodule EhSurveys.Web.Router do
     * **a page carries no label and no canonical byte.** A label belongs to a
       definition version; `GET /submissions/:id` carries the record's own
       pinned snapshot, which is the text that respondent actually saw.
+
+  ## The export is not a fifth read
+
+  `GET /submissions/:id/evidence` is one call to `EhSurveys.Evidence.export/2`
+  and asks `{:export_evidence, id}` — **not** `{:read, id}`, and not both.
+  That module says why one question rather than two, and
+  `EhSurveys.Access` says what a yes to it hands out: the answers, the pinned
+  question text, the signature geometry and the canonical bytes, base64
+  encoded. It is the widest yes in the vocabulary, both shipped adapters refuse
+  it, and the grant's scope applies exactly as it does to a read.
 
   Erasure has no route, deliberately, and ADR 0023 says why: it is
   irreversible, is carried out on a determination somebody made about one
@@ -155,6 +166,7 @@ defmodule EhSurveys.Web.Router do
   use Plug.Router
 
   alias EhSurveys.Authoring
+  alias EhSurveys.Evidence
   alias EhSurveys.Fill
   alias EhSurveys.Results
   alias EhSurveys.Web.Json
@@ -336,6 +348,10 @@ defmodule EhSurveys.Web.Router do
 
   get "/submissions/:id" do
     answer(conn, 200, Results.submission(id, call_opts(conn)), &Json.record/1)
+  end
+
+  get "/submissions/:id/evidence" do
+    answer(conn, 200, Evidence.export(id, call_opts(conn)), &Json.evidence/1)
   end
 
   match _ do

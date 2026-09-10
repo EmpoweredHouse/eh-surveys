@@ -30,6 +30,7 @@ defmodule EhSurveys.Web.Json do
 
   alias EhSurveys.Definition
   alias EhSurveys.Descriptor
+  alias EhSurveys.Evidence
   alias EhSurveys.Question
   alias EhSurveys.Results
   alias EhSurveys.Section
@@ -317,6 +318,44 @@ defmodule EhSurveys.Web.Json do
   end
 
   @doc """
+  One record's evidence: the bytes, the digest and the projection.
+
+  `EhSurveys.Evidence.Bundle` is the layout and says what each part is for.
+  Three things about this body in particular:
+
+    * **`bytes` is base64**, standard alphabet with padding, and `null` at
+      `:plain`. JSON has no binary, so the one medium that needs an encoding
+      applies it — the Elixir API hands out bytes. A reader decodes this,
+      hashes it with the algorithm named in `digest`, and compares
+      (`canon-v1` §8.1). That is the whole check, and it needs nothing from us.
+    * **`seal` is what this library computed**, not a member of the record. It
+      is a courtesy and the honest answer at `:plain`, where it is
+      `"not_sealed"` rather than a failure — and it is not a substitute for the
+      reader's own check.
+    * **the strokes travel here, and only here.** `record/1` reports that
+      geometry was captured and its dimensions, because a page of coordinate
+      pairs is nothing a dashboard was going to draw. An evidence export is the
+      one place they are the point.
+
+  Everything under `payload` is covered by the digest; everything beside it is
+  a column and is not.
+  """
+  @spec evidence(Evidence.Bundle.t()) :: body()
+  def evidence(%Evidence.Bundle{} = bundle) do
+    %{
+      "id" => bundle.id,
+      "state" => Atom.to_string(bundle.state),
+      "received_at" => moment(bundle.received_at),
+      "supersedes" => superseded(bundle.supersedes),
+      "scope" => jsonable(bundle.scope),
+      "bytes" => bundle.bytes && Base.encode64(bundle.bytes),
+      "digest" => bundle.digest,
+      "seal" => Atom.to_string(Evidence.verify(bundle)),
+      "payload" => payload(bundle.payload)
+    }
+  end
+
+  @doc """
   A changeset-shaped error, as a member of an `"errors"` array.
 
   ## Examples
@@ -392,6 +431,47 @@ defmodule EhSurveys.Web.Json do
     }
   end
 
+  defp payload(%Evidence.Payload{} = payload) do
+    %{
+      "assurance" => Atom.to_string(payload.assurance),
+      "canon" => payload.canon,
+      "flow" => payload.flow,
+      "channel" => payload.channel,
+      "identity_method" => payload.identity_method,
+      "signer_role" => payload.signer_role,
+      "subject_ref" => payload.subject_ref,
+      "operator_ref" => payload.operator_ref,
+      "device_ref" => payload.device_ref,
+      "submitted_at" => moment(payload.submitted_at),
+      "template" => %{
+        "slug" => payload.template.slug,
+        "version" => payload.template.version
+      },
+      "steps" => Enum.map(payload.steps, &evidence_step/1)
+    }
+  end
+
+  # `value` is `null` wherever the outcome or the type solicits no stored value,
+  # and the two members beside it say which: `EhSurveys.Evidence.Step` has the
+  # four reasons. `null` is never an answer.
+  defp evidence_step(%Evidence.Step{} = step) do
+    %{
+      "question" => step.question,
+      "edge" => step.edge,
+      "outcome" => Atom.to_string(step.outcome),
+      "type" => jsonable(step.type),
+      "label" => jsonable(step.label),
+      "hint" => jsonable(step.hint),
+      "gate" => jsonable(step.gate),
+      "options" => jsonable(step.options),
+      "value" => jsonable(step.value),
+      "ink" => jsonable(step.ink)
+    }
+  end
+
+  defp superseded(nil), do: nil
+  defp superseded({id, reason}), do: %{"id" => id, "reason" => reason}
+
   defp action(%{action: name, question: key}),
     do: %{"action" => Atom.to_string(name), "question" => key}
 
@@ -403,12 +483,7 @@ defmodule EhSurveys.Web.Json do
   defp moment(nil), do: nil
   defp moment(%DateTime{} = at), do: DateTime.to_iso8601(at)
 
-  defp supersedes(record) do
-    case Submission.supersedes(record) do
-      nil -> nil
-      {id, reason} -> %{"id" => id, "reason" => reason}
-    end
-  end
+  defp supersedes(record), do: superseded(Submission.supersedes(record))
 
   defp cursor(nil), do: nil
 

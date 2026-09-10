@@ -14,6 +14,7 @@ defmodule EhSurveys.Web.ParityTest do
   use EhSurveys.Web.Case, async: true
 
   alias EhSurveys.Authoring
+  alias EhSurveys.Evidence
   alias EhSurveys.Fill
   alias EhSurveys.MemoryStore
   alias EhSurveys.Results
@@ -242,6 +243,25 @@ defmodule EhSurveys.Web.ParityTest do
       assert Submission.digest(record) == body["digest"]
     end
 
+    test "answers with the same evidence bundle", %{mount: mount, opts: opts} do
+      {:ok, bundle} = Evidence.export("h_record", opts)
+      %{status: 200, body: body} = call(mount, :get, "/submissions/h_record/evidence")
+
+      assert bundle.id == body["id"]
+      assert bundle.digest == body["digest"]
+      assert Base.encode64(bundle.bytes) == body["bytes"]
+      assert Atom.to_string(Evidence.verify(bundle)) == body["seal"]
+
+      assert Enum.map(bundle.payload.steps, & &1.question) ==
+               Enum.map(body["payload"]["steps"], & &1["question"])
+
+      assert Enum.map(bundle.payload.steps, & &1.value) ==
+               Enum.map(body["payload"]["steps"], & &1["value"])
+
+      # The route encodes the bytes and hands out nothing else of its own.
+      assert {:ok, bundle.bytes} == Base.decode64(body["bytes"])
+    end
+
     test "and the stream is the same read, page size aside", %{mount: mount, opts: opts} do
       # `stream/3` has no route, deliberately: an export is a loop a host runs,
       # and ADR 0019 requires the routes to add no capability rather than to
@@ -256,14 +276,14 @@ defmodule EhSurveys.Web.ParityTest do
   end
 
   describe "the router adds no capability the Elixir API lacks" do
-    test "every route is one call to Authoring or Fill" do
+    test "every route is one call to Authoring, Fill, Results or Evidence" do
       # Read from the router's own source: a route that reached past the two
       # domain modules would be the drift this test exists to catch, and it
       # would be invisible to any assertion about a response.
       source = File.read!(Path.join(__DIR__, "../lib/eh_surveys/web/router.ex"))
 
       called =
-        Regex.scan(~r/(?:Authoring|Fill|Results)\.([a-z_]+)\(/, source)
+        Regex.scan(~r/(?:Authoring|Fill|Results|Evidence)\.([a-z_]+)\(/, source)
         |> Enum.map(&List.last/1)
         # `Authoring.error()` is a type, not a call.
         |> Enum.reject(&(&1 == "error"))
@@ -278,6 +298,7 @@ defmodule EhSurveys.Web.ParityTest do
                create_definition
                delete_definition
                descriptor
+               export
                open
                outcome
                publish_definition
@@ -356,6 +377,7 @@ defmodule EhSurveys.Web.ParityTest do
       %{status: 200} = call(mount, :get, "/definitions/intake/answers")
       %{status: 200} = call(mount, :get, "/definitions/intake/tally")
       %{status: 200} = call(mount, :get, "/submissions/h_record")
+      %{status: 200} = call(mount, :get, "/submissions/h_record/evidence")
 
       %{status: 201} = call(mount, :post, "/definitions", definition_body(%{"slug" => "spare"}))
       %{status: 204} = call(mount, :delete, "/definitions/spare/1")
@@ -368,6 +390,7 @@ defmodule EhSurveys.Web.ParityTest do
                :correct,
                :create_definition,
                :edit_definition,
+               :export_evidence,
                :open_draft,
                :publish_definition,
                :read
@@ -390,12 +413,21 @@ defmodule EhSurveys.Web.ParityTest do
       assert {:read, "intake"} in asked
       assert {:read, "h_record"} in asked
 
-      # Not the router's business, and never asked by it. `:erase` is on that
-      # list deliberately: an erasure is irreversible and is carried out on a
-      # determination somebody made about one person's request, so the shipped
-      # router does not turn it into a `DELETE` (ADR 0023). A host that wants
-      # one mounts a route of its own around `EhSurveys.Erasure.execute/2`.
-      refute Enum.any?(asked, &(elem(&1, 0) in [:export_evidence, :erase]))
+      # An export names the record, and it is the **only** action that route
+      # asks: `M22` settled that it is asked instead of `{:read, id}` rather
+      # than as well as it, so that no host has to grant a collection read in
+      # order to permit one export.
+      assert {:export_evidence, "h_record"} in asked
+
+      exported = Enum.filter(asked, &(elem(&1, 1) == "h_record"))
+      assert :export_evidence in Enum.map(exported, &elem(&1, 0))
+
+      # Not the router's business, and never asked by it. An erasure is
+      # irreversible and is carried out on a determination somebody made about
+      # one person's request, so the shipped router does not turn it into a
+      # `DELETE` (ADR 0023). A host that wants one mounts a route of its own
+      # around `EhSurveys.Erasure.execute/2`.
+      refute Enum.any?(asked, &(elem(&1, 0) == :erase))
     end
   end
 end

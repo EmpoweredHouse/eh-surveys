@@ -57,6 +57,16 @@ defmodule EhSurveys.Access do
   edits, so nothing about `{:correct, id}` makes a sealed row mutable. The
   store refuses that independently, whatever this module said.
 
+  **`{:export_evidence, id}` is the widest yes in this vocabulary**, and a host
+  granting it should know that. `EhSurveys.Evidence.export/2` answers with the
+  record's answers, the pinned question text the respondent saw, the captured
+  signature geometry **and** the canonical bytes — everything `{:read, id}`
+  hands out and more. It is asked *instead of* `{:read, id}` rather than as
+  well as it, so that no host has to grant a collection read in order to permit
+  one export (ADR 0028); the consequence is that this action stands alone, and
+  an adapter granting it has granted the whole record. The grant's scope still
+  applies, and a record outside it is not found rather than refused.
+
   `{:erase, id}` is the tenth and the only one added since ADR 0021 closed the
   set at nine. It is its own authority because nothing about permission to
   answer, revise or export implies permission to remove, and because erasure is

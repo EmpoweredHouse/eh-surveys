@@ -462,6 +462,18 @@ version, so a row spanning three of them would be printing one of three.
 rather than a guess, because a record carries the snapshot that respondent
 actually saw (`canon-v1` §6.5.1).
 
+**An export is not a read, and asks its own action.**
+`EhSurveys.Evidence.export/2` hands out one record's canonical bytes, its
+digest and the projection a renderer draws from, so that a reader can check it
+without this library at all (`canon-v1` §6.3, §6.5.1, §8.1) — and
+`GET /submissions/:id/evidence` is that function over HTTP. It asks
+`{:export_evidence, id}` **instead of** `{:read, id}` rather than as well as
+it, so that no host has to grant a collection read in order to permit one
+export; the grant's scope still applies, through the same comparison a named
+read uses, and a record outside it is `:not_found`. ADR 0028 records the
+decision, what the layout separates, and why an export may release what
+`EhSurveys.Verification`'s sweep may not.
+
 **An erasure removes a record from every read.** The library erases at `:plain`
 and the row is gone (§2.6), so there is nothing to define and nothing to
 special-case; the tombstone is not a read surface and has no route. Two
@@ -703,6 +715,17 @@ It takes the position as well as the draft because a draft does not know the
 graph, and which question is being asked is the graph's answer (ADR 0020). **No markup, no CSS classes, no framework assumptions.** Its versioning
 differs from the payload's and the difference matters: the descriptor is
 presentation data under ordinary semver, the submitted payload is frozen forever.
+
+`EhSurveys.Evidence.Bundle` is the other contract of this shape and obeys the
+same sentence: it is one record as data — bytes, digest and a projection in
+presentation order — with no markup, no classes and no framework in it. The
+difference is what each is for and therefore what versions them: a descriptor
+is presentation data for a fill in progress, and a bundle is a **finished
+record**, so its projection carries the pinned snapshot the respondent saw
+rather than the current definition's text (`canon-v1` §8.3). ADR 0016 retired
+the HTML and PDF milestones onto that line: handing out the projection as data
+satisfies the self-sufficiency claim, and markup would contradict that
+sentence rather than extend it.
 
 ---
 

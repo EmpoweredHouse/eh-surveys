@@ -331,6 +331,13 @@ proves otherwise.
   asked for. Filters are columns and not a query language, a read is scoped by
   the grant, and a tally counts without computing anything over the counts.
   `EhSurveys.Verification` verifies the same records without reading one
+- `EhSurveys.Evidence` — one record handed out so that somebody can check it
+  **without this library**: its canonical bytes, its digest and the projection
+  a renderer draws from, with a documented layout saying which members the
+  digest covers. The bytes are the record's own and the projection beside them
+  is labelled as what it is, because `canon-v1` §8.2 forbids verifying a record
+  against a reconstruction. It asks `{:export_evidence, id}`, the widest yes in
+  the vocabulary, and both shipped adapters refuse it
 - The optional [PostgreSQL package](packages/eh_surveys_postgres/README.md) —
   versioned migrations, database immutability enforcement and
   `EhSurveys.Postgres.Store`; it starts no Repo
@@ -339,7 +346,7 @@ proves otherwise.
   modules an Elixir caller uses. The parity suite runs one fill and one read
   through both surfaces and compares what came out
 
-Not yet: the signed tier, timestamping, and the evidence bundle.
+Not yet: timestamping, and the qualified seam above it.
 
 ## Gates
 

@@ -383,6 +383,59 @@ defmodule EhSurveys.Store.Filters do
   end
 
   @doc """
+  Whether a scope resolved by `scope/2` reaches one record's own scope.
+
+  The other half of the rule, for the two callers that hold one record rather
+  than a page: `EhSurveys.Results.submission/2` and
+  `EhSurveys.Evidence.export/2`. A page needs none of this — a row the scope
+  does not cover is simply not selected — but a named record has to be compared
+  after it is read, and the two call sites must not each carry their own
+  reading of ADR 0024.
+
+  The comparison is over the encoded bytes `EhSurveys.Store.Scope` produces,
+  because that is what a page's filter compares and one rule is better than two
+  that agree today.
+
+  Three answers, and the middle one is the one that matters.
+  `:out_of_scope` is what a caller turns into `{:error, :not_found}`, never
+  into a refusal: saying "it exists, but not for you" is the disclosure the
+  isolation exists to prevent. `{:error, errors}` is a record whose stored
+  scope will not encode at all, which is a defect in the row rather than an
+  answer about the reader.
+
+  ## Examples
+
+      iex> alias EhSurveys.Store.Filters
+      iex> {:ok, encoded} = EhSurveys.Store.Scope.encode(%{"tenant" => "acme"})
+      iex> Filters.in_scope(%{"tenant" => "acme"}, {:is, encoded})
+      :ok
+
+      iex> alias EhSurveys.Store.Filters
+      iex> {:ok, encoded} = EhSurveys.Store.Scope.encode(%{"tenant" => "acme"})
+      iex> Filters.in_scope(%{"tenant" => "beta"}, {:is, encoded})
+      :out_of_scope
+
+      iex> alias EhSurveys.Store.Filters
+      iex> Filters.in_scope(nil, {:is, nil})
+      :ok
+
+      iex> alias EhSurveys.Store.Filters
+      iex> Filters.in_scope(%{"tenant" => "acme"}, :any)
+      :ok
+
+  """
+  @spec in_scope(map() | nil, scope()) :: :ok | :out_of_scope | {:error, [error()]}
+  def in_scope(_stored, :any), do: :ok
+
+  def in_scope(stored, {:is, wanted}) do
+    case Scope.encode(stored) do
+      {:ok, ^wanted} -> :ok
+      {:ok, _other} -> :out_of_scope
+      {:error, error} -> {:error, [scope: error]}
+    end
+  end
+
+  @doc """
   Whether one stored answer satisfies one condition.
 
   The in-memory half of what the generated columns of `eh_surveys_answers` do
