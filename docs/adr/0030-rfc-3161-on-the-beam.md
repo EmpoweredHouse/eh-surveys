@@ -1,7 +1,8 @@
 # 0030 — RFC 3161 on the BEAM: go, and the seam falls at transport
 
-Date: 2026-09-10 · Status: **proposed — the verdict is not the implementer's to
-take** · Records the `M29` gate · Narrows one word in ADR 0016 · Amends
+Date: 2026-09-10 · Status: **accepted** — proposed by the implementer, ratified
+by the maintainer, which is the only way a decades-long undertaking gets taken
+· Records the `M29` gate · Narrows one word in ADR 0016 · Amends
 `docs/design.md` §1, §1.1 and §2.2 · Concerns `M30`
 
 ## Context
@@ -204,7 +205,9 @@ distinction for a document whose point is a legal presumption.
 ## The decision
 
 **Go**, on the evidence above, and with the two decisions the milestone
-required taken deliberately rather than in passing.
+required taken deliberately rather than in passing. Recommended by whoever ran
+the spike and accepted by the maintainer, separately — because the evidence is
+the implementer's to produce and the undertaking is not theirs to give.
 
 **Where the seam falls: at transport, not at cryptography.** The reservation
 asked whether a *go* commits to a package or to a behaviour with one shipped
