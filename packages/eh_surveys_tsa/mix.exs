@@ -1,0 +1,68 @@
+defmodule EhSurveysTsa.MixProject do
+  use Mix.Project
+
+  def project do
+    [
+      app: :eh_surveys_tsa,
+      version: "0.1.0-dev",
+      elixir: "~> 1.16",
+      elixirc_options: [warnings_as_errors: true],
+      elixirc_paths: elixirc_paths(Mix.env()),
+      deps: deps(),
+      aliases: [
+        gates: [
+          "format --check-formatted",
+          "compile --warnings-as-errors",
+          "credo --strict",
+          "test --warnings-as-errors",
+          "dialyzer"
+        ]
+      ],
+      preferred_cli_env: [gates: :test],
+      dialyzer: dialyzer(),
+      description: "Optional RFC 3161 timestamping for eh_surveys: request, verify, re-stamp.",
+      package: [licenses: ["Apache-2.0"], files: ~w(lib mix.exs README.md)]
+    ]
+  end
+
+  # `:inets` and `:ssl` are declared for one thing: `EhSurveys.Tsa.Client.Httpc`,
+  # the reference client a host may use instead of writing one. They are OTP
+  # applications rather than dependencies, and declaring one is not this
+  # library starting a process — no profile is created, no pool is opened and
+  # nothing of ours is supervised (`docs/design.md` §2.1).
+  #
+  # The half that matters does not touch either, and that is asserted rather
+  # than claimed: `EhSurveys.Tsa.OfflineTest` verifies a stored token with
+  # `inets` and `ssl` **stopped**. A verification that reached the network
+  # would be a verification that stops working the year the authority's web
+  # server does.
+  def application, do: [extra_applications: [:crypto, :public_key, :inets, :ssl]]
+
+  defp elixirc_paths(:test), do: ["lib", "test/support"]
+  defp elixirc_paths(_env), do: ["lib"]
+
+  # Zero hex runtime dependencies, and `scripts/tsa.sh` is the gate that keeps
+  # it that way. ADR 0030's criterion 7 was answered once by a spike's report;
+  # a package promising to verify a record for thirty years needs it asserted
+  # on every commit.
+  defp deps do
+    [
+      {:eh_surveys, path: "../eh_surveys"},
+      {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
+      {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false}
+    ]
+  end
+
+  # The same flags the core and the other two optional packages use. This one
+  # decides whether a record's proof still holds, so a function that cannot
+  # return what its specification promises is the defect a reader would not
+  # see.
+  defp dialyzer do
+    [
+      plt_add_apps: [:ex_unit],
+      plt_local_path: "priv/plts",
+      plt_core_path: "priv/plts",
+      flags: [:error_handling, :extra_return, :missing_return, :unmatched_returns]
+    ]
+  end
+end

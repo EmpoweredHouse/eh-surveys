@@ -147,6 +147,39 @@ jobs:
           key: web-plt-27-1.18-${{ hashFiles('packages/eh_surveys_web/mix.lock', 'packages/eh_surveys/lib/**/*.ex', 'packages/eh_surveys/test/support/**/*.ex', 'packages/eh_surveys/mix.exs') }}
       - run: ./scripts/web.sh
 
+  # The fourth package and the third optional one. No database, no server and
+  # no network: the verification path is asserted to work with `inets` and `ssl`
+  # stopped, and the reference client is tested against a listener on the
+  # loopback interface. The script also enforces the claim ADR 0030's verdict
+  # was conditional on — that this package carries no hex runtime dependency at
+  # all — which was a spike's one-off measurement and is now a gate.
+  tsa:
+    name: tsa
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with: { elixir-version: "1.18", otp-version: "27" }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            packages/eh_surveys_tsa/deps
+            packages/eh_surveys_tsa/_build
+          key: tsa-27-1.18-${{ hashFiles('packages/eh_surveys_tsa/mix.lock', 'packages/eh_surveys/lib/**/*.ex', 'packages/eh_surveys/mix.exs') }}
+          restore-keys: tsa-27-1.18-
+      # The PLT is cached separately and with **no** `restore-keys`, for the
+      # reason spelled out in the `web` and `postgres` jobs: the core is a path
+      # dependency here too, dialyxir keys the PLT *filename* on Erlang, Elixir
+      # and the environment alone, and a prefix restore hands back exactly the
+      # stale PLT that hashing the core's source into the key was added to
+      # reject. This package's own test support is compiled into the app, so
+      # only this package's sources and the core's are hashed.
+      - uses: actions/cache@v4
+        with:
+          path: packages/eh_surveys_tsa/priv/plts
+          key: tsa-plt-27-1.18-${{ hashFiles('packages/eh_surveys_tsa/mix.lock', 'packages/eh_surveys/lib/**/*.ex', 'packages/eh_surveys/mix.exs') }}
+      - run: ./scripts/tsa.sh
+
   postgres:
     name: postgres ${{ matrix.postgres }} (elixir ${{ matrix.elixir }})
     runs-on: ubuntu-latest
