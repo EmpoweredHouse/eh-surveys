@@ -2,17 +2,18 @@
 
 Phase: 7 · Estimate: 2d · Status: in-progress · Depends on: M11 and M20
 
-> This file is a **reservation**, not a work order, and it is written the way
-> `M21`'s, `M22`'s and `M26`'s were: the constraints that are already settled
-> are recorded, so that the work order written when the work starts inherits
-> them rather than rediscovering them. Whoever starts `M29` writes the rest,
-> and `CLAUDE.md`'s rule applies — if these reads are not enough to begin,
-> fixing this file is the first task.
+> This file was a **reservation** until the work started, written the way
+> `M21`'s, `M22`'s and `M26`'s were: the constraints already settled were
+> recorded, so that the work order written later inherited them rather than
+> rediscovering them. Everything from "What the spike must show" down was
+> written when the work began, and the reserved decision above it is unchanged.
 >
-> Both preceding milestones met the limit of this pattern in the same shape: a
+> The reservation warned that both preceding milestones met the same limit — a
 > reservation records the arguments somebody has already had, not a survey of
-> the ones still waiting. `M22`'s first decision and `M26`'s second gate were
-> both absent from their reservations. Expect one here too.
+> the ones still waiting — and expected one here too. Whichever one that turns
+> out to be is recorded under "Decisions taken" rather than folded into the
+> criteria, so that the difference between what was foreseen and what was
+> found stays legible.
 
 ## Goal
 
@@ -110,10 +111,237 @@ it, and whether the go branch commits to a package at all or to a behaviour
 with one shipped implementation — ADR 0018's reasoning about what a host must
 not be made to acquire cuts in both directions here.
 
+## What the spike must show, and what a no-go looks like
+
+Written before a line of spike code exists, because a criterion chosen after a
+spike is a criterion chosen to be met.
+
+Seven criteria. **One through six are conjunctive — any single failure is a
+no-go** — and the seventh is the one that can turn six passes into a no-go on
+cost alone. One and two are the easy half, and they are here only because the
+hard half is meaningless without them; the verdict rests on three through six.
+
+Every criterion is to be met with **no hex dependency of any kind**, on a
+stock OTP with no port program, no NIF of ours and no shelling out. A *go*
+that needed a C library would be a different verdict about a different thing.
+
+1. **A token this repository did not produce is parsed, whole.** An
+   independent RFC 3161 implementation's token decodes to its `TSTInfo` with
+   every member reached: version, policy, `messageImprint`, serial, `genTime`,
+   `accuracy`, `ordering`, `nonce` and `tsa`. Whole matters for one reason
+   beyond completeness — `genTime` is a claim with a stated tolerance, so a
+   reader that drops `accuracy` has turned "no later than, within one second"
+   into a precision the token never asserted.
+
+2. **The token binds to our digest, and to no other.** The `messageImprint`
+   carries the algorithm and the raw digest bytes behind
+   `EhSurveys.Integrity.digest/2`'s tagged form, unchanged and not re-encoded
+   (`canon-v1` §7.1, §8.2). A token over different bytes is rejected, and so
+   is a token whose imprint names an algorithm the imprint's length
+   contradicts.
+
+3. **The signature verifies from archived material alone.** No network, no
+   operating-system trust store, no CRL fetch and no OCSP round trip: a
+   verification that reaches the network is a verification that stops working
+   the year the authority's web server does. CMS `SignedData` is opened, the
+   signed attributes are re-encoded as the `SET OF` the signature was taken
+   over, the `content-type` and `message-digest` attributes are checked
+   against the encapsulated content, and the signer is located by whichever
+   `SignerIdentifier` form the token actually used.
+
+4. **A token whose TSA certificate has expired still verifies, and the naive
+   check fails.** This is the criterion this milestone exists for. Over a
+   fixture whose signer certificate's `notAfter` is in the past, verification
+   against the archived chain succeeds, and the *same token* under validation
+   at wall-clock now fails — because a verifier that quietly passed both would
+   be proving nothing, and one that failed both would make `:timestamped`
+   worthless at exactly the age it is bought for.
+
+5. **What must be archived is enumerated, and archiving less is shown to
+   fail.** A named, minimal list, and for each item a demonstration that
+   dropping it makes criterion 4 fail. §1's table says "with archived
+   certificate chain" and archiving the right thing is a decision rather than
+   a download: whether the trust anchor is ours or the host's, what a token
+   with `certReq` false leaves us to find elsewhere, and whether a chain
+   embedded in the token is enough are all answers this criterion forces.
+
+6. **Re-stamping is an append, and the record does not move.** Two tokens over
+   one record's immutable bytes, from two different signers, both verifying,
+   both binding to the same digest, with the record's bytes and its tagged
+   digest byte-identical before and after — the shape `canon-v1` §7.5 already
+   requires of a second digest, applied to a second token. What it must not
+   need is a payload member, a column on `submissions` or a rewrite of
+   anything (ADR 0022). The class of operation is already proved permitted at
+   the database: `eh_surveys_protect_submission` raises on any update of a
+   finalized sealed row, and `submission_hashes` accepts a second row over the
+   same bytes, both asserted in `EhSurveys.Postgres.MigrationTest`. This
+   criterion is about the token, not the table, and adds no migration —
+   `submission_timestamps` is reserved to `M30` in `docs/design.md` §2.2 and
+   stays reserved.
+
+7. **The cost is bounded, and nothing undocumented is load-bearing.** The
+   spike reports what the optional package would carry forever: the code,
+   named in lines and in structures; which OTP modules it leans on and whether
+   each is documented API; and which parts are transport rather than
+   cryptography. A path that is load-bearing and undocumented is a no-go by
+   itself unless the spike shows what replaces it and what that replacement
+   costs — a decades-long retention promise resting on an internal module name
+   in somebody else's release is not a promise, and §7.4's reasoning about
+   untagged digests is the same reasoning one layer up.
+
+**No-go, then, is any of these**: a criterion from one to six unmet; criterion
+seven answered with an unbounded or undocumented dependency; or a verification
+path that works only against tokens we generated ourselves. It is not "this was
+harder than expected". `IMPLEMENTATION.md` already says where a no-go goes, and
+the branch is real.
+
+## How the evidence is obtained, and what it is not
+
+**A local timestamp authority, offline.** OpenSSL's `ts` is an independent RFC
+3161 implementation, and running it as a TSA gives what no public authority
+can: a signer certificate that has **already expired**, and a root whose
+validity spans the token's `genTime`. Criterion 4 is not testable against a
+commercial authority at all — their certificates are valid for years, and the
+test would have to wait. So the fixtures are generated by a script from a
+throwaway CA, committed as DER, and the script is committed with them so the
+finding is re-runnable rather than asserted.
+
+**One request to a public authority, for interoperability only.** A locally
+generated fixture proves the parser handles OpenSSL's output; it does not
+prove it handles a real authority's chain, its ESS `SigningCertificateV2`, its
+policy OID or its accuracy. One token is fetched over the network for that,
+the endpoint is named in the ADR, and what is sent is the SHA-256 digest of
+random test bytes — nothing from this repository, no record and no answer.
+
+**What the evidence is not.** It is not a conformance corpus, and no vector is
+added: `spec/vectors/` is frozen and RFC 3161 is not `canon-v1`'s to specify.
+It is not a proof that any particular authority will exist in twenty years,
+which is the risk `:timestamped` buys rather than removes. And it is not a
+measurement of anything a host's network does, which is ADR 0006's trap in
+this milestone's clothing.
+
+## Where the spike lives, and why it is not a package
+
+`spikes/m29-rfc-3161/` — a standalone Mix project outside `packages/`, with no
+hex dependencies, a path dependency on the core for the digest half, its
+fixtures, its generator and a README stating the verdict it fed.
+
+Not `packages/eh_surveys_tsa`, and the reason is the whole point of the
+milestone: creating the package is the decision the spike exists to inform, and
+a directory named after it would have made that decision by being there. A
+spike is also allowed to be thrown away, which is what separates it from a
+first draft — on *go*, `M30` writes the package and may keep none of this code;
+on *no-go*, this directory is the record of why.
+
+It is deliberately outside the gates. `mix gates` runs in the three packages
+and this is not one, so the spike is not credo-clean, not covered and not
+dialyzed, and saying so here is cheaper than a reader inferring from a green
+build that it is shipped. What does cover it is `neutrality.sh`, which walks
+the whole tree, and `core-only.sh`, which must stay green because a spike that
+leaked into a core code path would be the exact design defect `CLAUDE.md` names
+as this milestone's easiest to commit.
+
+## The two decisions to be taken deliberately
+
+Both were named in the reservation, and both are recorded in the ADR with the
+verdict rather than settled in passing.
+
+**Does a no-go ship the documented seam in this phase, or defer it?** A seam
+shipped with the no-go is a behaviour with no implementation, which is a
+promise the phase cannot keep; a seam deferred leaves `Config.timestamp_client`
+naming a module nobody can write. Both readings are defensible and the ADR
+picks one.
+
+**Does the go branch commit to a package, or to a behaviour with one shipped
+implementation?** ADR 0018's reasoning cuts both ways here and that is why it
+is a decision: a host wanting `:signed` must not acquire an RFC 3161 client, so
+the client is not core — and a host that has already bought timestamps from its
+own provider must not be made to acquire *ours* to verify what it holds. Where
+the seam falls decides which of those two hosts pays, and the spike's finding
+about how much of RFC 3161 is transport rather than cryptography is what the
+decision turns on.
+
+## Scope
+
+In: the spike project, its fixture generator and committed fixtures; the ADR
+recording the verdict, the seven criteria as answered, the archival list and
+the two decisions above; whatever correction to `docs/design.md` the findings
+require; and `IMPLEMENTATION.md`'s gate paragraph, which currently describes
+`M29` in the future tense.
+
+Out: `eh_surveys_tsa`, in any form, under any name — that is `M30`'s and it
+does not start until this verdict exists. A migration, a schema version and a
+`submission_timestamps` table, all reserved to `M30`. Any change to
+`EhSurveys.Config`, `EhSurveys.Assurance` or `EhSurveys.Definition`: the
+publication gate for `:timestamped` landed in `M21` and works, and a spike that
+edited it would be building `M30` while claiming to be deciding whether to.
+Any `EhSurveys.Store` callback and any `EhSurveys.Access` action — sixteen and
+ten stay sixteen and ten, and needing one would mean ADR 0016 and ADR 0018 were
+misread. Any frozen artifact: the two specifications and the vector corpus.
+
 ## Definition of done
 
-To be written when the work starts. Whatever else it contains, it contains an
-ADR recording the verdict, because `M30` does not start until one exists.
+1. **The criteria were written first, and it is provable rather than
+   asserted.** This work order, with its seven criteria, is committed before
+   any spike code exists — because the one discipline this milestone is about
+   cannot be demonstrated by a file that could have been edited afterwards. A
+   criterion the work then wanted changed is named under "Decisions taken",
+   with what it was and why it moved, rather than quietly rewritten.
+
+2. **Criterion 4 is a test that fails the other way too.** Not "the expired
+   token verifies" alone, which a verifier that checks nothing also passes: the
+   same fixture must fail under wall-clock validation and succeed against the
+   archive, in the same run, so that a regression collapsing the two is red.
+
+3. **Criterion 5's list is minimal item by item.** For every artifact the
+   archival list names, a run with that artifact withheld, and the failure it
+   produces. An item that can be withheld with no consequence does not belong
+   on the list, and finding that out is part of the criterion.
+
+4. **Criterion 6 is asserted over a real record from this library**, not over
+   invented bytes: a sealed record built through the ordinary path, its
+   `EhSurveys.Submission.bytes/1` and its tagged digest, two tokens from two
+   signers over that one digest, and an equality on the record's bytes and
+   digest before and after. No migration, no schema version, no table.
+
+5. **The spike runs from a clean checkout, offline, in one command.** The
+   fixture generator is committed with the fixtures it produced, so a reader
+   with OpenSSL can regenerate them and a reader without it can still run the
+   verification half. A spike whose evidence only existed on the machine that
+   ran it would leave the ADR asserting its own conclusion.
+
+6. **The public-authority request is named, bounded and optional.** One
+   endpoint, named in the ADR; the digest of random test bytes and nothing from
+   this repository; and the offline half passes with the network unplugged, so
+   the verdict does not depend on a service being up.
+
+7. **The ADR exists and carries the verdict.** The seven criteria as answered
+   — including any unmet — the archival list, the two deliberate decisions, and
+   what `M30` inherits. On no-go it carries instead what ships in place of the
+   package and where the `→ current` pointer goes, because `IMPLEMENTATION.md`
+   promises a seam and an external-service adapter and somebody has to say
+   whose milestone that is.
+
+8. **Nothing shipped changed shape.** `core-only.sh` green — the criterion this
+   milestone is likeliest to break, since an ASN.1 reader pulled into the core
+   is a design defect rather than a build error. Sixteen `Store` callbacks and
+   ten `Access` actions, both unchanged; schema still at version 4; the
+   definition checksum still `d3`; 56 canon and 30 flow vectors; no sixth
+   `jsonb` column; and no edit to `spec/`.
+
+9. **All gates green in all three packages, both PostgreSQL versions, and the
+   five scripts.** `/code-review high` and CodeRabbit both answered in writing.
+   No `TODO`/`FIXME` in shipped code and no undocumented public function — and
+   the spike project, which ships nothing, is held to reproducibility instead
+   of to coverage, which "Where the spike lives" says out loud rather than
+   leaving a reader to notice.
+
+10. **The verdict is presented, not ratified.** A *go* commits this project to
+    maintaining an RFC 3161 client on the BEAM for as long as the records it
+    stamps are retained, which is measured in decades and is not a decision an
+    implementer takes on their own. The evidence and a recommendation go to the
+    maintainer; the ADR is accepted when they accept it, and `M30` starts after
+    that and not before.
 
 ## Decisions taken
 
