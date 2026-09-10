@@ -24,6 +24,7 @@ defmodule EhSurveys.Store.Conformance.Fixtures do
   and not something a test should be asked to interpret.
   """
 
+  alias EhSurveys.Assurance
   alias EhSurveys.Definition
   alias EhSurveys.Draft
   alias EhSurveys.FieldType
@@ -65,16 +66,20 @@ defmodule EhSurveys.Store.Conformance.Fixtures do
   """
   @spec definition(keyword()) :: Definition.t()
   def definition(opts \\ []) do
+    # One reading of the level, because the questions depend on it: the
+    # signature question's gate is chosen from it below.
+    assurance = Keyword.get(opts, :assurance, :sealed)
+
     {:ok, definition} =
       Definition.new(
         slug: Keyword.get(opts, :slug, "conformance"),
         version: Keyword.get(opts, :version, 1),
         kind: Keyword.get(opts, :kind, :survey),
-        assurance: Keyword.get(opts, :assurance, :sealed),
+        assurance: assurance,
         signature_required: Keyword.get(opts, :signature_required, :none),
         validity: {:days, 30},
         retention: Keyword.get(opts, :retention, {:statutory, 7}),
-        questions: questions(),
+        questions: questions(assurance),
         entry: hd(@chain),
         edges: edges(),
         sections: sections()
@@ -295,7 +300,12 @@ defmodule EhSurveys.Store.Conformance.Fixtures do
 
   # --- the content -----------------------------------------------------------
 
-  defp questions do
+  # The signature question is `:blocking` exactly when the level requires it:
+  # `:signed` and above promise a captured signature, and only a blocking node
+  # is one a route cannot pass unanswered. At the fixture's default `:sealed`
+  # it stays `:optional`, so every record this suite stores keeps the bytes it
+  # had — a gate is a payload member (`canon-v1` §6.5).
+  defp questions(assurance) do
     [
       question("consent", "Do you consent?", :blocking, %FieldType.Consent{},
         hint: "You may withdraw at any time."
@@ -397,8 +407,16 @@ defmodule EhSurveys.Store.Conformance.Fixtures do
           "allow_other" => false
         })
       ),
-      question("sign", "Sign here", :optional, %FieldType.Signature{})
+      question("sign", "Sign here", signature_gate(assurance), %FieldType.Signature{})
     ]
+  end
+
+  defp signature_gate(assurance) do
+    if Assurance.level?(assurance) and Assurance.satisfies?(assurance, :signed) do
+      :blocking
+    else
+      :optional
+    end
   end
 
   defp question(key, label, gate, type, opts \\ []) do

@@ -543,7 +543,10 @@ defmodule EhSurveys.RunnerTest do
 
     test "declining after signing leaves no geometry behind" do
       definition = Fixtures.definition(assurance: :plain)
-      {:ok, published, []} = Definition.publish(definition)
+      # A `:plain` form holding a consent and a signature warns at publish, and
+      # the warning is `EhSurveys.DefinitionTest`'s subject rather than this
+      # test's: what is asserted here is that a refusal drops the geometry.
+      {:ok, published, _warnings} = Definition.publish(definition)
       {:ok, _d, state} = Runner.start(published, grant(), channel: "kiosk", ttl: {:hours, 1})
       state = fill_fixture(state, until: "sign")
 
@@ -662,7 +665,8 @@ defmodule EhSurveys.RunnerTest do
 
     test "refuses a definition it cannot present, before the fill starts" do
       definition = Fixtures.definition(assurance: :plain)
-      {:ok, published, []} = Definition.publish(definition)
+      # As above: the `:plain` warning is not what this test is about.
+      {:ok, published, _warnings} = Definition.publish(definition)
 
       assert {:error, errors} =
                Runner.start(published, grant(), channel: ChatChannel, ttl: {:hours, 1})

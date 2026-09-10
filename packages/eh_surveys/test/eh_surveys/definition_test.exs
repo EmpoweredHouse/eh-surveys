@@ -15,7 +15,9 @@ defmodule EhSurveys.DefinitionTest do
 
   @plain EhSurveys.TestDefinition.content() ++
            [slug: "satisfaction", kind: :survey, assurance: :plain, signature_required: :none]
-  @signed EhSurveys.TestDefinition.content() ++
+  # `signed_content/0` rather than `content/0`: `:signed` promises a captured
+  # signature, so a form with only a boolean is refused above `:sealed`.
+  @signed EhSurveys.TestDefinition.signed_content() ++
             [slug: "consent", kind: :consent, assurance: :signed, signature_required: :handwritten]
 
   # The public surface, listed so that adding a function is a deliberate act.
@@ -287,8 +289,10 @@ defmodule EhSurveys.DefinitionTest do
       {:ok, first} = Definition.new(Keyword.merge(@plain, assurance: :sealed))
       {:ok, previous, []} = Definition.publish(first)
 
-      for level <- [:sealed, :signed] do
-        {:ok, next} = Definition.new(Keyword.merge(@plain, assurance: level, version: 2))
+      for {level, base} <- [{:sealed, @plain}, {:signed, @signed}] do
+        {:ok, next} =
+          Definition.new(Keyword.merge(base, slug: "satisfaction", assurance: level, version: 2))
+
         assert {:ok, _published, []} = Definition.publish(next, previous: previous)
       end
     end

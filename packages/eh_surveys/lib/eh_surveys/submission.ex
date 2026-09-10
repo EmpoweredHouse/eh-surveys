@@ -159,7 +159,10 @@ defmodule EhSurveys.Submission do
       unless `:grant` supplies it, with no default at any level, because a
       library cannot supply a process but it can refuse to let the field be
       forgotten.
-    * `:signer_role` — the capacity in which the respondent signed, or `nil`.
+    * `:signer_role` — the capacity the respondent acted in. Required from
+      `:signed` up, with no default, for the reason `identity_method` is: the
+      library cannot supply it and can refuse to let it be forgotten. Optional
+      below, where `nil` is a legitimate value.
     * `:ink` — captured geometry, keyed by question key. Defaults to `%{}`;
       populated in `M12`.
     * `:submitted_at`, `:received_at` — default to now, in UTC.
@@ -177,7 +180,7 @@ defmodule EhSurveys.Submission do
     with {:ok, definition} <- take_definition(draft, opts),
          {:ok, grant} <- take_grant(draft, definition, opts),
          {:ok, path} <- take_path(draft, opts),
-         {:ok, strings} <- take_strings(grant, opts),
+         {:ok, strings} <- take_strings(definition, grant, opts),
          {:ok, flow_version} <- take_flow_version(definition, opts),
          {:ok, answers} <- prune(draft, path),
          {:ok, ink} <- take_ink(opts) do
@@ -1011,7 +1014,7 @@ defmodule EhSurveys.Submission do
     end
   end
 
-  defp take_strings(grant, opts) do
+  defp take_strings(%Definition{assurance: assurance}, grant, opts) do
     channel = Keyword.get(opts, :channel)
     identity_method = identity_method(grant, opts)
     signer_role = Keyword.get(opts, :signer_role)
@@ -1019,7 +1022,7 @@ defmodule EhSurveys.Submission do
     errors =
       required_string(:channel, channel) ++
         required_string(:identity_method, identity_method) ++
-        optional_string(:signer_role, signer_role)
+        signer_role_errors(assurance, signer_role)
 
     if errors == [] do
       {:ok, %{channel: channel, identity_method: identity_method, signer_role: signer_role}}
@@ -1063,6 +1066,44 @@ defmodule EhSurveys.Submission do
 
   defp optional_string(field, _value) do
     [{field, {"must be text, or absent", []}}]
+  end
+
+  # `docs/design.md` §1.2: `:signed` requires a `signer_role`, for the reason
+  # §1.1 gives for `identity_method` — a library cannot supply the fact, but it
+  # can refuse to let the field be forgotten.
+  #
+  # Required whatever the route did, including on a fill that declined and
+  # terminated before the signature. The capacity somebody is acting in —
+  # patient, guardian, witness — is known when the fill opens rather than when
+  # the pen touches the screen, and dropping the requirement on exactly the
+  # routes that end in a refusal would drop it where it is worth most: a record
+  # saying the guardian declined says more than one saying somebody did.
+  #
+  # A value that was given wrongly is not a value that was forgotten, and the
+  # two get different messages: below `:signed` the second case is all there
+  # is, and a level that says "is required" over a supplied `123` would send
+  # the caller looking for a missing option.
+  defp signer_role_errors(assurance, signer_role) do
+    cond do
+      not (Assurance.level?(assurance) and Assurance.satisfies?(assurance, :signed)) ->
+        optional_string(:signer_role, signer_role)
+
+      is_binary(signer_role) and signer_role != "" ->
+        []
+
+      is_nil(signer_role) ->
+        [
+          signer_role:
+            {"is required from %{level} up: %{level} records the capacity somebody " <>
+               "acted in, and no default can be supplied for it", [level: :signed]}
+        ]
+
+      true ->
+        [
+          signer_role:
+            {"must be text: %{level} records the capacity somebody acted in", [level: :signed]}
+        ]
+    end
   end
 
   # §6.3 and §11.3: the flow version is inside the payload so the bytes are

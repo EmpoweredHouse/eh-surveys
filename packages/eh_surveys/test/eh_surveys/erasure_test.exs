@@ -565,7 +565,11 @@ defmodule EhSurveys.ErasureTest do
     ]
 
     {:ok, _draft} = MemoryStore.put_definition(draft, opts)
-    {:ok, _published, []} = MemoryStore.publish_definition("consent", 1, opts)
+    # This suite builds a `:plain` consent form deliberately — it is the form
+    # the publish-time warning exists for — so publishing it warns. That the
+    # warning fires is asserted in `EhSurveys.DefinitionTest`; here it would
+    # only be noise in front of what erasure does.
+    {:ok, _published, _warnings} = MemoryStore.publish_definition("consent", 1, opts)
     {:ok, _stored} = MemoryStore.put_submission(submission, opts)
 
     opts

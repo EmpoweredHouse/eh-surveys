@@ -156,8 +156,17 @@ defmodule EhSurveys.Web.RouterTest do
       assert %{status: 200, body: body} =
                request(mount, :post, "/definitions/intake/2/publish")
 
-      assert [%{"field" => "assurance", "message" => message}] = body["warnings"]
-      assert message =~ "lower"
+      # Two definition-level warnings travel now, both keyed `assurance`: the
+      # level is lower than the previous version's, and the form asks somebody
+      # to consent at a level that proves nothing about it. The assertion is
+      # over the messages rather than over the whole list, so that a third
+      # class of warning does not break a test about the envelope.
+      messages =
+        for %{"field" => "assurance", "message" => message} <- body["warnings"], do: message
+
+      assert length(messages) == 2
+      assert Enum.any?(messages, &(&1 =~ "lower"))
+      assert Enum.any?(messages, &(&1 =~ "proves nothing about it"))
     end
 
     test "editing a published version answers with the version that was written", %{mount: mount} do

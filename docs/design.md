@@ -74,9 +74,15 @@ Belongs near the top of the README, not in an appendix.
 | Was that person there at all? | **the host's identity process.** Not the library. |
 
 A perfect digest over a fabricated record is a perfect proof of a fabrication.
-Which is why `identity_method` is required with **no default** at `:signed` and
-above: a library cannot supply a process, but it can refuse to let the field be
-forgotten.
+Which is why `identity_method` is required with **no default**: a library cannot
+supply a process, but it can refuse to let the field be forgotten. That
+requirement holds at **every** level, not only from `:signed` up — this sentence
+said "at `:signed` and above" until `M21` corrected it against the
+implementation, which has required it everywhere since `M11`. `canon-v1` §6.1
+lists the member as `string` rather than `string | null` and §6.1.1 makes all
+fifteen always present, so a `:sealed` record cannot omit it either; the column
+is `NOT NULL`, and `EhSurveys.Grant` enforces it through `@enforce_keys`. The
+level is where the argument bites hardest, not where the requirement stops.
 
 ### 1.2 Implementation
 
@@ -88,6 +94,14 @@ forgotten.
   and an `identity_method`. One record carries **one** `signer_role`, because
   `canon-v1` §6.1 has one and the payload is frozen: more than one signatory to a
   document is a `canon-v2` question with its own vector set, not a milestone.
+  The signature is a property of the **form** and is checked at publication —
+  the definition must declare a `signature` question whose gate is `:blocking`,
+  the only gate a route cannot pass unanswered. `signer_role` is a property of
+  the **fill** and is checked at completion. It does not follow that every
+  `:signed` record carries ink: a form whose blocking consent routes a
+  declination to a terminal never reaches the signature, and that record is one
+  the library must be able to make. ADR 0027 records why each half is checked
+  where it is.
 - `:timestamped` — additionally requires a configured timestamp client, **checked
   at `publish/1`, never at completion.** Discovering a missing configuration while
   someone waits at a desk is the wrong time.
@@ -116,6 +130,15 @@ completion, at the store and at the API. A `:plain` survey passes trivially; a
 document demanding a signature cannot be honoured below `:signed`; and a
 wet-ink-only document fails at every level, because the requirement is physical
 and a library that accepted it would be implying it had met it.
+
+That covers the case an author **declared**. The case nobody declared — a form
+holding a `consent` or a `signature` question, stored at `:plain`, which proves
+nothing about what it holds and cannot be sealed afterwards (§1.3) — is a
+publish-time **warning** and never a refusal. The library cannot know what a
+form is for, and a satisfaction survey asking for consent to be contacted is a
+real and correct `:plain` form. The signal is structural rather than `kind`,
+and the message says what is observable and asserts no legal conclusion. ADR
+0027 records the predicate.
 
 ---
 

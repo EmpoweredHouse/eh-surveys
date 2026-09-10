@@ -360,7 +360,8 @@ defmodule EhSurveys.Runner do
   ## Options
 
     * `:id` — the record's identifier. The library mints none.
-    * `:signer_role` — the capacity in which the respondent signed.
+    * `:signer_role` — the capacity the respondent acted in. Required from
+      `:signed` up, where `EhSurveys.Submission` refuses a record without one.
     * `:submitted_at`, `:received_at` — default to now, in UTC.
     * everything else `EhSurveys.Submission.complete/2` takes, except
       `:definition`, `:path`, `:channel`, `:grant` and `:ink`, which come from

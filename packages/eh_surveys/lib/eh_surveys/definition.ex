@@ -41,6 +41,22 @@ defmodule EhSurveys.Definition do
   document that demands wet ink cannot be honoured at any level, because that
   requirement is physical.
 
+  Publishing also checks what the **level itself** promises. `:signed` and
+  above promise a captured signature, so the definition must declare a
+  `signature` question that a route cannot pass unanswered — one whose gate is
+  `:blocking` (`EhSurveys.Gate`, `flow-v1` §6.2.3). An `:optional` signature at
+  `:signed` is a promise the respondent may decline to keep, and this is the
+  last moment the author can still fix it.
+
+  It does **not** follow that every `:signed` record carries a signature. A
+  form whose blocking consent routes a declination to a terminal never reaches
+  the signature, and that record — asked, and said no — is the one a dispute
+  turns on. The graph expresses it; `EhSurveys.Submission` does not refuse it.
+
+  A form at `:plain` that holds a `consent` or a `signature` question is
+  **warned** about rather than refused, because nobody declared what the form
+  is for and this library is not the arbiter of which forms are evidential.
+
   ## Content and publication
 
   `questions` holds Question structs, `entry` names the first question, and
@@ -64,7 +80,9 @@ defmodule EhSurveys.Definition do
 
   alias EhSurveys.Assurance
   alias EhSurveys.Config
+  alias EhSurveys.FieldType
   alias EhSurveys.Key
+  alias EhSurveys.Question
   alias EhSurveys.Section
 
   @enforce_keys [:slug, :kind, :assurance, :signature_required]
@@ -88,6 +106,12 @@ defmodule EhSurveys.Definition do
   ]
 
   @signature_rules [:none, :electronic, :handwritten, :wet_ink]
+
+  # The two field types that make a form one which asks somebody to agree or to
+  # sign. This is a structural signal, deliberately, and never `kind`: `kind` is
+  # a host classification this library does not interpret, and a rule keyed on
+  # it would miss every host that names the same thing differently.
+  @asking [FieldType.Consent, FieldType.Signature]
 
   @checksum_serialisation "d3"
 
@@ -233,7 +257,16 @@ defmodule EhSurveys.Definition do
       level to drop to. Discovering that while a respondent waits at a desk
       is the wrong time, so it is never deferred to completion
     * the legal gate is satisfiable at the declared level
+    * the level itself is satisfiable by the form — `:signed` and above need a
+      `signature` question whose gate is `:blocking`, because that is the only
+      gate a route cannot pass unanswered
     * the previous version, when given, agrees on slug and precedes this one
+
+  The warnings, which never block:
+
+    * the level is lower than the previous version's
+    * the form asks somebody to consent or to sign and is stored at `:plain`,
+      which proves nothing about what it holds and cannot be raised afterwards
 
   ## Options
 
@@ -258,7 +291,7 @@ defmodule EhSurveys.Definition do
       iex> {:ok, draft} = EhSurveys.Definition.new(
       ...>   slug: "intake", kind: :consent, assurance: :timestamped,
       ...>   signature_required: :handwritten)
-      iex> question = %EhSurveys.Question{key: "a", label: "A", gate: :optional, type: %EhSurveys.FieldType.Boolean{}}
+      iex> question = %EhSurveys.Question{key: "a", label: "Sign here", gate: :blocking, type: %EhSurveys.FieldType.Signature{}}
       iex> draft = %{draft | questions: [question], entry: "a", edges: %{"a" => [%{target: {:terminal, "done"}}]}}
       iex> EhSurveys.Definition.publish(draft)
       {:error,
@@ -284,6 +317,7 @@ defmodule EhSurveys.Definition do
           validate_options(opts) ++
           validate_configured(definition, config) ++
           validate_gate_satisfiable(definition) ++
+          validate_level_satisfiable(definition) ++
           validate_previous(definition, previous)
 
       case errors do
@@ -499,9 +533,16 @@ defmodule EhSurveys.Definition do
     }
   end
 
-  defp warnings(%__MODULE__{}, nil), do: []
+  # Two producers, and the second is the reason this function is reached at all
+  # on a first publication: `lowered/2` has nothing to compare against there,
+  # and `unproven/1` needs no predecessor to have something to say.
+  defp warnings(%__MODULE__{} = definition, previous) do
+    lowered(definition, previous) ++ unproven(definition)
+  end
 
-  defp warnings(%__MODULE__{} = definition, %__MODULE__{} = previous) do
+  defp lowered(%__MODULE__{}, nil), do: []
+
+  defp lowered(%__MODULE__{} = definition, %__MODULE__{} = previous) do
     if Assurance.compare(definition.assurance, previous.assurance) == :lt do
       [
         assurance:
@@ -511,6 +552,63 @@ defmodule EhSurveys.Definition do
     else
       []
     end
+  end
+
+  # The unstated case. `validate_gate_satisfiable/1` refuses the requirement an
+  # author declared; here nobody declared one, and the library must not decide
+  # on their behalf — it cannot know what a form is for, and a satisfaction
+  # survey asking for consent to be contacted is a real and correct `:plain`
+  # form. So it warns, and it says only what it can see.
+  #
+  # `:plain` is the whole of the level condition, not "below `:signed`".
+  # `docs/design.md` §1 has `:plain` proving that an answer is stored and
+  # `:sealed` proving the content has not changed, so a `:sealed` consent form
+  # is a good consent record and warning about it would amount to saying that a
+  # consent needs a signature — a legal claim, and not this library's.
+  #
+  # `retention` is deliberately not in the predicate. It decides whether the
+  # record is kept; the level decides whether it means anything, and the
+  # message names the level. A `:plain` record with a statutory retention is
+  # refused erasure with a date and is still mutable and undigested.
+  defp unproven(%__MODULE__{assurance: assurance} = definition) do
+    with true <- Assurance.level?(assurance),
+         false <- Assurance.satisfies?(assurance, :sealed),
+         [_first | _rest] = keys <- asking_keys(definition) do
+      [assurance: unproven_message(assurance, keys, definition.retention)]
+    else
+      _otherwise -> []
+    end
+  end
+
+  # Two messages, because one of the three consequences is not always true.
+  # Mutability and the impossibility of sealing later hold at `:plain`
+  # whatever else the definition says; erasability does not, since
+  # `EhSurveys.Erasure` refuses a record a statutory retention still covers and
+  # refuses it with a date. Saying "can be erased" over a declared retention
+  # would be the warning contradicting the module that answers the question.
+  #
+  # The predicate is still the level alone: which of these is said changes,
+  # whether anything is said does not.
+  defp unproven_message(level, keys, nil) do
+    {"%{level} stores an answer and proves nothing about it, and %{keys} ask somebody " <>
+       "to consent or to sign; a record made at %{level} can be changed and erased, " <>
+       "and cannot be raised to %{seals} afterwards", [level: level, keys: keys, seals: :sealed]}
+  end
+
+  defp unproven_message(level, keys, _retention) do
+    {"%{level} stores an answer and proves nothing about it, and %{keys} ask somebody " <>
+       "to consent or to sign; a record made at %{level} can be changed, and cannot be " <>
+       "raised to %{seals} afterwards", [level: level, keys: keys, seals: :sealed]}
+  end
+
+  # Matched on the field-type struct rather than dispatched through the
+  # protocol, and written as a comprehension so that anything in `questions`
+  # which is not a question is passed over: this runs beside `Flow.Analysis`
+  # rather than after it, so the content it reads may still be malformed.
+  defp asking_keys(%__MODULE__{questions: questions}) do
+    for %Question{key: key, type: %module{}} <- List.wrap(questions),
+        module in @asking,
+        do: key
   end
 
   defp validate(%__MODULE__{} = definition) do
@@ -662,6 +760,44 @@ defmodule EhSurveys.Definition do
   end
 
   defp validate_gate_satisfiable(%__MODULE__{}), do: []
+
+  # What the level promises, as opposed to what the rule demands. `:signed` and
+  # above promise a captured signature, and only `:blocking` makes a node one a
+  # route cannot pass unanswered (`flow-v1` §6.2.3) — so an `:optional` or
+  # `:required` signature is a promise the respondent may decline to keep.
+  #
+  # Checked here rather than at completion, for the reason `docs/design.md`
+  # §1.2 already gives for `:timestamped`: a declaration that cannot work
+  # should fail while somebody is authoring the form. And checked about the
+  # form rather than the record, because the alternative reading — a `:signed`
+  # record must carry ink — would refuse to complete a declined consent that
+  # terminated before the signature, which is the record a dispute turns on.
+  defp validate_level_satisfiable(%__MODULE__{assurance: assurance, questions: questions}) do
+    if Assurance.level?(assurance) and Assurance.satisfies?(assurance, :signed) do
+      gates =
+        for %Question{gate: gate, type: %FieldType.Signature{}} <- List.wrap(questions), do: gate
+
+      cond do
+        gates == [] -> [assurance: no_signature_error(assurance)]
+        :blocking in gates -> []
+        true -> [assurance: passable_signature_error(assurance, gates)]
+      end
+    else
+      []
+    end
+  end
+
+  defp no_signature_error(level) do
+    {"%{level} promises a captured signature and this definition declares no %{type} question",
+     [level: level, type: "signature"]}
+  end
+
+  defp passable_signature_error(level, gates) do
+    {"%{level} promises a captured signature, and the %{type} questions here have only " <>
+       "the gates %{gates}; a route may pass any of them unanswered, so at least one " <>
+       "needs %{gate}",
+     [level: level, type: "signature", gates: Enum.sort(Enum.uniq(gates)), gate: :blocking]}
+  end
 
   defp validate_previous(%__MODULE__{}, nil), do: []
 
