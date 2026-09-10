@@ -15,6 +15,14 @@ irreversible rather than merely wrong.
 Those reads must be enough to begin work. If they are not, the milestone file is
 wrong and fixing it is the first task.
 
+A milestone file left as a **reservation** — a goal, the settled constraints, and
+an empty Definition of done — is finished before any code is written, not after.
+Where a criterion could be chosen to fit whatever the work turned out to do,
+commit the criteria **on their own, first**: a file committed alongside the code
+it judges cannot show which came first, and that is the whole value of having
+written them. `M29` and `M30` both did this and both recorded a criterion the
+work then had to meet rather than soften.
+
 `docs/design.md` is design intent and may be revised, with a decision record.
 `spec/` is normative and frozen. `docs/adr/` is why things are the way they are —
 read one when you are about to argue with a decision.
@@ -113,6 +121,14 @@ In this order, and the review is not optional:
    "Commands" above: `neutrality.sh`, `core-only.sh`, `conformance.sh`,
    `tsa.sh` and `vector-coverage.py --check`. Named rather than counted,
    because the count was wrong the first time a script was added.
+
+   **Locally *and* in CI**, and the second half is not a formality:
+   `gh run list --branch main --limit 3`, then
+   `gh run view <id> --json jobs`. `M29` was closed reporting every gate green
+   on the strength of local runs while `main` was red on four jobs — and a
+   review does not catch it, because both reviews read the diff rather than the
+   repository. A record that claims more than was checked is the defect class
+   this project tracks in its own code.
 2. **Run `/code-review` over the milestone's changes, before committing.** The
    gates prove the code compiles, is covered and type-checks; they do not read
    it. Every finding is either fixed or answered in writing under "Decisions
