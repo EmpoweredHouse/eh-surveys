@@ -153,7 +153,10 @@ append-only tables.
 
 The host supplies the `Repo`; **the library never starts a connection pool.** A
 library that opens its own gives the host two connection budgets and two
-transaction scopes, and the bug that follows is always the same.
+transaction scopes, and the bug that follows is always the same. That `Repo` is
+all the adapter takes from Ecto, beside the migration runner: there are no Ecto
+schemas and no changesets in `eh_surveys_postgres`, because the mapping is in
+the core and shared by every adapter. ADR 0025 says why.
 
 Versioned migrations the library continues to own, not a one-shot generator:
 
