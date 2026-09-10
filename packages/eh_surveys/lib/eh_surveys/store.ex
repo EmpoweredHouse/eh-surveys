@@ -76,6 +76,22 @@ defmodule EhSurveys.Store do
   `{:conflict, :sealed_record}` above it. ADR 0022 records why the library
   refuses rather than growing a privileged path, and what a host answers to the
   person who asked.
+
+  ## Reading answers back is three callbacks, and one request struct
+
+  `list_submissions/2`, `list_answers/2` and `tally/2` are the read surface
+  design §2.7 promises, and all three take the same
+  `EhSurveys.Store.Filters` — the columns, the ordering and the page, built and
+  checked in the core. One struct rather than three signatures because a tally
+  that disagreed with the page beside it is the failure ADR 0017 exists to
+  prevent, and because two adapters interpreting three vocabularies is three
+  chances to disagree.
+
+  They are the general listing `list_seals/3` deliberately is not, and what
+  makes that safe is what stands in front of them: `EhSurveys.Results` asks
+  `EhSurveys.Access.authorize/2` before any of them is called, and the request
+  carries the grant's scope. Nothing here is guarded — that has not changed —
+  but nothing here is reachable without a read having been authorised either.
   """
 
   alias EhSurveys.Definition
@@ -83,7 +99,11 @@ defmodule EhSurveys.Store do
   alias EhSurveys.Grant
   alias EhSurveys.Invitation
   alias EhSurveys.Orphans.Reference
+  alias EhSurveys.Outcome
   alias EhSurveys.References
+  alias EhSurveys.Results.Answer
+  alias EhSurveys.Results.Summary
+  alias EhSurveys.Store.Filters
   alias EhSurveys.Submission
   alias EhSurveys.Verification.Seal
 
@@ -386,11 +406,12 @@ defmodule EhSurveys.Store do
   them and `canon-v1` §8.2 forbids checking one against a reconstruction. The
   bytes go to `EhSurveys.Verification`, which hashes them and discards them; no
   answer, projection or byte leaves a sweep (ADR 0023). Reading answers back is
-  `M35`'s, behind `{:read, id}`.
+  `EhSurveys.Results`', behind `{:read, reference}`.
 
   This is deliberately **not** a general listing: there is no filter, no
-  ordering choice and no projection, so it cannot become the read path that
-  arrives before the one with scope isolation in it.
+  ordering choice and no projection, so it could not become the read path that
+  arrives before the one with scope isolation in it. That one is
+  `list_submissions/2` and its two siblings, and it has both.
   """
   @callback list_seals(String.t() | nil, pos_integer(), opts()) ::
               {:ok, [Seal.t()]} | {:error, error()}
@@ -411,6 +432,120 @@ defmodule EhSurveys.Store do
   """
   @callback list_references(References.kind(), String.t() | nil, pos_integer(), opts()) ::
               {:ok, [Reference.t()]} | {:error, error()}
+
+  @typedoc """
+  The counts one tally is assembled from: three flat lists, and no shape the
+  library could have derived from a page.
+
+    * `versions` — how many matched records pinned each definition version.
+      Its keys are the span, and its values sum to the matched total, so both
+      come from one answer rather than from two that could disagree.
+    * `outcomes` — per question key and path outcome, how many matched records
+      carry that `submission_path` row. Keyed on the **key** and not on the
+      version, because §2.2's cross-version identity is the key: a question
+      asked by two versions is one question to a reader, and the split by
+      version is `versions`.
+    * `selections` — per question key and declared option value, how many
+      matched records selected it. Only the options somebody selected appear;
+      the declared ones nobody selected come from the definition, which is
+      where a zero can honestly come from.
+
+  In no particular order. `EhSurveys.Results` sorts and completes them, so a
+  store need not decide what the author's option order was — it counts.
+  """
+  @type counts :: %{
+          versions: [%{version: pos_integer(), submissions: non_neg_integer()}],
+          outcomes: [
+            %{question_key: String.t(), outcome: Outcome.t(), count: non_neg_integer()}
+          ],
+          selections: [
+            %{question_key: String.t(), option_value: String.t(), count: non_neg_integer()}
+          ]
+        }
+
+  @doc """
+  Reads one page of the records a read selected.
+
+  `EhSurveys.Store.Filters` is the request — the columns, the ordering and the
+  page — and it is a library struct rather than each adapter's own so that two
+  implementations cannot disagree about what a filter meant. Every member of it
+  applies; ignoring one silently widens the read.
+
+  Rows are built with `EhSurveys.Store.Submission.to_summary/1`, which is where
+  a scope is decoded and a level becomes an atom, so that a stored row means
+  one thing whatever read it.
+
+  ## What it must do to be this callback
+
+    * **order by `submitted_at` then `id`, ascending**, and skip everything at
+      or before `filters.after`. The order is total, so a page boundary can
+      neither split nor repeat a row.
+
+      **Whose ascending is the store's**, and that is stated rather than left
+      to be discovered: PostgreSQL orders `id` by the database collation and an
+      in-memory store orders it by Erlang term comparison, and the two differ
+      for mixed case and for punctuation — `r-1` and `r_1` are not in the same
+      order under both. What matters for paging is that a store is consistent
+      with itself, which each is, since the same comparison orders the page and
+      resumes it. What a host must not assume is that two implementations agree
+      on the order, or that a `:text` condition's `:lt` and `:gt` select the
+      same rows in both. Ids of one case with no punctuation avoid the question
+      entirely, which is what the conformance suite's fixtures use.
+    * **answer with at most `filters.limit` rows**, and with that many unless
+      there are no more. `EhSurveys.Results` does not *rely* on the second half
+      — it asks for one row more than the page it will answer with, so a store
+      that answers short truncates nothing (`EhSurveys.Results.Page` says why
+      that extra row is worth reading) — but a store that answers short when
+      there is more makes every page a round trip for fewer rows than the
+      caller asked for.
+    * **exclude a record that has a successor**, unless
+      `filters.include` is `:superseded` (design §2.7).
+    * **read no `signed_payload`.** A page carries no canonical byte: the bytes
+      are for proving and the rows are for reading, and `canon-v1` §8.2 is the
+      same rule from the other side.
+  """
+  @callback list_submissions(Filters.t(), opts()) ::
+              {:ok, [Summary.t()]} | {:error, error()}
+
+  @doc """
+  Reads one page of the answers a read selected: one row per answer.
+
+  The same request, the same supersession rule and the same paging as
+  `list_submissions/2`, ordered by `submitted_at`, then the record's id, then
+  the question key — a total order over `(submission_id, question_key)`, which
+  is the answer's own primary key.
+
+  Two filters that are easy to confuse and are not the same:
+  `filters.keys` selects **which question keys** come back, and
+  `filters.answers` selects **which records** do. A read of `keys: ["colour"]`
+  with a condition on `"consent"` returns the colour answers of the records
+  that consented.
+
+  Rows are built with `EhSurveys.Store.Submission.to_answer/1`, and the value
+  is handed back as stored: `answers.value` is heterogeneous by design
+  (§2.4), and `question_type` on the row is what says what it is.
+  """
+  @callback list_answers(Filters.t(), opts()) :: {:ok, [Answer.t()]} | {:error, error()}
+
+  @doc """
+  Counts the records a read selected, and what they answered.
+
+  `t:counts/0` says what the three lists are. The same filters, the same
+  supersession rule and the same scope as the paged reads — which is the whole
+  point of it being the same request struct: a tally that disagreed with the
+  page it was drawn beside would be the failure ADR 0017 exists to prevent,
+  and it would be invisible because both numbers are plausible.
+
+  `filters.limit` and `filters.after` are absent from a tally's request, since
+  it counts every matching record rather than a page of them, and
+  `EhSurveys.Store.Filters` refuses them there.
+
+  An implementation counts and nothing else: no average, no rate, no
+  percentile. The generated typed columns exist so that `AVG(value_number)` is
+  the host's one line of SQL (§2.2), and a store that offered one here would be
+  answering a question the library deliberately does not ask (ADR 0017).
+  """
+  @callback tally(Filters.t(), opts()) :: {:ok, counts()} | {:error, error()}
 
   @doc """
   Whether a term is one of the four documented outcomes.

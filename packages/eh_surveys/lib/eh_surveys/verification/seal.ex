@@ -11,8 +11,8 @@ defmodule EhSurveys.Verification.Seal do
   hashes them and discards them, and no answer, projection or byte leaves a
   sweep (ADR 0023).
 
-  Reading answers back is `M35`'s, behind `{:read, id}`, with the filters and
-  the scope isolation a read path needs. Nothing here is a way around that: a
+  Reading answers back is `EhSurveys.Results`', behind `{:read, reference}`,
+  with the filters and the scope isolation a read path needs. Nothing here is a way around that: a
   seal names the algorithm and the versions and carries the opaque bytes, and
   the only thing this library does with the bytes is hash them.
 

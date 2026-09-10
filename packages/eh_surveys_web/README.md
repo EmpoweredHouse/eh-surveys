@@ -69,20 +69,35 @@ With no `EhSurveys.Access` implementation configured, every route answers `403`.
 | `POST` | `/fills/:id/signatures` | `{:continue_draft, id}` |
 | `POST` | `/fills/:id/complete` | `{:complete, id}` |
 | `POST` | `/submissions/:id/corrections` | `{:correct, id}` |
+| `GET` | `/definitions/:slug/submissions` | `{:read, slug}` |
+| `GET` | `/definitions/:slug/answers` | `{:read, slug}` |
+| `GET` | `/definitions/:slug/tally` | `{:read, slug}` |
+| `GET` | `/submissions/:id` | `{:read, id}` |
 
-`EhSurveys.Web.Router` documents the request and response shapes.
+`EhSurveys.Web.Router` documents the request and response shapes, and
+`EhSurveys.Web.Query` the filters a read accepts.
 
 **Editing a published version creates the next one.** A published version is
 immutable, so a `PATCH` naming one derives the next version as a draft, applies
 the changes and stores that — and the version in the answer is the one that was
 written, not the one that was asked for.
 
-**Reading answers back is deliberately absent.** `M35` owns reads, along with
-the filters, the paging and the superseded-record rule a read path needs, and
-it adds its routes to this same package rather than standing up a second one. A
-completion therefore answers with the record's identity and its digest, and not
-with its answers: reading them is `{:read, id}`, which is a different authority
-from `{:complete, id}`.
+**A completion answers with the record's identity and its digest, not with its
+answers.** Reading them is `{:read, id}`, a different authority from
+`{:complete, id}`, and `GET /submissions/:id` is where it is asked.
+
+**The four reads are `EhSurveys.Results` and add nothing to it.** A superseded
+record is excluded by default and every body says which it is; the grant's
+scope is the read's scope, so there is **no `scope` parameter** and no client
+can widen a read by editing a URL, and a record outside the scope is a `404`
+rather than a `403`. A page carries no label, because a label belongs to a
+definition version; `GET /submissions/:id` carries the record's own pinned
+snapshot, which is the text that respondent actually saw. A query parameter
+this router does not know is a `422`, because an ignored filter widens a read.
+
+Erasure has no route, deliberately (ADR 0023), and neither does
+`Results.stream/3`: an export is a loop a host runs, and ADR 0019 requires the
+routes to add no capability rather than to carry every one.
 
 ## Error mapping
 
@@ -115,11 +130,13 @@ them into English on the way out.
 
 ## It adds no capability the Elixir API lacks
 
-Every route is one call to `EhSurveys.Authoring` or `EhSurveys.Fill` and
-nothing else. That is not modesty: it is the only thing keeping two surfaces
-over one domain from drifting apart, and `test/parity_test.exs` checks it by
-running the same fill through both and comparing the records — the path, the
-answers, the questions, the canonical bytes and the digest.
+Every route is one call to `EhSurveys.Authoring`, `EhSurveys.Fill` or
+`EhSurveys.Results` and nothing else. That is not modesty: it is the only thing
+keeping two surfaces over one domain from drifting apart, and
+`test/parity_test.exs` checks it by running the same fill through both and
+comparing the records — the path, the answers, the questions, the canonical
+bytes and the digest — and then running the same **read** through both and
+comparing the page, the answers, the counts and the record.
 
 A host authoring over JSON can only name a **classification** its own code
 already mentions: `kind` becomes an atom through `String.to_existing_atom/1`,

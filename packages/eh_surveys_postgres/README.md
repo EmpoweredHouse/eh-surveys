@@ -14,7 +14,7 @@ Add this package alongside the core, then call it from an Ecto migration:
 defmodule MyApp.Repo.Migrations.InstallSurveys do
   use Ecto.Migration
 
-  def up, do: EhSurveys.Migration.up(version: 3, prefix: "public")
+  def up, do: EhSurveys.Migration.up(version: 4, prefix: "public")
   def down, do: EhSurveys.Migration.down(version: 0, prefix: "public")
 end
 ```
@@ -25,9 +25,10 @@ host tables named `questions` or `submissions` do not collide. Ecto's migration
 prefix and the explicit prefix should agree for per-schema migration tracking.
 Keep Ecto's DDL transaction enabled. Targets name the **state**, not a step: 0
 is absent, 1 is the initial schema, 2 adds invitations and the
-one-response-per-person slot, and 3 adds the tombstone table an erasure leaves
-behind. Asking for a target several versions away applies every step in
-between, so a fresh database at `version: 3` runs all three files.
+one-response-per-person slot, 3 adds the tombstone table an erasure leaves
+behind, and 4 adds the index a page of results is read through. Asking for a
+target several versions away applies every step in between, so a fresh database
+at `version: 4` runs all four files.
 Omitting `:version` means the newest this release knows, which is what an
 unpinned request means; a target already reached — or passed — is a no-op rather
 than a downgrade. An unknown version fails.
@@ -37,12 +38,16 @@ invitation is stored or any record occupies a slot: dropping the column that
 records which would erase a fact about rows this library may not change. Down
 to 2 refuses if any tombstone is stored, for the same reason at one remove —
 a tombstone is the only remaining evidence that the record it names ever
-existed. None of them ever drops the host schema or uses `CASCADE`.
+existed. Down to 3 refuses nothing, and is the only one that does not: version
+4 adds an index, and an index is derived, so dropping one loses a query plan
+and no fact about a row. None of them ever drops the host schema or uses
+`CASCADE`.
 
 The SQL for an installed version must remain unchanged. `v01.sql` is
 byte-identical to the day it shipped, and each later version's changes live in
-its own file: version 2's in `v02.sql` and version 3's in `v03.sql`. Each of
-those includes the one `ALTER` it needs to the migration marker, whose own
+its own file: version 2's in `v02.sql`, version 3's in `v03.sql` and version
+4's in `v04.sql`. Each of those includes the one `ALTER` it needs to the
+migration marker, whose own
 `CHECK (version = 1)` would otherwise forbid recording that anything else was
 ever installed. The marker holds bookkeeping rather than data, so widening it
 is not a change to a row anybody may not touch.
@@ -87,6 +92,18 @@ resolves into `submissions.dedup_key`, and a partial unique index on
 `(definition_slug, dedup_key)` is what makes it true when two writers arrive at
 once. Per slug rather than per version, because a person answers a form once. A
 correction carries no key, since the record it supersedes holds the slot.
+
+**A read is pushed into SQL, and its plans were measured.** `list_submissions/2`,
+`list_answers/2` and `tally/2` take one `EhSurveys.Store.Filters` and turn it
+into one `WHERE`, so a page and the tally beside it cannot disagree about which
+records they are about. Two shapes in there are the way they are because of
+what an `EXPLAIN` said over four thousand records rather than because they read
+well: the default supersession rule is a `NOT EXISTS` and a literal `NULL`
+rather than a `LEFT JOIN` whose selected column defeats the anti-join, and a
+resumed answer page states the sargable half of its cursor beside the exact
+one. `EhSurveys.Postgres.Store`'s reading section carries both measurements.
+Nothing in any of them reads `signed_payload`: the bytes are for proving and
+the rows are for reading.
 
 **An invitation is redeemed by a conditional `UPDATE`, in one statement.**
 Expiry, revocation and the remaining uses are conditions in the `WHERE` clause
@@ -205,6 +222,14 @@ whole point of it. It is written once: its own trigger refuses `UPDATE` and
 `DELETE`, and the shared one refuses `TRUNCATE`. ADR 0022 says why the library
 writes one only for a `:plain` record, and why the digest column is `nil` in
 every tombstone it writes.
+
+Version 4 adds one index, `eh_surveys_submissions_results` on
+`(definition_slug, submitted_at, id)`, and no table and no column. It is what
+makes a page of a slug's records an ordered index scan that stops at the page
+rather than a sort of every record the slug has: `eh_surveys_submissions_lookup`
+has the version between the slug and the moment, so it can only be seeked into
+when a read names a version. See `EhSurveys.Postgres.Store`'s reading section
+for the plans that were measured.
 
 Tables reserved for later milestones: submission timestamps (M30) and optional
 answer facts (only if needed by later analytics). No requirements table is

@@ -23,6 +23,43 @@ defmodule EhSurveys.Web.RouterTest do
     body
   end
 
+  # One whole fill through the router, so that a read has something to read.
+  # The ids are the host's — `mint_id` counts — so this returns the two it
+  # minted rather than a test guessing them.
+  defp filled(mount, colour) do
+    %{status: 201, body: %{"draft_id" => draft}} =
+      as_subject(mount, :post, "/definitions/intake/fills", %{})
+
+    %{status: 200} = fill(mount, draft, colour)
+
+    %{status: 201, body: %{"id" => record}} =
+      as_subject(mount, :post, "/fills/#{draft}/complete", %{"signer_role" => "subject"})
+
+    record
+  end
+
+  defp fill(mount, draft, colour) do
+    %{status: 200} =
+      as_subject(mount, :post, "/fills/#{draft}/answers", %{
+        "question" => "consent",
+        "value" => true
+      })
+
+    %{status: 200} =
+      as_subject(mount, :post, "/fills/#{draft}/outcomes", %{
+        "question" => "terms",
+        "outcome" => "presented"
+      })
+
+    %{status: 200} =
+      as_subject(mount, :post, "/fills/#{draft}/answers", %{
+        "question" => "colour",
+        "value" => colour
+      })
+
+    as_subject(mount, :post, "/fills/#{draft}/signatures", %{"question" => "sign", "ink" => ink()})
+  end
+
   defp as_subject(mount, method, path, body \\ nil) do
     request(mount, method, path, body, [{"x-actor", "subject"}])
   end
@@ -533,6 +570,15 @@ defmodule EhSurveys.Web.RouterTest do
       @impl EhSurveys.Store
       def list_references(kind, after_ref, limit, opts),
         do: MemoryStore.list_references(kind, after_ref, limit, opts)
+
+      @impl EhSurveys.Store
+      def list_submissions(filters, opts), do: MemoryStore.list_submissions(filters, opts)
+
+      @impl EhSurveys.Store
+      def list_answers(filters, opts), do: MemoryStore.list_answers(filters, opts)
+
+      @impl EhSurveys.Store
+      def tally(filters, opts), do: MemoryStore.tally(filters, opts)
     end
 
     test "raises where it happened, so the host's endpoint answers 500 and its tracker sees why",
@@ -553,6 +599,256 @@ defmodule EhSurveys.Web.RouterTest do
       assert %ArgumentError{message: message} = error.reason
       assert message =~ "is not an outcome of EhSurveys.Store"
       assert message =~ "{:error, :timeout}"
+    end
+  end
+
+  describe "reading answers back" do
+    setup %{mount: mount} do
+      _published = authored(mount)
+
+      %{first: filled(mount, "red"), second: filled(mount, "blue")}
+    end
+
+    test "a page of records carries the columns and says what it is a page of", ctx do
+      %{mount: mount, first: first, second: second} = ctx
+
+      assert %{status: 200, body: body} =
+               request(mount, :get, "/definitions/intake/submissions")
+
+      assert body["slug"] == "intake"
+      assert body["include"] == "current"
+      assert body["limit"] == 100
+      assert body["versions"] == [1]
+      assert body["next"] == nil
+
+      assert Enum.map(body["submissions"], & &1["id"]) == [first, second]
+
+      row = hd(body["submissions"])
+      assert row["definition"] == %{"slug" => "intake", "version" => 1}
+      assert row["assurance"] == "sealed"
+      assert row["state"] == "complete"
+      assert row["channel"] == "web"
+      assert row["superseded_by"] == nil
+      assert row["supersedes"] == nil
+
+      # No answers and no bytes: a page is columns.
+      refute Map.has_key?(row, "answers")
+      refute Map.has_key?(row, "digest")
+      refute Map.has_key?(row, "signed_payload")
+    end
+
+    test "a page is asked for by copying the cursor it was given", ctx do
+      %{mount: mount, first: first, second: second} = ctx
+
+      assert %{status: 200, body: page} =
+               request(mount, :get, "/definitions/intake/submissions?limit=1")
+
+      assert Enum.map(page["submissions"], & &1["id"]) == [first]
+      assert page["next"]["id"] == first
+      assert page["next"]["question"] == nil
+
+      assert %{status: 200, body: next} =
+               request(
+                 mount,
+                 :get,
+                 "/definitions/intake/submissions?limit=1" <>
+                   "&after_submitted_at=#{URI.encode_www_form(page["next"]["submitted_at"])}" <>
+                   "&after_id=#{page["next"]["id"]}"
+               )
+
+      assert Enum.map(next["submissions"], & &1["id"]) == [second]
+    end
+
+    test "an answer page is one row per answer, keyed and versioned", ctx do
+      %{mount: mount, first: first, second: second} = ctx
+
+      assert %{status: 200, body: body} =
+               request(mount, :get, "/definitions/intake/answers?keys=colour")
+
+      assert Enum.map(body["answers"], &{&1["submission_id"], &1["value"]}) == [
+               {first, "red"},
+               {second, "blue"}
+             ]
+
+      row = hd(body["answers"])
+      assert row["question"] == "colour"
+      assert row["type"] == "select_one"
+      assert row["definition"] == %{"slug" => "intake", "version" => 1}
+      refute Map.has_key?(row, "label")
+    end
+
+    test "a typed condition selects records, and its type is written not guessed", ctx do
+      %{mount: mount, first: first} = ctx
+
+      assert %{status: 200, body: body} =
+               request(
+                 mount,
+                 :get,
+                 "/definitions/intake/submissions?answer[]=colour:eq:text:red"
+               )
+
+      assert Enum.map(body["submissions"], & &1["id"]) == [first]
+
+      assert %{status: 200, body: counted} =
+               request(
+                 mount,
+                 :get,
+                 "/definitions/intake/tally?answer[]=consent:eq:boolean:true"
+               )
+
+      assert counted["submissions"] == 2
+    end
+
+    test "a tally counts, and computes nothing over the counts", %{mount: mount} do
+      assert %{status: 200, body: body} = request(mount, :get, "/definitions/intake/tally")
+
+      assert body["submissions"] == 2
+      assert body["versions"] == [1]
+      assert body["by_version"] == [%{"version" => 1, "submissions" => 2}]
+
+      colour = Enum.find(body["questions"], &(&1["key"] == "colour"))
+
+      assert colour["answered"] == 2
+      assert colour["unpresented"] == 0
+      assert colour["versions"] == [1]
+      assert colour["types"] == ["select_one"]
+
+      assert colour["options"] == [
+               %{"value" => "red", "versions" => [1], "selections" => 1},
+               %{"value" => "blue", "versions" => [1], "selections" => 1}
+             ]
+
+      # A statement is presented, which is its own outcome and not an answer.
+      terms = Enum.find(body["questions"], &(&1["key"] == "terms"))
+      assert terms["presented"] == 2
+      assert terms["options"] == nil
+    end
+
+    test "one record comes back whole, with the text that respondent saw", ctx do
+      %{mount: mount, first: first} = ctx
+
+      assert %{status: 200, body: body} = request(mount, :get, "/submissions/#{first}")
+
+      assert body["id"] == first
+      assert body["answers"]["colour"] == "red"
+      assert body["answers"]["consent"] == true
+      assert Enum.map(body["path"], & &1["question"]) == ["consent", "terms", "colour", "sign"]
+
+      # The record's own pinned snapshot: the one place a label is a fact.
+      assert body["questions"]["colour"]["label"] == "Favourite colour"
+
+      # Geometry was captured, and the coordinates are `M22`'s bundle.
+      assert body["ink"]["sign"] == %{"w" => 400, "h" => 200, "strokes" => 1}
+      assert is_binary(body["digest"])
+    end
+
+    test "an absent record is 404 and a slug nobody answered is an empty page", %{mount: mount} do
+      assert %{status: 404, body: %{"error" => "not_found"}} =
+               request(mount, :get, "/submissions/nothing")
+
+      assert %{status: 200, body: body} =
+               request(mount, :get, "/definitions/nothing/submissions")
+
+      assert body["submissions"] == []
+      assert body["versions"] == []
+    end
+
+    test "an actor the host will not let read is 403 on every read", ctx do
+      %{mount: mount, first: first} = ctx
+
+      for path <- [
+            "/definitions/intake/submissions",
+            "/definitions/intake/answers",
+            "/definitions/intake/tally",
+            "/submissions/#{first}"
+          ] do
+        assert %{status: 403, body: %{"error" => "forbidden"}} = as_subject(mount, :get, path),
+               "#{path} was readable by a respondent"
+      end
+    end
+
+    test "a parameter this router does not know is 422, not a wider read", %{mount: mount} do
+      assert %{status: 422, body: body} =
+               request(mount, :get, "/definitions/intake/submissions?subjekt_ref=u_3")
+
+      assert body["error"] == "validation"
+      assert Enum.map(body["errors"], & &1["field"]) == ["subjekt_ref"]
+    end
+
+    test "there is no scope parameter, so a URL cannot widen a read", %{mount: mount} do
+      assert %{status: 422, body: body} =
+               request(mount, :get, "/definitions/intake/submissions?scope=any")
+
+      assert Enum.map(body["errors"], & &1["field"]) == ["scope"]
+    end
+
+    test "a malformed filter is 422 on every read", %{mount: mount} do
+      for query <- [
+            "version=one",
+            "version=0",
+            "limit=none",
+            "limit=100000",
+            "state=pending",
+            "include=everything",
+            "submitted_from=yesterday",
+            "after_id=record_a",
+            "after_submitted_at=2026-09-07T08:30:00Z",
+            "answer[]=colour",
+            "answer[]=colour:like:text:red",
+            "answer[]=colour:eq:colour:red",
+            "answer[]=age:gte:number:old",
+            "answer[]=agree:eq:boolean:yes",
+            "answer[]=seen_on:lt:date:soon"
+          ] do
+        assert %{status: 422, body: %{"error" => "validation"}} =
+                 request(mount, :get, "/definitions/intake/submissions?" <> query),
+               "#{query} was accepted"
+      end
+    end
+
+    test "a filter that cannot mean anything for a read is refused there", %{mount: mount} do
+      assert %{status: 422, body: body} =
+               request(mount, :get, "/definitions/intake/submissions?keys=colour")
+
+      assert Enum.map(body["errors"], & &1["field"]) == ["keys"]
+
+      assert %{status: 422} = request(mount, :get, "/definitions/intake/tally?limit=5")
+      assert %{status: 200} = request(mount, :get, "/definitions/intake/answers?keys=colour")
+    end
+
+    test "a superseded record is excluded by default, and the chain is asked for", ctx do
+      %{mount: mount, first: first, second: second} = ctx
+
+      %{"draft_id" => draft} = opened(mount)
+      %{status: 200} = fill(mount, draft, "red")
+
+      # Filed by the actor who opened the draft: attribution is supplied once,
+      # and a correction whose grant names somebody else is refused.
+      %{status: 201, body: %{"id" => correction}} =
+        as_subject(mount, :post, "/submissions/#{first}/corrections", %{
+          "draft_id" => draft,
+          "reason" => "the colour was wrong"
+        })
+
+      assert %{status: 200, body: current} =
+               request(mount, :get, "/definitions/intake/submissions")
+
+      assert Enum.map(current["submissions"], & &1["id"]) == [second, correction]
+
+      assert %{status: 200, body: chain} =
+               request(mount, :get, "/definitions/intake/submissions?include=superseded")
+
+      assert chain["include"] == "superseded"
+      assert Enum.map(chain["submissions"], & &1["id"]) == [first, second, correction]
+
+      corrected = Enum.find(chain["submissions"], &(&1["id"] == first))
+      assert corrected["superseded_by"] == correction
+
+      successor = Enum.find(chain["submissions"], &(&1["id"] == correction))
+      assert successor["supersedes"] == %{"id" => first, "reason" => "the colour was wrong"}
+
+      assert %{status: 200, body: counted} = request(mount, :get, "/definitions/intake/tally")
+      assert counted["submissions"] == 2, "a corrected chain is one response"
     end
   end
 

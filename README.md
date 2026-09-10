@@ -324,16 +324,22 @@ proves otherwise.
   definitions, and filling them in against a store, with `Access` in front of
   every one and a definition read the same way whether it arrives as structs or
   as a decoded JSON body
+- `EhSurveys.Results` — reading the answers back: pages of records, pages of
+  answers, one record whole, a bounded stream, and counts. A superseded record
+  is **excluded by default**, because a correction writes a new record and the
+  naive count doubles every corrected response; the reader is told which it
+  asked for. Filters are columns and not a query language, a read is scoped by
+  the grant, and a tally counts without computing anything over the counts.
+  `EhSurveys.Verification` verifies the same records without reading one
 - The optional [PostgreSQL package](packages/eh_surveys_postgres/README.md) —
   versioned migrations, database immutability enforcement and
   `EhSurveys.Postgres.Store`; it starts no Repo
 - The optional [HTTP package](packages/eh_surveys_web/README.md) — a `Plug`
-  router the host mounts, whose every route is one call to the same two
-  modules an Elixir caller uses. The parity suite runs one fill through both
-  surfaces and compares the records byte for byte
+  router the host mounts, whose every route is one call to the same three
+  modules an Elixir caller uses. The parity suite runs one fill and one read
+  through both surfaces and compares what came out
 
-Not yet: verification and erasure wiring (M20), reading answers back (M35),
-the signed tier, timestamping.
+Not yet: the signed tier, timestamping, and the evidence bundle.
 
 ## Gates
 

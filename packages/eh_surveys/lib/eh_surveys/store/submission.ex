@@ -66,6 +66,8 @@ defmodule EhSurveys.Store.Submission do
   alias EhSurveys.Integrity
   alias EhSurveys.Outcome
   alias EhSurveys.Question
+  alias EhSurveys.Results.Answer
+  alias EhSurveys.Results.Summary
   alias EhSurveys.Store.Normalize
   alias EhSurveys.Store.Scope
   alias EhSurveys.Submission
@@ -551,6 +553,126 @@ defmodule EhSurveys.Store.Submission do
          flow_version: rows.flow_version,
          digest: digest,
          bytes: rows.signed_payload
+       }}
+    end
+  end
+
+  @typedoc """
+  The columns a page row is built from: the record's own, plus the id of the
+  successor that supersedes it, which is a fact about another row.
+
+  A subset of `t/0` with the children and the bytes left out, named so that a
+  store reading only these can say so in a specification —
+  `EhSurveys.Results.Summary` says why no byte is among them.
+  """
+  @type summary_rows :: %{
+          id: String.t(),
+          definition_slug: String.t(),
+          definition_version: pos_integer(),
+          assurance: Assurance.level() | String.t(),
+          state: :complete | :withdrawn | String.t(),
+          channel: String.t(),
+          identity_method: String.t(),
+          signer_role: String.t() | nil,
+          subject_ref: String.t() | nil,
+          operator_ref: String.t() | nil,
+          device_ref: String.t() | nil,
+          scope: binary() | nil,
+          submitted_at: DateTime.t(),
+          received_at: DateTime.t() | nil,
+          canon_version: String.t(),
+          flow_version: String.t() | nil,
+          supersedes_id: String.t() | nil,
+          superseded_reason: String.t() | nil,
+          superseded_by: String.t() | nil
+        }
+
+  @doc """
+  Builds one page row of a read.
+
+  Here rather than in each store for the reason `to_seal/1` is: the scope has
+  to be decoded, the level and the state have to become the atoms the library
+  uses, and an implementation that did its own would be a second answer to
+  what a stored row means. A row that will not decode is a validation error
+  and never an exception (`EhSurveys.Store`).
+
+  The record's projection is **not** rebuilt: no answers, no path, no pinned
+  question snapshot and no canonical bytes. `EhSurveys.Results.Summary` says
+  why, and `from_rows/3` is the read that does rebuild one.
+  """
+  @spec to_summary(summary_rows()) :: {:ok, Summary.t()} | {:error, [Submission.error()]}
+  def to_summary(rows) do
+    with {:ok, assurance} <- Normalize.member(rows.assurance, Assurance.levels(), :assurance),
+         {:ok, state} <- Normalize.member(rows.state, [:complete, :withdrawn], :state),
+         {:ok, scope} <- decoded_scope(rows.scope),
+         {:ok, submitted_at} <- Normalize.moment(rows.submitted_at, :submitted_at),
+         {:ok, received_at} <- Normalize.moment(rows.received_at, :received_at) do
+      {:ok,
+       %Summary{
+         id: rows.id,
+         definition_slug: rows.definition_slug,
+         definition_version: rows.definition_version,
+         assurance: assurance,
+         state: state,
+         channel: rows.channel,
+         identity_method: rows.identity_method,
+         signer_role: rows.signer_role,
+         subject_ref: rows.subject_ref,
+         operator_ref: rows.operator_ref,
+         device_ref: rows.device_ref,
+         scope: scope,
+         submitted_at: submitted_at,
+         received_at: received_at,
+         canon_version: rows.canon_version,
+         flow_version: rows.flow_version,
+         supersedes_id: rows.supersedes_id,
+         superseded_reason: rows.superseded_reason,
+         superseded_by: rows.superseded_by
+       }}
+    end
+  end
+
+  @typedoc """
+  The columns one answer row of a read is built from: the answer's own, and the
+  four the record it belongs to contributes.
+  """
+  @type answer_rows :: %{
+          submission_id: String.t(),
+          definition_slug: String.t(),
+          definition_version: pos_integer(),
+          state: :complete | :withdrawn | String.t(),
+          question_key: String.t(),
+          question_type: String.t(),
+          value: term(),
+          submitted_at: DateTime.t(),
+          superseded_by: String.t() | nil
+        }
+
+  @doc """
+  Builds one answer row of a read.
+
+  The value is handed back as it is stored, and deliberately not cast through
+  the field type: `answers.value` is one of the five permitted `jsonb` columns
+  precisely because answer values are heterogeneous (design §2.4), and a read
+  that put every value through a type would need the definition of every
+  version on the page to do it. `question_type` is on the row so a reader
+  knows what it is holding.
+  """
+  @spec to_answer(answer_rows()) :: {:ok, Answer.t()} | {:error, [Submission.error()]}
+  def to_answer(rows) do
+    with {:ok, state} <- Normalize.member(rows.state, [:complete, :withdrawn], :state),
+         {:ok, submitted_at} <- Normalize.moment(rows.submitted_at, :submitted_at) do
+      {:ok,
+       %Answer{
+         submission_id: rows.submission_id,
+         definition_slug: rows.definition_slug,
+         definition_version: rows.definition_version,
+         state: state,
+         question_key: rows.question_key,
+         question_type: rows.question_type,
+         value: rows.value,
+         submitted_at: submitted_at,
+         superseded_by: rows.superseded_by
        }}
     end
   end

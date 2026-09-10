@@ -187,6 +187,14 @@ defmodule EhSurveys.Migration do
     :ok
   end
 
+  # Version 4 adds an index and nothing else, so removing it destroys no fact
+  # about any row: an index is derived, and dropping one loses only the plan a
+  # query would have used. It is therefore the first version whose removal
+  # needs no emptiness check — and the check is absent because there is nothing
+  # to check rather than because nobody wrote one, which is why this clause
+  # exists at all instead of falling through to "not implemented".
+  defp removable(_host_repo, _schema, 4), do: :ok
+
   defp removable(_host_repo, _schema, version) do
     raise Ecto.MigrationError,
           "removing eh_surveys schema version #{version} is not implemented"

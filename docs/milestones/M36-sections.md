@@ -1,6 +1,6 @@
 # M36 — Section: grouping questions into pages the graph can honour
 
-Phase: 3 · Estimate: 3d · Status: todo · Depends on: M19
+Phase: 3 · Estimate: 3d · Status: in-progress · Depends on: M19
 
 ## Goal
 

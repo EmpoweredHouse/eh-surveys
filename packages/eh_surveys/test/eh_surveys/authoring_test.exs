@@ -496,6 +496,15 @@ defmodule EhSurveys.AuthoringTest do
       @impl EhSurveys.Store
       def list_references(kind, after_ref, limit, opts),
         do: MemoryStore.list_references(kind, after_ref, limit, opts)
+
+      @impl EhSurveys.Store
+      def list_submissions(filters, opts), do: MemoryStore.list_submissions(filters, opts)
+
+      @impl EhSurveys.Store
+      def list_answers(filters, opts), do: MemoryStore.list_answers(filters, opts)
+
+      @impl EhSurveys.Store
+      def tally(filters, opts), do: MemoryStore.tally(filters, opts)
     end
 
     test "an error that is neither found nor absent travels back untouched" do

@@ -14,6 +14,12 @@ defmodule EhSurveys.Postgres.Schema do
   addition is not the reverse of applying it read backwards — the order
   differs, and the marker's own constraint has to be narrowed after the version
   it permitted is gone rather than before.
+
+  A version may add no table and no function: version 4 adds an index, which
+  `M35`'s unversioned page needs in order to read a slug in `submitted_at`
+  order without sorting the whole slug first. It still has its own file and its
+  own step, because "what this release installs" has to be answerable by
+  version rather than by reading the SQL.
   """
 
   @versions %{
@@ -25,7 +31,8 @@ defmodule EhSurveys.Postgres.Schema do
         require_finalized no_truncate)
     },
     2 => %{tables: ~w(invitations), functions: []},
-    3 => %{tables: ~w(tombstones), functions: ~w(protect_tombstone)}
+    3 => %{tables: ~w(tombstones), functions: ~w(protect_tombstone)},
+    4 => %{tables: [], functions: []}
   }
 
   @latest @versions |> Map.keys() |> Enum.max()
@@ -36,7 +43,7 @@ defmodule EhSurveys.Postgres.Schema do
   ## Examples
 
       iex> EhSurveys.Postgres.Schema.latest()
-      3
+      4
 
   """
   @spec latest() :: pos_integer()
@@ -48,7 +55,7 @@ defmodule EhSurveys.Postgres.Schema do
   ## Examples
 
       iex> EhSurveys.Postgres.Schema.versions()
-      [1, 2, 3]
+      [1, 2, 3, 4]
 
   """
   @spec versions() :: [pos_integer()]

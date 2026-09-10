@@ -11,6 +11,12 @@ defmodule EhSurveys.Postgres.MigrationTest do
     def down, do: EhSurveys.Migration.down(prefix: prefix() || "public")
   end
 
+  defmodule Unpinned do
+    use Ecto.Migration
+    def up, do: EhSurveys.Migration.up(prefix: prefix() || "public")
+    def down, do: EhSurveys.Migration.down(version: 0, prefix: prefix() || "public")
+  end
+
   defmodule Repeated do
     use Ecto.Migration
     def up, do: EhSurveys.Migration.up(version: 1, prefix: prefix() || "public")
@@ -132,7 +138,7 @@ defmodule EhSurveys.Postgres.MigrationTest do
   test "fresh, repeated up and empty down preserve the host schema", %{p: p} do
     # Asking to go up to a version already passed is a no-op, not a downgrade.
     assert :ok = Ecto.Migrator.up(Repo, 2, Repeated, prefix: p, log: false)
-    assert [[3]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+    assert [[4]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
     assert :ok = Ecto.Migrator.down(Repo, 2, Repeated, prefix: p, log: false)
     assert :ok = Ecto.Migrator.down(Repo, 1, Initial, prefix: p, log: false)
     assert [[nil]] = sql("SELECT to_regclass($1)", [table(p, "definitions")]).rows
@@ -340,7 +346,7 @@ defmodule EhSurveys.Postgres.MigrationTest do
           [prefix: nil],
           [prefix: "a\";DROP SCHEMA public;--"],
           [prefix: String.duplicate("a", 64)],
-          [version: 4],
+          [version: 5],
           [version: "1"],
           [unknown: true],
           [prefix: "a", prefix: "b"],
@@ -351,7 +357,7 @@ defmodule EhSurveys.Postgres.MigrationTest do
 
     # Down never targets the newest version this release knows: that is not a
     # downgrade, and asking for it is a caller that meant `up/1`.
-    assert_raise ArgumentError, fn -> EhSurveys.Migration.down(version: 3) end
+    assert_raise ArgumentError, fn -> EhSurveys.Migration.down(version: 4) end
   end
 
   test "non-owner role cannot update, delete, reparent, append or truncate protected content", %{
@@ -580,7 +586,7 @@ defmodule EhSurveys.Postgres.MigrationTest do
 
     # An unpinned `up/1` installs the newest version this release knows, which
     # is what asking for no particular one means.
-    assert [[3]] = sql("SELECT version FROM public.eh_surveys_schema_version").rows
+    assert [[4]] = sql("SELECT version FROM public.eh_surveys_schema_version").rows
     assert :ok = Ecto.Migrator.down(Repo, 9_010_001, DefaultPrefix, log: false)
     assert [[true]] = sql("SELECT to_regclass($1) IS NOT NULL", ["public." <> host]).rows
   end
@@ -595,6 +601,12 @@ defmodule EhSurveys.Postgres.MigrationTest do
     use Ecto.Migration
     def up, do: EhSurveys.Migration.up(version: 3, prefix: prefix() || "public")
     def down, do: EhSurveys.Migration.down(version: 2, prefix: prefix() || "public")
+  end
+
+  defmodule ToV4 do
+    use Ecto.Migration
+    def up, do: EhSurveys.Migration.up(version: 4, prefix: prefix() || "public")
+    def down, do: EhSurveys.Migration.down(version: 3, prefix: prefix() || "public")
   end
 
   defmodule ToV2 do
@@ -852,6 +864,76 @@ defmodule EhSurveys.Postgres.MigrationTest do
                  sql("SELECT to_regclass($1) IS NOT NULL", ["#{p}.eh_surveys_#{name}"]).rows
       end
     end
+  end
+
+  describe "schema version 4" do
+    setup %{p: p} do
+      sql("DROP SCHEMA \"#{p}\" CASCADE")
+      sql("CREATE SCHEMA \"#{p}\"")
+      assert :ok = Ecto.Migrator.up(Repo, 3, ToV3, prefix: p, log: false)
+      :ok
+    end
+
+    test "is reached from version 3 by adding an index, and touches no record", %{p: p} do
+      definition = definition(p, "plain")
+      publish(p, definition)
+      record(p, definition, "kept", false)
+
+      assert :ok = Ecto.Migrator.up(Repo, 4, ToV4, prefix: p, log: false)
+
+      assert [[4]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+      assert [["kept"]] = sql("SELECT id FROM #{table(p, "submissions")}").rows
+      assert [["CHECK ((version = ANY (ARRAY[1, 2, 3, 4])))"]] = marker_checks(p)
+
+      assert [["definition_slug, submitted_at, id"]] = results_index(p)
+    end
+
+    test "comes off while records are stored, because an index holds no fact", %{p: p} do
+      # Every version before this one refuses to come off while its addition
+      # holds anything. An index is derived: dropping it loses a query plan and
+      # nothing about a row, which is why `removable/3` has a clause for it
+      # rather than an emptiness check.
+      definition = definition(p, "plain")
+      publish(p, definition)
+      record(p, definition, "kept", false)
+
+      assert :ok = Ecto.Migrator.up(Repo, 4, ToV4, prefix: p, log: false)
+      assert :ok = Ecto.Migrator.down(Repo, 4, ToV4, prefix: p, log: false)
+
+      assert [[3]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+      assert results_index(p) == []
+      assert [["kept"]] = sql("SELECT id FROM #{table(p, "submissions")}").rows
+      assert [["CHECK ((version = ANY (ARRAY[1, 2, 3])))"]] = marker_checks(p)
+
+      assert :ok = Ecto.Migrator.up(Repo, 4, ToV4, prefix: p, log: false)
+      assert [[4]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+    end
+
+    test "a fresh database reaches it in one unpinned call", %{p: p} do
+      sql("DROP SCHEMA \"#{p}\" CASCADE")
+      sql("CREATE SCHEMA \"#{p}\"")
+
+      assert :ok = Ecto.Migrator.up(Repo, 5, Unpinned, prefix: p, log: false)
+
+      assert [[4]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+      assert [["definition_slug, submitted_at, id"]] = results_index(p)
+    end
+  end
+
+  # The columns of `M35`'s read index, in order, which is what makes an
+  # unversioned page an ordered index scan rather than a sort of the whole slug.
+  defp results_index(p) do
+    sql(
+      "SELECT array_to_string(array_agg(a.attname ORDER BY k.ord), ', ')
+         FROM pg_index i
+         JOIN pg_class c ON c.oid = i.indexrelid
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+         CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, ord)
+         JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+        WHERE n.nspname = $1 AND c.relname = 'eh_surveys_submissions_results'
+        GROUP BY c.relname",
+      [p]
+    ).rows
   end
 
   defp tombstone(p, id) do

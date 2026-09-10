@@ -16,6 +16,7 @@ defmodule EhSurveys.Web.ParityTest do
   alias EhSurveys.Authoring
   alias EhSurveys.Fill
   alias EhSurveys.MemoryStore
+  alias EhSurveys.Results
   alias EhSurveys.Submission
 
   # Everything about the two runs that is not the surface is held fixed, so a
@@ -173,6 +174,87 @@ defmodule EhSurveys.Web.ParityTest do
     end
   end
 
+  describe "the same read through both surfaces" do
+    setup %{mount: mount} do
+      mount = fresh(mount)
+      _record = through_http(mount)
+
+      %{mount: mount, opts: elixir_opts(mount)}
+    end
+
+    test "answers with the same page of records", %{mount: mount, opts: opts} do
+      {:ok, page} = Results.submissions("intake", [], opts)
+      %{status: 200, body: body} = call(mount, :get, "/definitions/intake/submissions")
+
+      assert Enum.map(page.rows, & &1.id) == Enum.map(body["submissions"], & &1["id"])
+      assert Atom.to_string(page.include) == body["include"]
+      assert page.limit == body["limit"]
+      assert page.versions == body["versions"]
+
+      row = hd(page.rows)
+      sent = hd(body["submissions"])
+
+      assert row.id == sent["id"]
+      assert Atom.to_string(row.assurance) == sent["assurance"]
+      assert row.definition_version == sent["definition"]["version"]
+      assert row.superseded_by == sent["superseded_by"]
+    end
+
+    test "answers with the same answers, under the same filters", %{mount: mount, opts: opts} do
+      {:ok, page} = Results.answers("intake", [keys: ["colour", "consent"]], opts)
+
+      %{status: 200, body: body} =
+        call(mount, :get, "/definitions/intake/answers?keys=colour,consent")
+
+      assert Enum.map(page.rows, &{&1.submission_id, &1.question_key, &1.value}) ==
+               Enum.map(body["answers"], &{&1["submission_id"], &1["question"], &1["value"]})
+    end
+
+    test "answers with the same counts", %{mount: mount, opts: opts} do
+      {:ok, tally} = Results.tally("intake", [], opts)
+      %{status: 200, body: body} = call(mount, :get, "/definitions/intake/tally")
+
+      assert tally.submissions == body["submissions"]
+      assert tally.versions == body["versions"]
+
+      assert Enum.map(tally.questions, & &1.key) == Enum.map(body["questions"], & &1["key"])
+
+      colour = Results.Tally.question(tally, "colour")
+      sent = Enum.find(body["questions"], &(&1["key"] == "colour"))
+
+      assert colour.answered == sent["answered"]
+      assert colour.unpresented == sent["unpresented"]
+
+      assert Enum.map(colour.options, &{&1.value, &1.selections}) ==
+               Enum.map(sent["options"], &{&1["value"], &1["selections"]})
+    end
+
+    test "answers with the same record, whole", %{mount: mount, opts: opts} do
+      {:ok, record} = Results.submission("h_record", opts)
+      %{status: 200, body: body} = call(mount, :get, "/submissions/h_record")
+
+      assert Submission.id(record) == body["id"]
+      assert Submission.answers(record) == body["answers"]
+
+      assert Enum.map(Submission.path(record), &Atom.to_string(&1.outcome)) ==
+               Enum.map(body["path"], & &1["outcome"])
+
+      assert Submission.digest(record) == body["digest"]
+    end
+
+    test "and the stream is the same read, page size aside", %{mount: mount, opts: opts} do
+      # `stream/3` has no route, deliberately: an export is a loop a host runs,
+      # and ADR 0019 requires the routes to add no capability rather than to
+      # carry every one. What it must not be is a *different* read, so it is
+      # compared against the route that does exist.
+      {:ok, stream} = Results.stream("intake", [limit: 1], opts)
+      %{status: 200, body: body} = call(mount, :get, "/definitions/intake/submissions")
+
+      assert Enum.map(Enum.to_list(stream), & &1.id) ==
+               Enum.map(body["submissions"], & &1["id"])
+    end
+  end
+
   describe "the router adds no capability the Elixir API lacks" do
     test "every route is one call to Authoring or Fill" do
       # Read from the router's own source: a route that reached past the two
@@ -181,7 +263,7 @@ defmodule EhSurveys.Web.ParityTest do
       source = File.read!(Path.join(__DIR__, "../lib/eh_surveys/web/router.ex"))
 
       called =
-        Regex.scan(~r/(?:Authoring|Fill)\.([a-z_]+)\(/, source)
+        Regex.scan(~r/(?:Authoring|Fill|Results)\.([a-z_]+)\(/, source)
         |> Enum.map(&List.last/1)
         # `Authoring.error()` is a type, not a call.
         |> Enum.reject(&(&1 == "error"))
@@ -190,6 +272,7 @@ defmodule EhSurveys.Web.ParityTest do
 
       assert called == ~w(
                answer
+               answers
                complete
                correct
                create_definition
@@ -199,6 +282,9 @@ defmodule EhSurveys.Web.ParityTest do
                outcome
                publish_definition
                sign
+               submission
+               submissions
+               tally
                update_definition
              )
 
@@ -208,6 +294,13 @@ defmodule EhSurveys.Web.ParityTest do
       refute source =~ ~r/\bStore\.[a-z_]+\(/
       refute source =~ ~r/\bDraft\.[a-z_]+\(/
       refute source =~ ~r/\bRunner\.[a-z_]+\(/
+
+      # And the reads reach `EhSurveys.Results` rather than the four functions
+      # it is built on: a route reading `Submission.load/1` or a store's page
+      # directly would be a read with no authorisation and no scope in front
+      # of it.
+      refute source =~ ~r/\bSubmission\.[a-z_]+\(/
+      refute source =~ ~r/\bFilters\.[a-z_]+\(/
     end
 
     test "and every route asks one of the library's ten actions", %{mount: mount} do
@@ -259,6 +352,11 @@ defmodule EhSurveys.Web.ParityTest do
           "reason" => "a correction"
         })
 
+      %{status: 200} = call(mount, :get, "/definitions/intake/submissions")
+      %{status: 200} = call(mount, :get, "/definitions/intake/answers")
+      %{status: 200} = call(mount, :get, "/definitions/intake/tally")
+      %{status: 200} = call(mount, :get, "/submissions/h_record")
+
       %{status: 201} = call(mount, :post, "/definitions", definition_body(%{"slug" => "spare"}))
       %{status: 204} = call(mount, :delete, "/definitions/spare/1")
 
@@ -271,7 +369,8 @@ defmodule EhSurveys.Web.ParityTest do
                :create_definition,
                :edit_definition,
                :open_draft,
-               :publish_definition
+               :publish_definition,
+               :read
              ]
 
       # Every one of them is one the library knows, which is what makes the
@@ -286,12 +385,17 @@ defmodule EhSurveys.Web.ParityTest do
       assert {:complete, "h_draft"} in asked
       assert {:correct, "h_record"} in asked
 
+      # A read names the thing being read: the slug for a page, a tally or a
+      # stream, and the record's own identifier for one record.
+      assert {:read, "intake"} in asked
+      assert {:read, "h_record"} in asked
+
       # Not the router's business, and never asked by it. `:erase` is on that
       # list deliberately: an erasure is irreversible and is carried out on a
       # determination somebody made about one person's request, so the shipped
       # router does not turn it into a `DELETE` (ADR 0023). A host that wants
       # one mounts a route of its own around `EhSurveys.Erasure.execute/2`.
-      refute Enum.any?(asked, &(elem(&1, 0) in [:read, :export_evidence, :erase]))
+      refute Enum.any?(asked, &(elem(&1, 0) in [:export_evidence, :erase]))
     end
   end
 end

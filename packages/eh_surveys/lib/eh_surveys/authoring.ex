@@ -52,9 +52,12 @@ defmodule EhSurveys.Authoring do
 
   ## What is not here
 
-  **Reading a definition back.** `M35` owns reads, and with them the filters,
-  the paging and the scope isolation a read path needs; a read added here would
-  have none of those and would be the shortcut everything after it went through.
+  **Reading a definition back.** `EhSurveys.Results` owns reads, and with them
+  the filters, the paging and the scope isolation a read path needs; a read
+  added here would have none of those and would be the shortcut everything
+  after it went through. It reads records rather than definitions, deliberately
+  (ADR 0021), and a host that needs a definition back holds the one
+  `create_definition/2` or `publish_definition/3` returned.
 
   ## Options
 

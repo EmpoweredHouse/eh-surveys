@@ -442,6 +442,182 @@ defmodule EhSurveys.MemoryStore do
   defp reference_column(:operator), do: :operator_ref
   defp reference_column(:device), do: :device_ref
 
+  # --- reading answers back --------------------------------------------------
+
+  # The reads of `M35` over maps in an `Agent`. Everything the PostgreSQL
+  # adapter expresses as `WHERE`, `ORDER BY` and `GROUP BY` is written out here
+  # in Elixir — which is the point of a second implementation: a filter both of
+  # them answer the same way is the contract's, and one only PostgreSQL answers
+  # is PostgreSQL's.
+  #
+  # It is deliberately naive. It maps and filters every stored record on every
+  # call, because a store whose whole state is one map has nothing to optimise
+  # and pretending otherwise would hide the difference that matters.
+
+  @impl EhSurveys.Store
+  def list_submissions(%Store.Filters{} = filters, opts) do
+    read(opts, fn state ->
+      state
+      |> matching(filters)
+      |> Enum.sort_by(&{DateTime.to_iso8601(&1.submitted_at), &1.id})
+      |> Enum.filter(&after_submission?(&1, filters.after))
+      |> Enum.take(filters.limit)
+      |> Store.Normalize.collect(fn rows ->
+        case Store.Submission.to_summary(rows) do
+          {:ok, summary} -> {:ok, [summary]}
+          {:error, errors} -> {:error, errors}
+        end
+      end)
+      |> rows()
+    end)
+  end
+
+  @impl EhSurveys.Store
+  def list_answers(%Store.Filters{} = filters, opts) do
+    read(opts, fn state ->
+      state
+      |> matching(filters)
+      |> Enum.flat_map(&answer_rows_of(&1, filters))
+      |> Enum.sort_by(&{DateTime.to_iso8601(&1.submitted_at), &1.submission_id, &1.question_key})
+      |> Enum.filter(&after_answer?(&1, filters.after))
+      |> Enum.take(filters.limit)
+      |> Store.Normalize.collect(fn rows ->
+        case Store.Submission.to_answer(rows) do
+          {:ok, answer} -> {:ok, [answer]}
+          {:error, errors} -> {:error, errors}
+        end
+      end)
+      |> rows()
+    end)
+  end
+
+  @impl EhSurveys.Store
+  def tally(%Store.Filters{} = filters, opts) do
+    read(opts, fn state ->
+      matched = matching(state, filters)
+
+      {:ok,
+       %{
+         versions: tallied_versions(matched),
+         outcomes: tallied_outcomes(matched, filters),
+         selections: tallied_selections(matched, filters)
+       }}
+    end)
+  end
+
+  defp tallied_versions(matched) do
+    matched
+    |> Enum.frequencies_by(& &1.definition_version)
+    |> Enum.map(fn {version, count} -> %{version: version, submissions: count} end)
+  end
+
+  defp tallied_outcomes(matched, filters) do
+    matched
+    |> Enum.flat_map(fn rows ->
+      for step <- rows.path,
+          reported?(filters, step.question_key),
+          do: {step.question_key, step.outcome}
+    end)
+    |> Enum.frequencies()
+    |> Enum.map(fn {{key, outcome}, count} ->
+      %{question_key: key, outcome: outcome, count: count}
+    end)
+  end
+
+  defp tallied_selections(matched, filters) do
+    matched
+    |> Enum.flat_map(fn rows ->
+      for answer <- rows.answers,
+          reported?(filters, answer.question_key),
+          selection <- answer.selections,
+          do: {answer.question_key, selection.option_value}
+    end)
+    |> Enum.frequencies()
+    |> Enum.map(fn {{key, value}, count} ->
+      %{question_key: key, option_value: value, count: count}
+    end)
+  end
+
+  # Every record the filters select, with the successor's id attached: `M35`'s
+  # `superseded_by` is a fact about another row, so it is resolved here rather
+  # than left for each read to find again.
+  defp matching(state, %Store.Filters{} = filters) do
+    successors =
+      Map.new(state.submissions, fn {id, rows} -> {rows.supersedes_id, id} end)
+      |> Map.delete(nil)
+
+    state.submissions
+    |> Map.values()
+    |> Enum.map(&Map.put(&1, :superseded_by, Map.get(successors, &1.id)))
+    |> Enum.filter(&selected?(&1, filters))
+  end
+
+  defp selected?(rows, %Store.Filters{} = filters) do
+    rows.definition_slug == filters.slug and
+      (filters.include == :superseded or is_nil(rows.superseded_by)) and
+      (is_nil(filters.version) or rows.definition_version == filters.version) and
+      (is_nil(filters.state) or rows.state == filters.state) and
+      from?(rows, filters.submitted_from) and until?(rows, filters.submitted_until) and
+      is?(filters.subject_ref, rows.subject_ref) and scoped?(rows, filters.scope) and
+      Enum.all?(filters.answers, &answered?(rows, &1))
+  end
+
+  defp from?(_rows, nil), do: true
+  defp from?(rows, at), do: DateTime.compare(rows.submitted_at, at) != :lt
+
+  defp until?(_rows, nil), do: true
+  defp until?(rows, at), do: DateTime.compare(rows.submitted_at, at) == :lt
+
+  defp is?(nil, _stored), do: true
+  defp is?({:is, wanted}, stored), do: stored == wanted
+
+  defp scoped?(_rows, :any), do: true
+  defp scoped?(rows, {:is, wanted}), do: rows.scope == wanted
+
+  # A condition matches a record when it matches that record's answer to the
+  # key — and a record with no answer row for the key matches nothing, which is
+  # what `NULL` does to a comparison in SQL. `EhSurveys.Store.Filters.matches?/3`
+  # is the shared rule, so the two adapters cannot drift apart on it.
+  defp answered?(rows, condition) do
+    case Enum.find(rows.answers, &(&1.question_key == condition.key)) do
+      nil -> false
+      answer -> Store.Filters.matches?(condition, answer.question_type, answer.value)
+    end
+  end
+
+  defp reported?(%Store.Filters{keys: nil}, _key), do: true
+  defp reported?(%Store.Filters{keys: keys}, key), do: key in keys
+
+  defp answer_rows_of(rows, filters) do
+    for answer <- rows.answers, reported?(filters, answer.question_key) do
+      %{
+        submission_id: rows.id,
+        definition_slug: rows.definition_slug,
+        definition_version: rows.definition_version,
+        state: rows.state,
+        question_key: answer.question_key,
+        question_type: answer.question_type,
+        value: answer.value,
+        submitted_at: rows.submitted_at,
+        superseded_by: rows.superseded_by
+      }
+    end
+  end
+
+  defp after_submission?(_rows, nil), do: true
+
+  defp after_submission?(rows, cursor) do
+    {DateTime.to_iso8601(rows.submitted_at), rows.id} >
+      {DateTime.to_iso8601(cursor.submitted_at), cursor.id}
+  end
+
+  defp after_answer?(_row, nil), do: true
+
+  defp after_answer?(row, cursor) do
+    {DateTime.to_iso8601(row.submitted_at), row.submission_id, row.question_key} >
+      {DateTime.to_iso8601(cursor.submitted_at), cursor.id, Map.get(cursor, :question_key, "")}
+  end
+
   # --- drafts ----------------------------------------------------------------
 
   @impl EhSurveys.DraftStore

@@ -25,10 +25,11 @@ defmodule EhSurveys.Web.Router do
 
   ## It adds no capability the Elixir API lacks
 
-  Every route is one call to `EhSurveys.Authoring` or `EhSurveys.Fill` and
-  nothing else. That is not modesty: it is the only thing that keeps two
-  surfaces over one domain from drifting apart, and the suite checks it by
-  running the same scenario through both and comparing what came out.
+  Every route is one call to `EhSurveys.Authoring`, `EhSurveys.Fill` or
+  `EhSurveys.Results` and nothing else. That is not modesty: it is the only
+  thing that keeps two surfaces over one domain from drifting apart, and the
+  suite checks it by running the same scenario through both and comparing what
+  came out.
 
   ## The conn is the context, and this package never looks at who is calling
 
@@ -54,9 +55,34 @@ defmodule EhSurveys.Web.Router do
   | `POST` | `/fills/:id/signatures` | `{:continue_draft, id}` | `200` the descriptor |
   | `POST` | `/fills/:id/complete` | `{:complete, id}` | `201` the record's identity |
   | `POST` | `/submissions/:id/corrections` | `{:correct, id}` | `201` the record's identity |
+  | `GET` | `/definitions/:slug/submissions` | `{:read, slug}` | `200` one page of records |
+  | `GET` | `/definitions/:slug/answers` | `{:read, slug}` | `200` one page of answers |
+  | `GET` | `/definitions/:slug/tally` | `{:read, slug}` | `200` the counts |
+  | `GET` | `/submissions/:id` | `{:read, id}` | `200` one record, whole |
 
-  Reading answers back is deliberately absent: `M35` owns reads, along with the
-  filters, the paging and the superseded-record rule a read path needs.
+  ## The four reads
+
+  Each is one call to `EhSurveys.Results` and adds nothing to it (ADR 0019).
+  What that means in practice is worth stating, because it is the part a
+  reader assumes rather than checks:
+
+    * **a superseded record is excluded by default**, and every body says
+      which it is — `"include": "current"` or `"superseded"` (design §2.7).
+    * **the grant's scope is the read's scope.** There is no `scope`
+      parameter, so no client can widen a read by editing a URL, and a record
+      outside the scope is a `404` rather than a `403`: saying anything else
+      would disclose that a record with that id exists.
+      `EhSurveys.Store.Filters` documents the rule.
+    * **filters are query parameters, and an unknown one is a `422`.**
+      `EhSurveys.Web.Query` is the vocabulary. A misspelt parameter that was
+      ignored would widen the read silently.
+    * **a page carries no label and no canonical byte.** A label belongs to a
+      definition version; `GET /submissions/:id` carries the record's own
+      pinned snapshot, which is the text that respondent actually saw.
+
+  Erasure has no route, deliberately, and ADR 0023 says why: it is
+  irreversible, is carried out on a determination somebody made about one
+  person's request, and is not a self-service operation.
 
   ## Request and response shapes
 
@@ -91,6 +117,12 @@ defmodule EhSurveys.Web.Router do
       POST /submissions/:id/corrections
       {"draft_id": "d_92", "reason": "the name was wrong"}
 
+      GET /definitions/intake/submissions?limit=50&include=superseded
+      GET /definitions/intake/answers?keys=colour,age&answer[]=age:gte:number:18
+      GET /definitions/intake/tally?version=2
+      GET /definitions/intake/submissions
+        ?after_submitted_at=2026-09-07T08:30:00.123456Z&after_id=r_41
+
   Identifiers are minted by the host's `:mint_id`, never by the client: with
   `EhSurveys.Access.Public` the draft's id is the only thing between one
   respondent and another's answers, and a client that chose it could choose
@@ -124,8 +156,10 @@ defmodule EhSurveys.Web.Router do
 
   alias EhSurveys.Authoring
   alias EhSurveys.Fill
+  alias EhSurveys.Results
   alias EhSurveys.Web.Json
   alias EhSurveys.Web.Options
+  alias EhSurveys.Web.Query
 
   # A megabyte, which is a definition with a great many questions and no
   # attachment — this package moves no files (`docs/design.md` §6).
@@ -272,6 +306,38 @@ defmodule EhSurveys.Web.Router do
     end)
   end
 
+  get "/definitions/:slug/submissions" do
+    with_filters(conn, fn conn, filters ->
+      answer(
+        conn,
+        200,
+        Results.submissions(slug, filters, call_opts(conn)),
+        &Json.page(&1, "submissions")
+      )
+    end)
+  end
+
+  get "/definitions/:slug/answers" do
+    with_filters(conn, fn conn, filters ->
+      answer(
+        conn,
+        200,
+        Results.answers(slug, filters, call_opts(conn)),
+        &Json.page(&1, "answers")
+      )
+    end)
+  end
+
+  get "/definitions/:slug/tally" do
+    with_filters(conn, fn conn, filters ->
+      answer(conn, 200, Results.tally(slug, filters, call_opts(conn)), &Json.tally/1)
+    end)
+  end
+
+  get "/submissions/:id" do
+    answer(conn, 200, Results.submission(id, call_opts(conn)), &Json.record/1)
+  end
+
   match _ do
     send_json(conn, 404, %{"error" => "no_route"})
   end
@@ -313,6 +379,19 @@ defmodule EhSurveys.Web.Router do
     case Integer.parse(given) do
       {version, ""} when version > 0 -> continue.(conn, version)
       _not_a_version -> send_validation(conn, version: {"must be a positive integer", []})
+    end
+  end
+
+  # The query string is read into `EhSurveys.Results`' filters here, and a
+  # parameter that will not read is a `422` rather than a page of the wrong
+  # rows. `EhSurveys.Web.Query` is the whole vocabulary and says what a query
+  # string deliberately cannot carry.
+  defp with_filters(conn, continue) do
+    conn = Plug.Conn.fetch_query_params(conn)
+
+    case Query.read(conn.query_params) do
+      {:ok, filters} -> continue.(conn, filters)
+      {:error, errors} -> send_error(conn, {:validation, errors})
     end
   end
 

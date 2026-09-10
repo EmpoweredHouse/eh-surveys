@@ -37,7 +37,10 @@ defmodule EhSurveys.Verification do
   it, and a verdict carries an id, a level and two answers.
 
   Verifying one named record on demand is deliberately not offered: that is a
-  read of one record and belongs to `{:read, id}`, which is `M35`'s.
+  read of one record and belongs to `{:read, id}`, which is
+  `EhSurveys.Results.submission/2`'s — and a caller holding a record verifies it
+  with `EhSurveys.Submission.verify/1`, because getting it past that read was
+  the authorisation.
 
   ## It starts nothing
 

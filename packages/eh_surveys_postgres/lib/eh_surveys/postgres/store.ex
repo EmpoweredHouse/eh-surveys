@@ -59,6 +59,7 @@ defmodule EhSurveys.Postgres.Store do
   alias EhSurveys.Draft
   alias EhSurveys.Invitation
   alias EhSurveys.Orphans.Reference
+  alias EhSurveys.Outcome
   alias EhSurveys.Postgres.Json
   alias EhSurveys.Store
   alias EhSurveys.Submission
@@ -1070,6 +1071,414 @@ defmodule EhSurveys.Postgres.Store do
         {"is %{given}, and a reference is one of %{kinds}",
          [given: inspect(other), kinds: inspect(EhSurveys.References.kinds())]}
     )
+  end
+
+  # --- reading answers back --------------------------------------------------
+
+  # `M35`'s three reads. Everything about them is one `WHERE` — built once by
+  # `selection/2` — so that a page, an answer page and a tally cannot disagree
+  # about which records they are about, which is the failure ADR 0017 exists to
+  # prevent and the reason `EhSurveys.Store.Filters` is one struct.
+  #
+  # Two things the SQL does deliberately:
+  #
+  #   * **the successor is read two different ways, and the difference is a
+  #     measured one.** With `include: :superseded` it is a `LEFT JOIN` on
+  #     `UNIQUE (supersedes_id)`: at most one row, so it cannot multiply a
+  #     page, and it plans as a nested loop over the ordered index that stops
+  #     at the limit. With the default `include: :current` it is a
+  #     `NOT EXISTS` and the column is a literal `NULL`, because every row of
+  #     that read has no successor by construction.
+  #
+  #     Writing the default as the same `LEFT JOIN` with `succ.id IS NULL`
+  #     looks tidier and is much worse: selecting `succ.id` means the join's
+  #     right side is needed, so PostgreSQL cannot turn it into an anti-join,
+  #     and it sorts the whole slug before applying the limit. That was
+  #     measured on four thousand records — a `Seq Scan` and a top-N sort of
+  #     everything, against an index scan of one page — and it is the kind of
+  #     defect that is invisible until the table is large.
+  #   * **no `signed_payload` appears in any of them.** A page carries no
+  #     canonical byte: the bytes are for proving and the rows are for reading
+  #     (`canon-v1` §8.2, design §2.7).
+
+  @impl EhSurveys.Store
+  def list_submissions(%Store.Filters{} = filters, opts) do
+    with {:ok, ctx} <- context(opts) do
+      transaction(ctx, fn ->
+        {where, params} = selection(ctx, filters)
+        {keyset, params} = keyset(filters, params)
+        {limit, params} = limit(filters, params)
+
+        ctx
+        |> query!(
+          "SELECT s.id, s.definition_slug, s.definition_version, s.assurance, s.state::text,
+                  s.channel, s.identity_method, s.signer_role, s.subject_ref, s.operator_ref,
+                  s.device_ref, s.scope, s.submitted_at, s.received_at, s.canon_version,
+                  s.flow_version, s.supersedes_id, s.superseded_reason, #{successor(filters)}
+             FROM #{from(ctx, filters)}
+            WHERE #{where}#{keyset}
+            ORDER BY s.submitted_at, s.id
+            LIMIT #{limit}",
+          params
+        )
+        |> Map.fetch!(:rows)
+        |> Enum.map(&summary!/1)
+      end)
+    end
+  end
+
+  @impl EhSurveys.Store
+  def list_answers(%Store.Filters{} = filters, opts) do
+    with {:ok, ctx} <- context(opts) do
+      transaction(ctx, fn ->
+        {where, params} = selection(ctx, filters)
+        {reported, params} = reported(ctx, filters, params, "a")
+
+        {keyset, params} = answer_keyset(filters, params)
+        {limit, params} = limit(filters, params)
+
+        ctx
+        |> query!(
+          "SELECT s.id, s.definition_slug, s.definition_version, s.state::text,
+                  a.question_key, a.question_type, a.value::text, s.submitted_at,
+                  #{successor(filters)}
+             FROM #{from(ctx, filters)}
+             JOIN #{table(ctx, "answers")} a ON a.submission_id = s.id
+            WHERE #{where}#{reported}#{keyset}
+            ORDER BY s.submitted_at, s.id, a.question_key
+            LIMIT #{limit}",
+          params
+        )
+        |> Map.fetch!(:rows)
+        |> Enum.map(&answer!/1)
+      end)
+    end
+  end
+
+  @impl EhSurveys.Store
+  def tally(%Store.Filters{} = filters, opts) do
+    with {:ok, ctx} <- context(opts) do
+      transaction(ctx, fn ->
+        %{
+          versions: counted_versions(ctx, filters),
+          outcomes: counted_outcomes(ctx, filters),
+          selections: counted_selections(ctx, filters)
+        }
+      end)
+    end
+  end
+
+  defp counted_versions(ctx, filters) do
+    {where, params} = selection(ctx, filters)
+
+    ctx
+    |> query!(
+      "SELECT s.definition_version, count(*)::bigint FROM #{from(ctx, filters)}
+        WHERE #{where} GROUP BY s.definition_version",
+      params
+    )
+    |> Map.fetch!(:rows)
+    |> Enum.map(fn [version, count] -> %{version: version, submissions: count} end)
+  end
+
+  defp counted_outcomes(ctx, filters) do
+    {where, params} = selection(ctx, filters)
+    {reported, params} = reported(ctx, filters, params, "p")
+
+    ctx
+    |> query!(
+      "SELECT p.question_key, p.outcome, count(*)::bigint
+         FROM #{from(ctx, filters)}
+         JOIN #{table(ctx, "submission_path")} p ON p.submission_id = s.id
+        WHERE #{where}#{reported}
+        GROUP BY p.question_key, p.outcome",
+      params
+    )
+    |> Map.fetch!(:rows)
+    |> Enum.map(fn [key, outcome, count] ->
+      %{question_key: key, outcome: outcome!(outcome), count: count}
+    end)
+  end
+
+  defp counted_selections(ctx, filters) do
+    {where, params} = selection(ctx, filters)
+    {reported, params} = reported(ctx, filters, params, "sel")
+
+    ctx
+    |> query!(
+      "SELECT sel.question_key, sel.option_value, count(*)::bigint
+         FROM #{from(ctx, filters)}
+         JOIN #{table(ctx, "answer_selections")} sel ON sel.submission_id = s.id
+        WHERE #{where}#{reported}
+        GROUP BY sel.question_key, sel.option_value",
+      params
+    )
+    |> Map.fetch!(:rows)
+    |> Enum.map(fn [key, value, count] ->
+      %{question_key: key, option_value: value, count: count}
+    end)
+  end
+
+  # The chain read joins its successors; the default read has none to join, and
+  # joining anyway is what costs the ordered index scan. See the section
+  # comment above for the measurement.
+  defp from(ctx, %Store.Filters{include: :superseded}) do
+    "#{table(ctx, "submissions")} s
+       LEFT JOIN #{table(ctx, "submissions")} succ ON succ.supersedes_id = s.id"
+  end
+
+  defp from(ctx, %Store.Filters{}), do: "#{table(ctx, "submissions")} s"
+
+  # `NULL` rather than a column, and it is not a shortcut: a row of the default
+  # read is the current record of its chain, so it has no successor and saying
+  # so costs nothing to look up.
+  defp successor(%Store.Filters{include: :superseded}), do: "succ.id"
+  defp successor(%Store.Filters{}), do: "NULL::text"
+
+  # The `WHERE` every read shares. Each term carries the SQL it needs and the
+  # parameters it binds, and the index it binds them at is decided here rather
+  # than counted by hand — a `$n` off by one is a filter reading another
+  # filter's value, which is a wrong answer rather than an error.
+  @spec selection(map(), Store.Filters.t()) :: {String.t(), list()}
+  defp selection(ctx, %Store.Filters{} = filters) do
+    filters
+    |> terms(ctx)
+    |> bind()
+  end
+
+  defp bind(terms) do
+    {clauses, params} =
+      Enum.reduce(terms, {[], []}, fn {build, values}, {clauses, params} ->
+        {[build.(length(params) + 1) | clauses], params ++ values}
+      end)
+
+    {clauses |> Enum.reverse() |> Enum.join(" AND "), params}
+  end
+
+  defp terms(%Store.Filters{} = filters, ctx) do
+    [{&"s.definition_slug = $#{&1}", [filters.slug]}] ++
+      version_term(filters) ++
+      moment_term(">=", filters.submitted_from) ++
+      moment_term("<", filters.submitted_until) ++
+      state_term(filters) ++
+      reference_term(filters.subject_ref) ++
+      scope_term(filters.scope) ++
+      include_term(filters, ctx) ++
+      Enum.map(filters.answers, &condition_term(&1, ctx))
+  end
+
+  defp version_term(%Store.Filters{version: nil}), do: []
+
+  defp version_term(%Store.Filters{version: version}),
+    do: [{&"s.definition_version = $#{&1}", [version]}]
+
+  defp moment_term(_comparison, nil), do: []
+
+  defp moment_term(comparison, %DateTime{} = at),
+    do: [{&"s.submitted_at #{comparison} $#{&1}", [at]}]
+
+  defp state_term(%Store.Filters{state: nil}), do: []
+
+  defp state_term(%Store.Filters{state: state}),
+    do: [{&"s.state = $#{&1}", [Atom.to_string(state)]}]
+
+  defp reference_term(nil), do: []
+  defp reference_term({:is, nil}), do: [{fn _next -> "s.subject_ref IS NULL" end, []}]
+  defp reference_term({:is, ref}), do: [{&"s.subject_ref = $#{&1}", [ref]}]
+
+  defp scope_term(:any), do: []
+  defp scope_term({:is, nil}), do: [{fn _next -> "s.scope IS NULL" end, []}]
+  defp scope_term({:is, bytes}), do: [{&"s.scope = $#{&1}", [bytes]}]
+
+  # A record with a successor is superseded, and design §2.7 excludes it unless
+  # the read asked for the chain. `NOT EXISTS` rather than a join whose right
+  # side is null: it is a true anti-join, so PostgreSQL keeps the ordered index
+  # scan and stops at the limit.
+  defp include_term(%Store.Filters{include: :superseded}, _ctx), do: []
+
+  defp include_term(%Store.Filters{}, ctx) do
+    [
+      {fn _next ->
+         "NOT EXISTS (SELECT 1 FROM #{table(ctx, "submissions")} x
+                       WHERE x.supersedes_id = s.id)"
+       end, []}
+    ]
+  end
+
+  # A condition selects **records**, so it is an `EXISTS` over that record's
+  # answers rather than a join: joining would multiply a page by the number of
+  # answers that matched, and two conditions would multiply it twice.
+  #
+  # The value is bound as text and cast in the statement, which is the same
+  # discipline `placeholders/1` applies to `jsonb`: a float that reached
+  # PostgreSQL in exponent notation, or a date that reached it as a timestamp,
+  # would be compared against a column that never holds either.
+  defp condition_term(condition, ctx) do
+    {column, cast} = generated(condition.type)
+
+    build = fn next ->
+      "EXISTS (SELECT 1 FROM #{table(ctx, "answers")} c
+                WHERE c.submission_id = s.id AND c.question_key = $#{next}
+                  AND c.#{column} #{operator(condition.op)} $#{next + 1}#{cast})"
+    end
+
+    {build, [condition.key, literal(condition)]}
+  end
+
+  # `$n::text::numeric`, never `$n::numeric`: a bare cast makes PostgreSQL
+  # infer the parameter's own type as `numeric`, and Postgrex then wants a
+  # `Decimal` rather than the text this binds. It is the same reason every
+  # `jsonb` parameter in this module goes through `::text::jsonb`.
+  defp generated(:text), do: {"value_text", "::text"}
+  defp generated(:number), do: {"value_number", "::text::numeric"}
+  defp generated(:boolean), do: {"value_bool", "::text::boolean"}
+  defp generated(:date), do: {"value_date", "::text::date"}
+
+  defp operator(:eq), do: "="
+  defp operator(:ne), do: "<>"
+  defp operator(:lt), do: "<"
+  defp operator(:lte), do: "<="
+  defp operator(:gt), do: ">"
+  defp operator(:gte), do: ">="
+
+  defp literal(%{type: :text, value: value}), do: value
+  defp literal(%{type: :boolean, value: value}), do: to_string(value)
+  defp literal(%{type: :date, value: value}), do: Date.to_iso8601(value)
+  defp literal(%{type: :number, value: value}), do: encode!(value, :answers)
+
+  # Which question keys a read reports on, which is a filter over the joined
+  # child rather than over the record — `EhSurveys.Store.Filters` says why the
+  # two are different filters.
+  defp reported(_ctx, %Store.Filters{keys: nil}, params, _alias), do: {"", params}
+
+  defp reported(_ctx, %Store.Filters{keys: keys}, params, name) do
+    {" AND #{name}.question_key = ANY($#{length(params) + 1})", params ++ [keys]}
+  end
+
+  # A row comparison, so that PostgreSQL can resume the ordered index scan at
+  # the cursor rather than filter after sorting.
+  defp keyset(%Store.Filters{after: nil}, params), do: {"", params}
+
+  defp keyset(%Store.Filters{after: cursor}, params) do
+    at = length(params) + 1
+
+    {" AND (s.submitted_at, s.id) > ($#{at}, $#{at + 1})",
+     params ++ [cursor.submitted_at, cursor.id]}
+  end
+
+  # An answer page's order spans two tables, so its cursor cannot be one row
+  # comparison the submissions index can seek to: `(s.submitted_at, s.id,
+  # a.question_key) > (…)` is a predicate over the join, and PostgreSQL answers
+  # it by reading every answer and sorting.
+  #
+  # So the sargable half is stated as well. `(s.submitted_at, s.id) >= (…)` is
+  # implied by the comparison beside it and adds no rows; what it adds is an
+  # index range, which turns a scan of every answer into a scan of one page's
+  # worth. Measured: a resumed answer page went from reading eight thousand
+  # answer rows to reading a hundred.
+  #
+  # A cursor with no question key resumes at the start of that record's
+  # answers, since every key begins with a lower-case letter and `''` sorts
+  # below all of them.
+  defp answer_keyset(%Store.Filters{after: nil}, params), do: {"", params}
+
+  defp answer_keyset(%Store.Filters{after: cursor}, params) do
+    at = length(params) + 1
+    key = Map.get(cursor, :question_key, "")
+
+    {" AND (s.submitted_at, s.id) >= ($#{at}, $#{at + 1})" <>
+       " AND (s.submitted_at, s.id, a.question_key) > ($#{at + 2}, $#{at + 3}, $#{at + 4})",
+     params ++ [cursor.submitted_at, cursor.id, cursor.submitted_at, cursor.id, key]}
+  end
+
+  # Bound rather than interpolated, and the difference is not paranoia about
+  # this module: `list_submissions/2` is a public callback and
+  # `EhSurveys.Store.Filters` is a public struct, so a host that assembles one
+  # by hand — `%Filters{slug: slug, limit: params["limit"]}` — puts a request
+  # value where the statement text goes. Every other value in these statements
+  # is a parameter; this is the one that was not, and it costs nothing to be.
+  defp limit(%Store.Filters{limit: limit}, params) do
+    {"$#{length(params) + 1}", params ++ [limit]}
+  end
+
+  defp summary!(row) do
+    [
+      id,
+      definition_slug,
+      definition_version,
+      assurance,
+      state,
+      channel,
+      identity_method,
+      signer_role,
+      subject_ref,
+      operator_ref,
+      device_ref,
+      scope,
+      submitted_at,
+      received_at,
+      canon_version,
+      flow_version,
+      supersedes_id,
+      superseded_reason,
+      superseded_by
+    ] = row
+
+    rows = %{
+      id: id,
+      definition_slug: definition_slug,
+      definition_version: definition_version,
+      assurance: assurance,
+      state: state,
+      channel: channel,
+      identity_method: identity_method,
+      signer_role: signer_role,
+      subject_ref: subject_ref,
+      operator_ref: operator_ref,
+      device_ref: device_ref,
+      scope: scope,
+      submitted_at: submitted_at,
+      received_at: received_at,
+      canon_version: canon_version,
+      flow_version: flow_version,
+      supersedes_id: supersedes_id,
+      superseded_reason: superseded_reason,
+      superseded_by: superseded_by
+    }
+
+    case Store.Submission.to_summary(rows) do
+      {:ok, summary} -> summary
+      {:error, errors} -> rollback({:validation, errors})
+    end
+  end
+
+  defp answer!([id, slug, version, state, key, type, value, submitted_at, superseded_by]) do
+    rows = %{
+      submission_id: id,
+      definition_slug: slug,
+      definition_version: version,
+      state: state,
+      question_key: key,
+      question_type: type,
+      value: decode!(value, key),
+      submitted_at: submitted_at,
+      superseded_by: superseded_by
+    }
+
+    case Store.Submission.to_answer(rows) do
+      {:ok, answer} -> answer
+      {:error, errors} -> rollback({:validation, errors})
+    end
+  end
+
+  # The column has a `CHECK` naming the four, so a value outside them is a row
+  # somebody wrote by hand — a validation error, and not an exception out of a
+  # count that was being displayed.
+  defp outcome!(stored) do
+    case Store.Normalize.member(stored, Outcome.outcomes(), :outcome) do
+      {:ok, outcome} -> outcome
+      {:error, errors} -> rollback({:validation, errors})
+    end
   end
 
   # --- drafts ----------------------------------------------------------------

@@ -369,25 +369,45 @@ Two surfaces over the same functions, because the host's own reporting is Elixir
 and the host's dashboard is not:
 
 ```elixir
-Results.submissions(slug, filters, grant)  :: {:ok, page}
-Results.submission(id, grant)              :: {:ok, record}
-Results.answers(slug, filters, grant)      :: {:ok, page}   # one row per answer
-Results.tally(slug, filters, grant)        :: {:ok, tally}  # counts, §2.7.1
-Results.stream(slug, filters, grant)       :: Enumerable.t
+Results.submissions(slug, filters, opts)  :: {:ok, page}
+Results.submission(id, opts)              :: {:ok, record}
+Results.answers(slug, filters, opts)      :: {:ok, page}    # one row per answer
+Results.tally(slug, filters, opts)        :: {:ok, tally}   # counts, §2.7.1
+Results.stream(slug, filters, opts)       :: {:ok, Enumerable.t}
 ```
+
+`opts` rather than a grant, because the library asks and the host answers (§3):
+a caller handing in a grant would be a caller that had authorised itself. It
+carries `:store`, the `:context` for `Access.authorize/2` and the
+implementation's own options, exactly as `Authoring` and `Fill` take them. ADR
+0024 records the correction, and why `stream/3` answers `{:ok, …}` rather than
+the enumerable itself.
 
 `GET /definitions/:slug/submissions`, `GET /submissions/:id`,
 `GET /definitions/:slug/answers` and `GET /definitions/:slug/tally` are those
 functions and nothing else — the JSON API adds no capability the Elixir API
-lacks, which is what keeps the two from diverging. Every call goes through `Access.authorize/2` with `{:read, id}`;
-there is no unauthenticated read path, because there is no authentication here
-at all (§3).
+lacks, which is what keeps the two from diverging. Every call goes through
+`Access.authorize/2`: `{:read, slug}` for a page, a tally or a stream, and
+`{:read, id}` for one record. There is no unauthenticated read path, because
+there is no authentication here at all (§3), and **both shipped adapters refuse
+`:read`** — no shipped configuration reads anybody's answers.
 
 **Filters are columns, not a query language.** Definition version, date range,
-state, `subject_ref`, `scope`, and equality or range on a question key resolved
-through the generated typed columns. A host needing more writes SQL against
-tables it can see; a query language in a library is a second database with a
-worse optimiser.
+state, `subject_ref`, `scope`, the question keys reported on, and equality or
+range on a question key resolved through the generated typed columns. A host
+needing more writes SQL against tables it can see; a query language in a
+library is a second database with a worse optimiser. A filter the library does
+not know is refused rather than dropped: one that is ignored widens the read,
+and the answer is a plausible page of the wrong rows.
+
+**A read is scoped by the grant, and widening it is written by hand.** A grant
+carrying a scope fixes it and a `:scope` filter is then refused; a grant
+carrying none reads the records that carry none; `scope: :any` reads across
+every scope and only an unscoped grant may ask. A record outside the scope is
+`:not_found` rather than a refusal, because "it exists, but not for you" is the
+disclosure isolation exists to prevent. ADR 0024 records why the convenient
+reading — an unscoped grant reads everything — is the permissive default
+`CLAUDE.md` forbids.
 
 **A superseded record is excluded by default.** This is the consequential
 decision and the reason this section exists at all: a correction writes a *new*
@@ -400,7 +420,20 @@ in a way nobody notices, because the number is plausible.
 **Cross-version reads key on `questions.key`, never on `question_id`.** That is
 what the stable key is for (§2.2). A result set spanning three versions of a
 definition carries the version on each row, because a question whose label
-changed is the same key and not the same question to a reader.
+changed is the same key and not the same question to a reader — and it carries
+**no label at all**, for the same reason read forwards: a label belongs to a
+version, so a row spanning three of them would be printing one of three.
+`Results.submission/2` is the exception and the only place text is a fact
+rather than a guess, because a record carries the snapshot that respondent
+actually saw (`canon-v1` §6.5.1).
+
+**An erasure removes a record from every read.** The library erases at `:plain`
+and the row is gone (§2.6), so there is nothing to define and nothing to
+special-case; the tombstone is not a read surface and has no route. Two
+consequences are worth stating rather than discovering: a chain is erased newest
+first, so a read never meets a hole in the middle of one, and erasing the
+current record of a chain makes its predecessor current again — which is the
+correct answer, since the correction is gone and what it corrected stands.
 
 #### 2.7.1 Counting, and where it stops
 
@@ -452,6 +485,14 @@ each host into whichever answer is wrong for it. There is deliberately no
 action for **reading a definition back**: reads are §2.7's, with the filters,
 the paging and the scope isolation a read path needs, and one added here would
 have none of them. ADR 0021 records both.
+
+**A `:read` reference is a slug or a record id, depending on what is being
+read.** A page, a tally and a stream are reads of a definition's records and
+have no record to name, so they name the slug — as `{:open_draft, slug}` does
+while `{:continue_draft, id}` names a draft. One record names its own id. That
+is not an eleventh action: ADR 0023 closed the set and ADR 0024 records this
+reading. A host whose record ids are also valid slugs and needs to tell the two
+apart should mint ones that are not.
 
 **`{:erase, id}` is the tenth, and the only one added since.** Nothing about
 permission to answer, revise or export implies permission to remove, and

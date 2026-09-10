@@ -71,7 +71,10 @@ defmodule EhSurveys.Store.Conformance do
   alias EhSurveys.Grant
   alias EhSurveys.Invitation
   alias EhSurveys.Orphans.Reference
+  alias EhSurveys.Results.Answer
+  alias EhSurveys.Results.Summary
   alias EhSurveys.Store
+  alias EhSurveys.Store.Filters
   alias EhSurveys.Store.Conformance.Fixtures
   alias EhSurveys.Submission
   alias EhSurveys.Verification
@@ -116,6 +119,18 @@ defmodule EhSurveys.Store.Conformance do
     {"seals page by id, and a sealed record's bytes verify", :seals_page},
     {"a plain record's seal carries no bytes and no digest", :seals_plain},
     {"references come back distinct, counted and ascending", :references_page},
+    {"a page of records is ordered, and resumes after a cursor", :results_page},
+    {"a superseded record is excluded by default, and the chain can be asked for",
+     :results_supersession},
+    {"each column filter selects, and each one narrows", :results_columns},
+    {"a typed condition selects on each generated column", :results_conditions},
+    {"a scoped grant reads its own scope and nothing else", :results_scope},
+    {"answers come back one row per answer, keyed and versioned", :results_answers},
+    {"a tally counts outcomes, options and versions", :results_tally},
+    {"a tally counts a corrected chain once", :results_tally_correction},
+    {"a tally spanning two versions groups by key", :results_tally_versions},
+    {"a slug with no records is an empty page and an empty tally", :results_empty},
+    {"an erased record leaves every read", :results_erased},
     {"a draft round-trips, holding an answer of every type", :draft_round_trip},
     {"a draft holds signature geometry, and a refusal clears it", :draft_ink},
     {"a stale write cannot overwrite a newer fill", :draft_stale},
@@ -788,6 +803,422 @@ defmodule EhSurveys.Store.Conformance do
     )
   end
 
+  # --- reading answers back --------------------------------------------------
+
+  defp run(:results_page, ctx) do
+    definition = published!(ctx, slug: "readable")
+
+    for {id, at} <- [{"r-1", moment(0)}, {"r-2", moment(60)}, {"r-3", moment(120)}] do
+      stored!(ctx, definition, id: id, at: at)
+    end
+
+    first = ok!(store(ctx, :list_submissions, [filters!("readable", limit: 2)]))
+
+    same!(Enum.map(first, & &1.id), ["r-1", "r-2"], "a page is ordered by submitted_at then id")
+    same!(length(first), 2, "and holds at most the limit")
+
+    row = List.first(first)
+    same!(row.definition_slug, "readable", "a row names the definition it answers")
+    same!(row.definition_version, 1, "and the version, on every row")
+    same!(row.superseded_by, nil, "a record nothing corrects has no successor")
+
+    rest =
+      ok!(
+        store(ctx, :list_submissions, [
+          filters!("readable", limit: 2, after: cursor(List.last(first)))
+        ])
+      )
+
+    same!(Enum.map(rest, & &1.id), ["r-3"], "the cursor is exclusive, and a short page is the end")
+
+    ensure!(
+      ok!(store(ctx, :list_submissions, [filters!("readable", after: cursor(List.last(rest)))])) ==
+        [],
+      "a page beyond the last record is empty"
+    )
+  end
+
+  defp run(:results_supersession, ctx) do
+    definition = published!(ctx, slug: "corrigible")
+    original = stored!(ctx, definition, id: "sup-1", at: moment(0))
+
+    {:ok, correction} = correction(definition, original, "sup-2", "the rating was wrong")
+    _stored = ok!(store(ctx, :put_submission, [correction]))
+
+    current = ok!(store(ctx, :list_submissions, [filters!("corrigible")]))
+
+    same!(
+      Enum.map(current, & &1.id),
+      ["sup-2"],
+      "a superseded record is excluded by default: the chain is one response"
+    )
+
+    chain = ok!(store(ctx, :list_submissions, [filters!("corrigible", include: :superseded)]))
+
+    same!(Enum.map(chain, & &1.id), ["sup-1", "sup-2"], "and the whole chain can be asked for")
+
+    same!(
+      Enum.map(chain, & &1.superseded_by),
+      ["sup-2", nil],
+      "with each member saying whether it is the current one"
+    )
+
+    same!(
+      Enum.map(chain, & &1.supersedes_id),
+      [nil, "sup-1"],
+      "and the successor saying what it corrects"
+    )
+  end
+
+  defp run(:results_columns, ctx) do
+    # `:plain`, because this check withdraws one of the records and a sealed
+    # row cannot be touched — which is the invariant, not a limitation of the
+    # read.
+    definition = published!(ctx, slug: "filterable", assurance: :plain, retention: nil)
+    two = published!(ctx, slug: "filterable", version: 2, assurance: :plain, retention: nil)
+
+    _first = stored!(ctx, definition, id: "col-1", at: moment(0))
+    _second = stored!(ctx, two, id: "col-2", at: moment(3600), subject_ref: nil)
+    third = stored!(ctx, definition, id: "col-3", at: moment(7200))
+    _withdrawn = ok!(store(ctx, :withdraw_submission, ["col-3"]))
+
+    selects!(ctx, "filterable", [version: 2], ["col-2"], "a version filter selects one version")
+
+    selects!(
+      ctx,
+      "filterable",
+      [submitted_from: moment(3600)],
+      ["col-2", "col-3"],
+      "a from bound is inclusive"
+    )
+
+    selects!(
+      ctx,
+      "filterable",
+      [submitted_until: moment(3600)],
+      ["col-1"],
+      "and an until bound is exclusive, so two ranges tile"
+    )
+
+    selects!(
+      ctx,
+      "filterable",
+      [state: :withdrawn],
+      ["col-3"],
+      "a state filter selects, and absent means both"
+    )
+
+    selects!(
+      ctx,
+      "filterable",
+      [subject_ref: nil],
+      ["col-2"],
+      "an explicit nil subject asks for the records that carry none"
+    )
+
+    selects!(
+      ctx,
+      "filterable",
+      [subject_ref: "subject-1"],
+      ["col-1", "col-3"],
+      "and a reference asks for that subject's"
+    )
+
+    same!(
+      third.state,
+      :complete,
+      "the write returned the record as it was before the withdrawal"
+    )
+  end
+
+  defp run(:results_conditions, ctx) do
+    definition = published!(ctx, slug: "conditional")
+    _matching = stored!(ctx, definition, id: "cond-1", at: moment(0))
+
+    _other =
+      stored!(ctx, definition,
+        id: "cond-2",
+        at: moment(60),
+        answers: %{"age" => 21.0, "agree" => true, "full_name" => "Grace Hopper"}
+      )
+
+    selects!(
+      ctx,
+      "conditional",
+      [answers: [{"full_name", :eq, "Ada Lovelace"}]],
+      ["cond-1"],
+      "text"
+    )
+
+    selects!(ctx, "conditional", [answers: [{"age", :gte, 30}]], ["cond-1"], "number")
+    selects!(ctx, "conditional", [answers: [{"rating", :eq, 4}]], ["cond-1", "cond-2"], "scale")
+    selects!(ctx, "conditional", [answers: [{"agree", :eq, true}]], ["cond-2"], "boolean")
+
+    selects!(
+      ctx,
+      "conditional",
+      [answers: [{"seen_on", :lt, ~D[2027-01-01]}]],
+      ["cond-1", "cond-2"],
+      "date"
+    )
+
+    selects!(
+      ctx,
+      "conditional",
+      [answers: [{"age", :gte, 30}, {"agree", :eq, false}]],
+      ["cond-1"],
+      "two conditions are an and"
+    )
+
+    selects!(
+      ctx,
+      "conditional",
+      [answers: [{"age", :eq, "37.5"}]],
+      [],
+      "a text comparison against a number column matches nothing rather than casting"
+    )
+
+    selects!(
+      ctx,
+      "conditional",
+      [answers: [{"full_name", :ne, "Ada Lovelace"}]],
+      ["cond-2"],
+      "a negation selects the records that answered otherwise, not the ones that did not answer"
+    )
+  end
+
+  defp run(:results_scope, ctx) do
+    definition = published!(ctx, slug: "scoped", assurance: :plain, retention: nil)
+
+    ours = grant!(subject_ref: "subject-1", scope: %{"tenant" => "acme", "site" => 3})
+    theirs = grant!(subject_ref: "subject-2", scope: %{"tenant" => "other"})
+
+    _mine = stored!(ctx, definition, id: "scope-1", at: moment(0), grant: ours)
+    _yours = stored!(ctx, definition, id: "scope-2", at: moment(60), grant: theirs)
+    _none = stored!(ctx, definition, id: "scope-3", at: moment(120), scope: nil)
+
+    nobody = grant!(subject_ref: "subject-1")
+
+    mine = filters!("scoped", [], grant: ours)
+    same!(read_ids(ctx, mine), ["scope-1"], "a scoped grant reads its own scope")
+
+    unscoped = filters!("scoped", [], grant: nobody)
+
+    same!(
+      read_ids(ctx, unscoped),
+      ["scope-3"],
+      "an unscoped grant reads the records that carry no scope, and nothing else"
+    )
+
+    everything = filters!("scoped", [scope: :any], grant: nobody)
+
+    same!(
+      read_ids(ctx, everything),
+      ["scope-1", "scope-2", "scope-3"],
+      "and :any is the one widening, which has to be written by hand"
+    )
+
+    same!(
+      ok!(store(ctx, :tally, [filters!("scoped", [], grant: ours)])).versions,
+      [%{version: 1, submissions: 1}],
+      "a tally is scoped by the same rule, so a count cannot cross what a page cannot"
+    )
+  end
+
+  defp run(:results_answers, ctx) do
+    definition = published!(ctx, slug: "answerable")
+    _one = stored!(ctx, definition, id: "ans-1", at: moment(0))
+    _two = stored!(ctx, definition, id: "ans-2", at: moment(60))
+
+    keyed =
+      ok!(store(ctx, :list_answers, [filters!("answerable", keys: ["colour", "age"], limit: 100)]))
+
+    same!(
+      Enum.map(keyed, &{&1.submission_id, &1.question_key}),
+      [{"ans-1", "age"}, {"ans-1", "colour"}, {"ans-2", "age"}, {"ans-2", "colour"}],
+      "ordered by submitted_at, then the record, then the key — and keys selects the columns"
+    )
+
+    row = List.first(keyed)
+    same!(row.definition_version, 1, "the version is on every answer row")
+    same!(row.question_type, "number", "and the type that version declared it as")
+    same!(row.value, 37.5, "with the value as it was stored")
+    same!(row.state, :complete, "and the state of the record it belongs to")
+
+    page = ok!(store(ctx, :list_answers, [filters!("answerable", keys: ["colour"], limit: 1)]))
+    same!(Enum.map(page, & &1.submission_id), ["ans-1"], "an answer page holds at most the limit")
+
+    rest =
+      ok!(
+        store(ctx, :list_answers, [
+          filters!("answerable", keys: ["colour"], limit: 1, after: cursor(List.last(page)))
+        ])
+      )
+
+    same!(
+      Enum.map(rest, & &1.submission_id),
+      ["ans-2"],
+      "and resumes after an exclusive cursor over the whole ordering"
+    )
+
+    filtered =
+      ok!(
+        store(ctx, :list_answers, [
+          filters!("answerable", keys: ["colour"], answers: [{"age", :gte, 30}], limit: 100)
+        ])
+      )
+
+    same!(
+      Enum.map(filtered, &{&1.submission_id, &1.question_key}),
+      [{"ans-1", "colour"}, {"ans-2", "colour"}],
+      "a condition selects records and keys selects columns: the two are different filters"
+    )
+  end
+
+  defp run(:results_tally, ctx) do
+    definition = published!(ctx, slug: "countable")
+    _one = stored!(ctx, definition, id: "tal-1", at: moment(0))
+    _two = stored!(ctx, definition, id: "tal-2", at: moment(60), answers: %{"colour" => "blue"})
+
+    counts = ok!(store(ctx, :tally, [filters!("countable", [], read: :tally)]))
+
+    same!(counts.versions, [%{version: 1, submissions: 2}], "two records, both of version 1")
+
+    same!(
+      outcome_count(counts, "colour", :answered),
+      2,
+      "both answered the option question"
+    )
+
+    same!(
+      outcome_count(counts, "terms", :presented),
+      2,
+      "the statement was presented to both, which is its own outcome"
+    )
+
+    same!(
+      selection_count(counts, "colour", "red"),
+      1,
+      "one selected red"
+    )
+
+    same!(
+      selection_count(counts, "colour", "blue"),
+      1,
+      "and one blue, counted per declared option value"
+    )
+
+    same!(
+      selection_count(counts, "symptoms", "fever"),
+      2,
+      "a select_many counts each selected option once per record"
+    )
+  end
+
+  defp run(:results_tally_correction, ctx) do
+    definition = published!(ctx, slug: "recountable")
+    original = stored!(ctx, definition, id: "rec-1", at: moment(0))
+
+    {:ok, correction} = correction(definition, original, "rec-2", "the rating was wrong")
+    _stored = ok!(store(ctx, :put_submission, [correction]))
+
+    counts = ok!(store(ctx, :tally, [filters!("recountable", [], read: :tally)]))
+
+    same!(
+      counts.versions,
+      [%{version: 1, submissions: 1}],
+      "a corrected chain is one response, so a tally counts it once"
+    )
+
+    same!(
+      outcome_count(counts, "rating", :answered),
+      1,
+      "and counts the correction's answer rather than both"
+    )
+
+    chain =
+      ok!(store(ctx, :tally, [filters!("recountable", [include: :superseded], read: :tally)]))
+
+    same!(
+      chain.versions,
+      [%{version: 1, submissions: 2}],
+      "asking for the chain counts both, which is why a tally says which it is"
+    )
+  end
+
+  defp run(:results_tally_versions, ctx) do
+    one = published!(ctx, slug: "versioned")
+    two = published!(ctx, slug: "versioned", version: 2)
+
+    _first = stored!(ctx, one, id: "ver-1", at: moment(0))
+    _second = stored!(ctx, two, id: "ver-2", at: moment(60))
+
+    counts = ok!(store(ctx, :tally, [filters!("versioned", [], read: :tally)]))
+
+    same!(
+      counts.versions,
+      [%{version: 1, submissions: 1}, %{version: 2, submissions: 1}],
+      "the span is reported per version, and its keys are the versions spanned"
+    )
+
+    same!(
+      outcome_count(counts, "colour", :answered),
+      2,
+      "and a key asked by two versions is one key: the grouping is questions.key"
+    )
+  end
+
+  defp run(:results_empty, ctx) do
+    _definition = published!(ctx, slug: "unanswered")
+
+    same!(
+      ok!(store(ctx, :list_submissions, [filters!("unanswered")])),
+      [],
+      "a definition nobody answered is an empty page"
+    )
+
+    same!(
+      ok!(store(ctx, :list_answers, [filters!("unanswered")])),
+      [],
+      "and an empty answer page"
+    )
+
+    same!(
+      ok!(store(ctx, :tally, [filters!("unanswered", [], read: :tally)])),
+      %{versions: [], outcomes: [], selections: []},
+      "and counts nothing rather than counting zero of something"
+    )
+  end
+
+  defp run(:results_erased, ctx) do
+    definition = published!(ctx, slug: "erasable", assurance: :plain, retention: nil)
+    record = stored!(ctx, definition, id: "era-1", at: moment(0))
+    _other = stored!(ctx, definition, id: "era-2", at: moment(60))
+
+    tombstone = Tombstone.of(record, "the subject asked", moment(3600))
+    _erased = ok!(store(ctx, :erase_submission, ["era-1", tombstone]))
+
+    same!(
+      read_ids(ctx, filters!("erasable")),
+      ["era-2"],
+      "an erased record is gone from the rows, so a read cannot see it"
+    )
+
+    same!(
+      ok!(store(ctx, :list_answers, [filters!("erasable")]))
+      |> Enum.map(& &1.submission_id)
+      |> Enum.uniq(),
+      ["era-2"],
+      "including from an answer page"
+    )
+
+    same!(
+      ok!(store(ctx, :tally, [filters!("erasable", [], read: :tally)])).versions,
+      [%{version: 1, submissions: 1}],
+      "and from a count, which is the whole of what erasure does to a read"
+    )
+  end
+
   # --- drafts ----------------------------------------------------------------
 
   defp run(:draft_round_trip, ctx) do
@@ -1207,6 +1638,87 @@ defmodule EhSurveys.Store.Conformance do
       )
 
     {invitation, token}
+  end
+
+  defp moment(seconds), do: DateTime.add(~U[2026-09-07 08:30:00.000000Z], seconds, :second)
+
+  # A record stored under a distinct draft, so that several of them can exist
+  # at once, and with `submitted_at` given rather than defaulted, because the
+  # ordering a page is checked against is the one thing the fixture holds
+  # constant.
+  defp stored!(ctx, definition, opts) do
+    id = Keyword.fetch!(opts, :id)
+    at = Keyword.fetch!(opts, :at)
+
+    draft =
+      Fixtures.draft(
+        definition,
+        Keyword.merge(
+          [id: "draft_#{id}"],
+          Keyword.take(opts, [:grant, :subject_ref, :scope, :answers])
+        )
+      )
+
+    record =
+      Fixtures.record(
+        definition,
+        Keyword.merge(
+          [id: id, draft: draft, submitted_at: at, received_at: at],
+          Keyword.take(opts, [:grant])
+        )
+      )
+
+    ok!(store(ctx, :put_submission, [record]))
+  end
+
+  # The filters a read is made with. The grant is the library's own, because a
+  # store never sees one: what reaches it is the scope the grant resolved to,
+  # and `EhSurveys.Results` is where that resolution happens.
+  #
+  # The default grant carries the **fixture's** scope, which is what makes
+  # every other check in this section see anything at all: a grant with no
+  # scope reads the records that carry none, and every fixture record carries
+  # one. That is `EhSurveys.Store.Filters`'s fail-closed rule doing its job,
+  # and `:results_scope` is where it is checked rather than relied on.
+  defp filters!(slug, given \\ [], opts \\ []) do
+    grant =
+      Keyword.get_lazy(opts, :grant, fn ->
+        grant!(subject_ref: "subject-1", scope: %{"tenant" => "acme", "site" => 3})
+      end)
+
+    read =
+      Keyword.get(opts, :read, if(Keyword.has_key?(given, :keys), do: :answers, else: :submissions))
+
+    {:ok, filters} = Filters.new(slug, given, grant, read)
+    filters
+  end
+
+  defp read_ids(ctx, filters) do
+    ok!(store(ctx, :list_submissions, [filters])) |> Enum.map(& &1.id)
+  end
+
+  defp selects!(ctx, slug, given, expected, description) do
+    same!(read_ids(ctx, filters!(slug, given)), expected, description)
+  end
+
+  defp cursor(%Summary{} = row), do: %{submitted_at: row.submitted_at, id: row.id}
+
+  defp cursor(%Answer{} = row) do
+    %{submitted_at: row.submitted_at, id: row.submission_id, question_key: row.question_key}
+  end
+
+  defp outcome_count(counts, key, outcome) do
+    case Enum.find(counts.outcomes, &(&1.question_key == key and &1.outcome == outcome)) do
+      nil -> 0
+      row -> row.count
+    end
+  end
+
+  defp selection_count(counts, key, value) do
+    case Enum.find(counts.selections, &(&1.question_key == key and &1.option_value == value)) do
+      nil -> 0
+      row -> row.count
+    end
   end
 
   defp published!(ctx, opts \\ []) do

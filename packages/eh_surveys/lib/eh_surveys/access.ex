@@ -39,8 +39,10 @@ defmodule EhSurveys.Access do
   here is that whoever may fix a typo in a draft may also publish it.
 
   Reading a definition back is deliberately **not** an action. Reads are
-  `M35`'s, which owns the read vocabulary, its filters and its scope isolation;
-  adding a tenth here would be a read path with none of that.
+  `EhSurveys.Results`', which owns the read vocabulary, its filters and its
+  scope isolation; adding one here would be a read path with none of that.
+  `{:read, reference}` is what it asks, and `t:action/0` says what the
+  reference is.
 
   `{:correct, id}` is separate from `{:complete, id}` because correcting is a
   different authority from answering. A respondent may generally submit and
@@ -109,11 +111,20 @@ defmodule EhSurveys.Access do
   @typedoc """
   What is being asked about. The four naming a definition — the three authoring
   actions and `{:open_draft, slug}` — carry a **slug**, which is a library
-  identifier; the other six name whatever the host stored the thing under.
+  identifier; the rest name whatever the host stored the thing under.
 
   A slug rather than a slug and a version, because the authority to edit a form
   does not usually change between its versions, and a host for which it does
   can read the version from its own context.
+
+  **`:read` carries either**, and which one says what is being read: a slug for
+  a page, a tally or a stream of a definition's records
+  (`EhSurveys.Results.submissions/3` and its two siblings), and the record's own
+  identifier for `EhSurveys.Results.submission/2`. There is no eleventh action
+  for the difference — ADR 0023 closed this set and ADR 0024 records the
+  reading — so an adapter that must tell the two apart is a host whose record
+  ids are also valid slugs, and the answer to that is to mint ones that are
+  not.
   """
   @type action ::
           {:create_definition, String.t()}
