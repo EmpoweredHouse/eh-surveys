@@ -154,6 +154,37 @@ defmodule EhSurveys.Tsa.HttpcTest do
                Httpc.request(<<0x30, 0x00>>, endpoint: "http://127.0.0.1:#{port}/tsr")
     end
 
+    test "a header that is not text is refused, not raised at" do
+      # The failure this catches is an unset environment variable: a host
+      # writes `headers: [{"x-api-key", System.get_env("KEY")}]` and the value
+      # is `nil`. `EhSurveys.Timestamp.Client` says a client answers rather
+      # than raises, and the endpoint one option along is already validated.
+      for headers <- [
+            [{"x-api-key", nil}],
+            [{nil, "value"}],
+            [{"x-api-key", 42}],
+            [{"x-api-key", ""}]
+          ] do
+        assert {:error, {:headers, {:not_text, _name}}} =
+                 Httpc.request(<<0x30, 0x00>>,
+                   endpoint: "http://127.0.0.1:1/tsr",
+                   headers: headers
+                 )
+      end
+
+      assert {:error, {:headers, {:not_a_pair, "x-api-key"}}} =
+               Httpc.request(<<0x30, 0x00>>,
+                 endpoint: "http://127.0.0.1:1/tsr",
+                 headers: [{"a", "b"}, "x-api-key"]
+               )
+
+      assert {:error, {:headers, {:not_a_list, "x-api-key: k"}}} =
+               Httpc.request(<<0x30, 0x00>>,
+                 endpoint: "http://127.0.0.1:1/tsr",
+                 headers: "x-api-key: k"
+               )
+    end
+
     test "a missing or unusable endpoint is refused before a socket is opened" do
       assert {:error, {:endpoint, :missing}} = Httpc.request(<<0x30, 0x00>>, [])
       assert {:error, {:endpoint, {:not_a_url, 42}}} = Httpc.request(<<0x30, 0x00>>, endpoint: 42)

@@ -54,8 +54,10 @@ defmodule EhSurveys.Tsa.Client.Httpc do
       because an authority that has not answered in half a minute is not going
       to.
     * `:headers` — extra request headers as `{binary, binary}` pairs, for an
-      API key or basic credentials. Sent as given; nothing here inspects them,
-      and nothing here logs them.
+      API key or basic credentials. Sent as given; nothing here reads a value,
+      and nothing here logs one. A name or a value that is not text is an
+      error rather than an exception — an unset environment variable arrives as
+      `nil`, and that is a misconfiguration to report rather than to raise at.
     * `:http_options`, `:options` — passed to `:httpc.request/5` after the
       defaults, so a host can supply an `:ssl` configuration, a proxy or a
       client certificate for mutual TLS without this module having an opinion.
@@ -88,8 +90,9 @@ defmodule EhSurveys.Tsa.Client.Httpc do
   @spec request(binary(), keyword()) :: {:ok, binary()} | {:error, term()}
   def request(der, opts) when is_binary(der) and is_list(opts) do
     with :ok <- inets_running(),
-         {:ok, endpoint} <- endpoint(opts) do
-      post(endpoint, der, opts)
+         {:ok, endpoint} <- endpoint(opts),
+         {:ok, headers} <- headers(opts) do
+      post(endpoint, headers, der, opts)
     end
   end
 
@@ -115,10 +118,7 @@ defmodule EhSurveys.Tsa.Client.Httpc do
     end
   end
 
-  defp post(endpoint, der, opts) do
-    headers =
-      Enum.map(Keyword.get(opts, :headers, []), fn {k, v} -> {charlist(k), charlist(v)} end)
-
+  defp post(endpoint, headers, der, opts) do
     http_options =
       Keyword.merge(
         [timeout: Keyword.get(opts, :timeout, @timeout)],
@@ -170,6 +170,31 @@ defmodule EhSurveys.Tsa.Client.Httpc do
       end
     end)
   end
+
+  # Checked rather than converted blindly, for the reason `endpoint/1` is: an
+  # unset environment variable reaches here as `nil`, and a client that raised
+  # at it would be raising out of a function `EhSurveys.Timestamp.Client` says
+  # must answer. Every failure this module can have is an error tuple.
+  defp headers(opts) do
+    case Keyword.get(opts, :headers, []) do
+      given when is_list(given) -> collect(given, [])
+      given -> {:error, {:headers, {:not_a_list, given}}}
+    end
+  end
+
+  defp collect([], acc), do: {:ok, Enum.reverse(acc)}
+
+  defp collect([{name, value} | rest], acc) do
+    if text?(name) and text?(value) do
+      collect(rest, [{charlist(name), charlist(value)} | acc])
+    else
+      {:error, {:headers, {:not_text, name}}}
+    end
+  end
+
+  defp collect([other | _rest], _acc), do: {:error, {:headers, {:not_a_pair, other}}}
+
+  defp text?(value), do: (is_binary(value) or is_list(value)) and value != "" and value != []
 
   defp charlist(value) when is_binary(value), do: String.to_charlist(value)
   defp charlist(value) when is_list(value), do: value

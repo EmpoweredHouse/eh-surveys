@@ -188,6 +188,44 @@ defmodule EhSurveys.Timestamp do
   def validate(_other), do: [timestamp: {"must be a %{struct}", [struct: __MODULE__]}]
 
   @doc """
+  The same timestamp with both moments normalised the way a stored one is.
+
+  `new/1` does this on the way in, and this is the same thing for a struct
+  somebody built by hand — which `validate/1` accepts, and which the two store
+  adapters would otherwise disagree about. A `timestamptz(6)` column answers
+  with six fractional digits whatever went in, so a caller who wrote
+  `~U[...500Z]` and reads back `~U[...500000Z]` has two terms naming one
+  instant; a store comparing them to decide whether a repeated write is the
+  *same* timestamp would call an idempotent retry a conflict.
+
+  So a store normalises what it was handed before comparing it, and both
+  adapters normalise identically because both call this.
+
+  ## Examples
+
+      iex> {:ok, timestamp} =
+      ...>   EhSurveys.Timestamp.new(%{
+      ...>     submission_id: "sub_1",
+      ...>     digest: EhSurveys.Integrity.digest("bytes"),
+      ...>     token: <<0x30, 0x00>>,
+      ...>     anchors: [<<0x30, 0x01>>],
+      ...>     certificates: [<<0x30, 0x02>>],
+      ...>     gen_time: ~U[2026-09-10 08:00:00Z]
+      ...>   })
+      iex> EhSurveys.Timestamp.stored(%{timestamp | gen_time: ~U[2026-09-10 08:00:00.5Z]}).gen_time
+      ~U[2026-09-10 08:00:00.500000Z]
+
+  """
+  @spec stored(t()) :: t()
+  def stored(%__MODULE__{} = timestamp) do
+    %{
+      timestamp
+      | gen_time: moment_as_stored(timestamp.gen_time),
+        stamped_at: moment_as_stored(timestamp.stamped_at)
+    }
+  end
+
+  @doc """
   The tagged digest of the token's own bytes, which is what identifies it.
 
   Derived rather than stored, and both halves of that matter. Derived, because
@@ -227,8 +265,8 @@ defmodule EhSurveys.Timestamp do
     |> Map.put_new_lazy(:stamped_at, &DateTime.utc_now/0)
     |> Map.put_new(:certificates, [])
     |> Map.put_new(:anchors, [])
-    |> Map.replace_lazy(:gen_time, &stored/1)
-    |> Map.replace_lazy(:stamped_at, &stored/1)
+    |> Map.replace_lazy(:gen_time, &moment_as_stored/1)
+    |> Map.replace_lazy(:stamped_at, &moment_as_stored/1)
   end
 
   # Both moments are normalised to UTC and to microsecond precision, the way
@@ -242,13 +280,13 @@ defmodule EhSurveys.Timestamp do
   # and the authority's own text stays where the authority put it, inside the
   # token. Anything that is not a `DateTime` is left alone, so `validate/1` is
   # what refuses it.
-  defp stored(%DateTime{} = moment) do
+  defp moment_as_stored(%DateTime{} = moment) do
     utc = DateTime.shift_zone!(moment, "Etc/UTC")
 
     %{utc | microsecond: {elem(utc.microsecond, 0), 6}}
   end
 
-  defp stored(other), do: other
+  defp moment_as_stored(other), do: other
 
   defp text(_field, value) when is_binary(value) and value != "", do: []
   defp text(field, _value), do: [{field, {"must be a non-empty string", []}}]

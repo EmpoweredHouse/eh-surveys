@@ -798,6 +798,31 @@ defmodule EhSurveys.Store.Conformance do
     _again = ok!(store(ctx, :put_timestamp, [first]))
     same!(ok!(store(ctx, :list_timestamps, ["stamp-1"])), [first], "a repeat stores nothing new")
 
+    # And idempotent for a struct nobody normalised. A store keeps its moments
+    # to microsecond precision, so a caller who built the struct by hand with a
+    # millisecond one — which `EhSurveys.Timestamp.validate/1` accepts — holds a
+    # term that is not equal to the row while naming the same instant. A store
+    # comparing the two to decide whether a repeated write is the *same*
+    # timestamp has to normalise first, or it calls a retry a conflict. That is
+    # a rule both adapters have to apply the same way, which is why
+    # `EhSurveys.Timestamp.stored/1` exists and why this is asserted here.
+    by_hand = %Timestamp{first | gen_time: DateTime.truncate(first.gen_time, :millisecond)}
+
+    ensure!(by_hand != first, "the hand-built struct must differ, or this asserts nothing")
+    same!(Timestamp.stored(by_hand), first, "normalising a hand-built one gives the stored one")
+
+    same!(
+      ok!(store(ctx, :put_timestamp, [by_hand])),
+      first,
+      "a repeat of one token must be a repeat however the caller built the struct"
+    )
+
+    same!(
+      ok!(store(ctx, :list_timestamps, ["stamp-1"])),
+      [first],
+      "and it must not have stored a second row"
+    )
+
     # One token, two answers to "what was this verified against", is no answer.
     conflict!(
       store(ctx, :put_timestamp, [Fixtures.timestamp(record, anchors: ["another-anchor"])]),

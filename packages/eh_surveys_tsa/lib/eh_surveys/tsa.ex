@@ -205,7 +205,13 @@ defmodule EhSurveys.Tsa do
     level = Submission.assurance(record)
 
     cond do
-      not EhSurveys.Assurance.satisfies?(level, :timestamped) ->
+      # `:timestamped` exactly, not "at least" it. `Assurance.satisfies?/2`
+      # would admit `:qualified`, and every store refuses one — both adapters
+      # and the database trigger require the level to be `:timestamped` — so
+      # admitting it here would mean paying an authority for a token that
+      # cannot then be filed, which is the failure this check exists to move
+      # earlier rather than an example of it.
+      level != :timestamped ->
         {:error, {:record, {:assurance, level}}}
 
       is_nil(Submission.id(record)) ->

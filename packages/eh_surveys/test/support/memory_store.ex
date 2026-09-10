@@ -386,6 +386,11 @@ defmodule EhSurveys.MemoryStore do
       with :ok <- storable(timestamp),
            {:ok, rows} <- stored_submission(state, timestamp.submission_id),
            :ok <- stampable(rows, timestamp) do
+        # Normalised before it is compared or kept, because that is what the
+        # PostgreSQL adapter's columns do to it — and a repeat of one token has
+        # to be the same answer in both adapters whether or not the caller went
+        # through `EhSurveys.Timestamp.new/1`.
+        timestamp = EhSurveys.Timestamp.stored(timestamp)
         key = {timestamp.submission_id, EhSurveys.Timestamp.token_digest(timestamp)}
 
         case state.timestamps[key] do

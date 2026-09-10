@@ -1024,11 +1024,18 @@ defmodule EhSurveys.Postgres.Store do
   def put_timestamp(timestamp, opts) do
     with {:ok, ctx} <- context(opts),
          :ok <- storable(timestamp),
+         timestamp = Timestamp.stored(timestamp),
          {:ok, row} <- timestamp_row(timestamp) do
       transaction(ctx, fn ->
         lock_submissions(ctx, [timestamp.submission_id])
         stampable!(ctx, timestamp)
 
+        # Compared against the *normalised* struct, because that is what the
+        # columns will hand back: a caller who wrote a millisecond moment and
+        # reads a microsecond one has two terms naming one instant, and calling
+        # an idempotent retry a conflict would be the worst reading of the
+        # difference. `EhSurveys.Timestamp.stored/1` is where the rule lives, so
+        # the in-memory adapter answers the same.
         case read_timestamp(ctx, timestamp.submission_id, row.token_digest) do
           nil -> insert_timestamp(ctx, row)
           ^timestamp -> :ok

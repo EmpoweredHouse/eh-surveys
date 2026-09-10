@@ -159,14 +159,25 @@ defmodule EhSurveys.Tsa.StampTest do
                Tsa.stamp(record(), stamp_opts("live", nonce: nonce("live")))
     end
 
-    test "a record below :timestamped is refused before a request is built" do
+    test "a record at any level but :timestamped is refused before a request is built" do
       # Refused before the client is called, so nobody is charged for a token
       # that could not be stored: the level is a property of the record and
       # never moves (`docs/design.md` §1.3).
-      sealed = %{record() | assurance: :sealed}
+      #
+      # `:qualified` is in the list on purpose. It *satisfies* `:timestamped`,
+      # so a check written with `Assurance.satisfies?/2` would admit it — and
+      # every store refuses it, both adapters and the trigger alike, which
+      # would mean paying an authority for a token that cannot then be filed.
+      for level <- [:plain, :sealed, :signed, :qualified] do
+        record = %{record() | assurance: level}
 
-      assert {:error, {:record, {:assurance, :sealed}}} =
-               Tsa.stamp(sealed, config: config(), anchors: anchors(), client_opts: [])
+        assert {:error, {:record, {:assurance, ^level}}} =
+                 Tsa.stamp(record, config: config(), anchors: anchors(), client_opts: []),
+               "a #{level} record must be refused before an authority is asked"
+
+        assert {:error, {:record, {:assurance, ^level}}} =
+                 Tsa.accept(record, Fixtures.read("stamp2.tst"), anchors: anchors())
+      end
     end
 
     test "a record with no digest, and one with no id, are refused" do
