@@ -62,9 +62,10 @@ record is a perfect proof of a fabrication.
 | Did this specific person draw this signature? | **nothing this library collects.** |
 | Was that person there at all? | **the host's identity process.** Not the library. |
 
-Which is why `identity_method` is required with no default at `:signed` and
-above: a library cannot supply a process, but it can refuse to let the field be
-forgotten.
+Which is why `identity_method` is required with no default at **every** level:
+a library cannot supply a process, but it can refuse to let the field be
+forgotten. `:signed` is where the argument bites hardest, not where the
+requirement stops.
 
 ## Problems, and how they are solved
 
