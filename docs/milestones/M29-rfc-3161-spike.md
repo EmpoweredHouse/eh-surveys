@@ -331,7 +331,9 @@ misread. Any frozen artifact: the two specifications and the vector corpus.
    `jsonb` column; and no edit to `spec/`.
 
 9. **All gates green in all three packages, both PostgreSQL versions, and the
-   five scripts.** `/code-review high` and CodeRabbit both answered in writing.
+   five scripts — locally *and* in CI.** The second half was added after the
+   fact: this milestone was closed on local runs alone, and `main` was red.
+   See the note at the top of "Verification". `/code-review high` and CodeRabbit both answered in writing.
    No `TODO`/`FIXME` in shipped code and no undocumented public function — and
    the spike project, which ships nothing, is held to reproducibility instead
    of to coverage, which "Where the spike lives" says out loud rather than
@@ -494,6 +496,28 @@ The rest, including what the reviews changed:
   have meant editing a module this file's Scope section names as out.
 
 ## Verification
+
+**Corrected after the fact, because the claim below was narrower than it
+read.** Every figure here is a **local** run, and this milestone was closed
+without anyone looking at CI — where `main` had been red for four commits.
+Neither cause was introduced here and both are named rather than left for a
+reader to find:
+
+- `neutrality` had been failing since `167643b` because the
+  `NEUTRALITY_DENYLIST` secret is empty. That is the gate working as designed —
+  `CLAUDE.md` says a gate protecting a public repository does not pass by
+  default — and it is fixed by setting the secret, not by changing code.
+- `postgres 16`, `postgres 18` and `web` had been failing since `8e1ccd2` and
+  `6ebc3cb` on a stale PLT. The cache key hashes the core's source precisely so
+  a path dependency's change invalidates the PLT, and `restore-keys` then
+  handed back an older one under the filename dialyxir expects, so it ran with
+  `check_plt: false` and reported every core module as undefined. Fixed in
+  `04c6c30`, which gives the PLT its own cache and no prefix restore.
+
+The lesson is the one this repository keeps relearning in new clothing: a
+record that claims more than was checked. "All gates green" was true of the
+five scripts and three `mix gates` runs on one machine, and the definition of
+done means the ones that run on every commit too.
 
 - core: **302 doctests, 4 properties, 1435 tests**, 99.8% coverage, Dialyzer
   clean, credo clean, zero runtime dependencies — unchanged, because this
