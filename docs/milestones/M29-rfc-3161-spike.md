@@ -10,10 +10,11 @@ Phase: 7 · Estimate: 2d · Status: in-progress · Depends on: M11 and M20
 >
 > The reservation warned that both preceding milestones met the same limit — a
 > reservation records the arguments somebody has already had, not a survey of
-> the ones still waiting — and expected one here too. Whichever one that turns
-> out to be is recorded under "Decisions taken" rather than folded into the
-> criteria, so that the difference between what was foreseen and what was
-> found stays legible.
+> the ones still waiting — and expected one here too. It was right. The one it
+> missed is under "Decisions taken": **where the request bytes are posted.**
+> Every settled constraint below is about the token; none of them asks who
+> performs the HTTP round trip, and that turned out to decide what the optional
+> package is for.
 
 ## Goal
 
@@ -345,4 +346,195 @@ misread. Any frozen artifact: the two specifications and the vector corpus.
 
 ## Decisions taken
 
-None yet.
+ADR 0030 records the verdict, the seven criteria as answered, the archival
+list and the two decisions the reservation reserved. **Its status is
+`proposed`**: a *go* commits this project to verifying RFC 3161 tokens for as
+long as the records it stamps are retained, and that is not a decision an
+implementer takes alone. Definition of done item 10 is the only one still
+open, and `M30` does not start before it closes.
+
+The rest, including what the reviews changed:
+
+- **The criteria were committed before the evidence, in their own commit.**
+  Not because a work order needs one, but because this milestone's whole
+  argument is that a criterion chosen after a spike is a criterion chosen to be
+  met — and a file committed alongside the code it judges cannot demonstrate
+  that. The criteria have not been edited since. Two of them turned out to be
+  harder than they read, and both are noted below rather than softened.
+
+- **The decision the reservation did not notice: where the request bytes are
+  posted.** Every settled constraint in this file is about the token — that it
+  is outside the payload, that it is a row beside the record, that the client
+  is checked at publication. None of them asks who performs the HTTP round
+  trip, and it turned out to be the question that decides what the optional
+  package is *for*. The request is 69 bytes we build and the response is bytes
+  we parse; `docs/design.md` §4 keeps transport out; and `EhSurveys.Config`
+  already reads `:timestamp_client` as a host-supplied module while no module
+  anywhere says what such a client must implement. So the seam falls at
+  transport: a behaviour in the core, the cryptography in the package. ADR 0030
+  argues it, and narrows ADR 0016's word *requesting* to match.
+
+  Which is the reservation's own pattern holding for the third time. `M22`
+  missed which action an export asks, `M26` missed its second carry gate, and
+  this one missed the half of `M30` that is not cryptography at all.
+
+- **Criterion 2 was written with a check the code did not have.** It says a
+  token "whose imprint names an algorithm the imprint's length contradicts" is
+  rejected. Nothing implemented that, and nothing tested it: a short imprint
+  was refused only incidentally, as `:different_bytes`, because the comparison
+  against our own digest happens to fail on length too. The criterion was met
+  by adding the check rather than by rewriting the criterion, and the two
+  refusals now say different things — one sends a reader to the token, the
+  other to the record. This is the case item 1 of the Definition of done
+  exists for, and it is worth recording that it caught something.
+
+- **Criterion 5's list came back shorter than the argument assumed, and one
+  item is honestly absent.** Three certificates and the record's own bytes;
+  no clock, because the moment to judge at is inside the token and covered by
+  its signature. Revocation information is named in the ADR as the largest
+  thing the spike did not implement, and `Spike.Archive` deliberately carries
+  no field for it: a field nothing reads would make the archive look complete
+  while changing nothing. Criterion 5 is met for the items on the list and the
+  gap is stated rather than papered over.
+
+- **The `stale` fixture is the milestone in one file.** No public authority can
+  hand you a token whose signer certificate has already expired — theirs are
+  valid for years and the test would have to wait — so the generator issues a
+  signer valid for **six seconds**, stamps inside the window, and waits for it
+  to close. Every later run meets a genuinely expired signer holding a token
+  whose `genTime` falls inside the window it was valid for, which is the
+  situation a record actually reaches. Criterion 4 is not testable any other
+  way, and that is why the fixtures are generated rather than downloaded.
+
+- **The one interoperability request paid for itself immediately, and the
+  lesson is about spikes rather than about RFC 3161.** Every certificate
+  OpenSSL issues here is RSA. The public authority signs with ECDSA on P-521,
+  and an EC public key is a point on a curve: the point without the curve is
+  not a key, so `:public_key.verify/4` raised `ArgumentError` rather than
+  returning `false` — a crash in the one code path a verifier must never be
+  wrong in, with the whole suite green. It also sends RFC 2634's
+  `signingCertificate` rather than RFC 5035's `signingCertificateV2`, states no
+  `accuracy` at all, writes a `genTime` with no fractional part, and chains to
+  a root that is in no operating-system trust store. Criterion 1's insistence
+  on a token this repository did not produce was the right instinct and was
+  still not enough: one independent implementation is not interoperability.
+
+- **`/code-review high` found five, and two of them were about totality.**
+  `Verify.verify/4` raised on a malformed attribute value, because
+  `Token.parse/1` keeps attribute values unparsed and the verifier was the
+  first thing to read them — so the function a host calls on stored bytes could
+  raise where `EhSurveys.Integrity.verify/2` deliberately returns `false`. The
+  fix is one boundary, `Spike.Der.reading/1`, used by `parse/1`,
+  `parse_response/1` and `verify/4`, rather than three rescue clauses that can
+  drift apart; `parse_response/1` already had a narrower one than `parse/1`,
+  which is how they drift. The other three: the DER reader read a
+  high-tag-number octet as a length instead of refusing the form, criterion 2's
+  missing check above, and `fixtures/generate.sh` degrading silently on OpenSSL
+  below 3.5 — where `quiet` would have swallowed the unknown-option error.
+  Adding the version guard immediately caught a second defect in the same
+  script: `mix run` prints "Compiling 2 files" on stdout, and the digest
+  capture was taking that too.
+
+- **CodeRabbit found seven, two of which the local review had already found,
+  and its best one was about the evidence rather than the code.**
+  `mix spike.report` exists to establish that the path has no dependency
+  outside the runtime, and it was filtering out every module it did not
+  recognise — which is exactly what a foreign dependency would have looked
+  like. The claim was true and unearned. Fixed by partitioning rather than
+  rejecting, so the report now derives "from anywhere else: none" instead of
+  asserting it; and fixing it surfaced a false positive of its own, because
+  `mix compile` consolidates protocols into the *project's* build directory, so
+  `String.Chars` looked foreign by path. Resolving the application from the
+  module rather than from the path is the answer.
+
+  Two more were tests that could pass for the wrong reason, which is the
+  category worth being grateful for: `assert pattern = expr, message` checks
+  its first argument for truthiness, so a failing match there raises a
+  `MatchError` and the message never appears; and the assertion that nothing
+  ships a call to OTP's undocumented CMS module read `:code.which/1`, which
+  answers `:cover_compiled` under `mix test --cover` — so under coverage the
+  comprehension inspected nothing and the empty result read as "nothing calls
+  it". Both fixed, and the second now holds in both modes; a temporary call
+  added to `lib/` fails the assertion under each, which is how the check was
+  confirmed to bite rather than assumed to.
+
+  The remaining two were real and neither was reachable from the corpus: the
+  first subidentifier of an object identifier is itself a base-128 varint, so
+  `2.999` was misencoded and misread, and a certificate can decode cleanly
+  while carrying a `notAfter` that is not digits, which made `valid_at?/2`
+  raise from a function whose name ends in a question mark. The first is the
+  other half of a bug the local tests had already caught once — the same
+  varint, in the same file, at the other end — which is worth remembering: a
+  fix that stops at the first failing case leaves the second.
+
+- **`docs/design.md` gains three corrections, and one of them came from a
+  review rather than from the spike.** §1's ladder table claimed a legal
+  presumption unconditionally; the protocol is free and a free authority's root
+  is in no trust store, so what a paid authority sells is a trust anchor a
+  future reader will accept and an undertaking to still exist. §1.1 gains the
+  tolerance and the presumption as two things the top rung does not prove on
+  its own. §2.2's reservation now says a timestamp is two things to store,
+  because a stored token without its chain is not verifiable and the anchor is
+  never inside the token. `README.md`'s copy of the ladder table is corrected
+  to match, since a table that disagrees with the design document is a defect
+  whichever one a reader finds first.
+
+- **Nothing shipped changed, and that was the point.** No core code, no
+  migration, no schema version, no `Store` callback, no `Access` action, no
+  sixth `jsonb` column, no edit to `spec/`. The publication gate for
+  `:timestamped` landed in `M21` and needed nothing from this milestone —
+  which is what "out of scope" is supposed to mean.
+
+  One defect found in passing was left alone for the same reason and spun off
+  instead: `README.md` and `EhSurveys.Assurance`'s moduledoc still say
+  `identity_method` is required "at `:signed` and above", which `M21` corrected
+  in `docs/design.md` §1.1 and did not correct in either of those. The
+  implementation has required it everywhere since `M11`. Fixing it here would
+  have meant editing a module this file's Scope section names as out.
+
+## Verification
+
+- core: **302 doctests, 4 properties, 1435 tests**, 99.8% coverage, Dialyzer
+  clean, credo clean, zero runtime dependencies — unchanged, because this
+  milestone changed no core code
+- `eh_surveys_postgres`: 3 doctests and 148 tests on PostgreSQL **16 and 18**,
+  including the 76-point contract suite, unchanged
+- `eh_surveys_web`: 8 doctests and 95 tests, Dialyzer clean, unchanged
+- 56 canon and 30 flow vectors; core-only, conformance, vector-coverage,
+  scheme-only neutrality and web all green
+- schema still at version **4**; `EhSurveys.Store` still has sixteen
+  callbacks; `EhSurveys.Access` still has ten actions; the definition checksum
+  is still `d3`; `spec/` untouched
+- the spike: **66 tests**, offline, no hex dependency, green with and without
+  `--cover` — the second because one assertion had been passing for the wrong
+  reason under coverage
+- `mix spike.report`: **1733 lines, 1054 of them code**, across seven modules;
+  five functions from `public_key` and three from `crypto`, all reference API;
+  and "from anywhere else: none", derived from the compiled call graph rather
+  than asserted
+
+**The proof proper**, and it is about the half that outlives the vendor rather
+than the half that fetches a token:
+
+- **A token whose signer certificate expired verifies, and the same token
+  under a wall-clock check does not.** One archive, one token, one test:
+  `Spike.Criterion34Test` asserts both directions, so a regression collapsing
+  the two moments is red whichever way it collapses them. The fixture is a
+  signer that was valid for six seconds, which is the only way to have an
+  already-expired authority to test against. OpenSSL agrees in both
+  directions — it refuses the fixture, and accepts it with `-attime` set to
+  `genTime`.
+- **Each archived item is shown to matter by withholding it.** The anchor and
+  every intermediate break verification when withheld; the signer breaks it
+  for a token that carries no certificates and does not for one that carries
+  its own, which is the result that shaped the list rather than a result that
+  confirmed it.
+- **Re-stamping is an append.** Two tokens over one sealed record's immutable
+  bytes, from two signers, both verifying and both binding to the same digest,
+  with the record's bytes and tagged digest byte-identical before and after —
+  and `Canonical.V1.encode_payload/1` refusing a sixteenth member with §4.1.6,
+  so the frozen encoder proves the token cannot be in the payload rather than
+  this file asserting it.
+- **Nothing shipped calls OTP's undocumented CMS module**, asserted over the
+  compiled call graph in both coverage modes, and confirmed to bite by adding
+  a call and watching it fail.

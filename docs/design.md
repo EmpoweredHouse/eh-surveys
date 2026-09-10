@@ -54,7 +54,7 @@ legitimately runs a `plain` satisfaction survey beside a `signed` consent.
 | `:plain` | nothing | an answer is stored | none | zero |
 | `:sealed` | canonical bytes, tagged digest, append-only, immutable versions | the content has not changed since it was recorded | none | zero |
 | `:signed` | a captured signature with `signer_role` and `identity_method` | a declaration of intent, attributable through the host's identity process | none | zero |
-| `:timestamped` | an RFC 3161 token over the digest, with archived certificate chain | the content existed no later than a stated moment, under a legal presumption | a timestamp authority | **non-zero** |
+| `:timestamped` | an RFC 3161 token over the digest, with archived certificate chain | the content existed no later than a stated moment, within a stated tolerance; a legal presumption where the authority is a qualified one, and ordering evidence otherwise | a timestamp authority | **non-zero** |
 | `:qualified` | a qualified electronic signature | written form under eIDAS | a trust provider | non-zero, seam only |
 
 `:plain` through `:signed` are entirely free, and entirely in the core: nothing
@@ -72,6 +72,27 @@ Belongs near the top of the README, not in an appendix.
 | Is the document antedated? | a third-party timestamp — `:timestamped`. Nothing below it. |
 | Did this specific person draw this signature? | **nothing this library collects.** |
 | Was that person there at all? | **the host's identity process.** Not the library. |
+
+Two things the top rung does not prove either, and both are properties of RFC
+3161 rather than of this library.
+
+**The moment is a moment plus a tolerance, or a moment with no stated tolerance
+at all.** A token states its `genTime` **and** an `accuracy`, and an authority
+may state no accuracy — the public one `M29` measured against states none. So
+"no later than a stated moment" means no later than `genTime` plus whatever
+tolerance the token carries, and where it carries none the only bound is the
+authority's own policy. A reader that reported `genTime` as exact would be
+claiming a precision the token declined to.
+
+**The presumption is the authority's, not the protocol's.** The protocol is
+free: a token from a free authority verifies through exactly the same checks,
+and `M29` verified one. What a paid authority sells is a trust anchor a future
+reader will accept and an undertaking to exist when the record is finally
+disputed — and the free authority `M29` used runs its own root, which is in no
+operating-system trust store. Below a qualified provider the rung buys ordering
+evidence rather than a presumption, which is a legitimate thing to want and a
+different thing to claim. The library names no provider and recommends none.
+ADR 0030 records both measurements.
 
 A perfect digest over a fabricated record is a perfect proof of a fabrication.
 Which is why `identity_method` is required with **no default**: a library cannot
@@ -272,7 +293,14 @@ write rather than trusting it. ADR 0013 records why, including what a compiled
 `Regex` inside a hashed definition turned out to cost.
 
 Invitations (M18), tombstones (M20), submission timestamps (M30) and optional
-answer_facts are reserved for their owning milestones. No requirements table is
+answer_facts are reserved for their owning milestones. A timestamp is two
+things to store rather than one: `M29` established that a stored RFC 3161 token
+is not verifiable on its own, because the certificate it was signed under
+expires and the trust anchor is never inside the token. So `M30` reserves the
+archived chain beside the token — as concatenated DER in a `bytea` column, or
+as a certificate relation keyed by digest, since certificates are shared across
+many tokens and a decades-long archive stores each one once. Neither shape is
+`jsonb`, so §2.4's five places are unaffected. ADR 0030. No requirements table is
 reserved: ADR 0016 retired the obligations model, and `EhSurveys.Policy` already
 answers whether a record the host selected has gone stale. M20
 must resolve the erasure/append-only contradiction before defining a destructive

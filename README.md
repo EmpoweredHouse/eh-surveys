@@ -34,7 +34,7 @@ packages a consumer never has to install.
 | `:plain` | nothing | an answer is stored | none | zero |
 | `:sealed` | canonical bytes, tagged digest, append-only, immutable versions | the content has not changed since it was recorded | none | zero |
 | `:signed` | a captured signature with `signer_role` and `identity_method` | a declaration of intent, attributable through the host's identity process | none | zero |
-| `:timestamped` | an RFC 3161 token over the digest, with archived certificate chain | the content existed no later than a stated moment, under a legal presumption | a timestamp authority | **non-zero** |
+| `:timestamped` | an RFC 3161 token over the digest, with archived certificate chain | the content existed no later than a stated moment, within a stated tolerance; a legal presumption where the authority is a qualified one, and ordering evidence otherwise | a timestamp authority | **non-zero** |
 | `:qualified` | a qualified electronic signature | written form under eIDAS | a trust provider | non-zero, seam only |
 
 ```mermaid
@@ -261,8 +261,9 @@ spec/                normative and frozen: canon-v1, flow-v1, and the vectors
 docs/design.md       design intent — revisable, with a decision record
 docs/adr/            why things are as they are, including what was rejected
 docs/milestones/     work orders, written at the start of the phase they belong to
-packages/            the core library and the three optional packages
+packages/            the core library and its two optional packages
 examples/            four runnable examples, executed in CI
+spikes/              spikes with a recorded verdict; outside the gates, never published
 scripts/             the gates that are not `mix`
 ```
 

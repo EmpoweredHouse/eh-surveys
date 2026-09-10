@@ -78,7 +78,22 @@ defects were fixed — including the `unknown`-collapses-to-`false` that
 them found by a unit test the corpus does not contain. 83 vectors are a floor,
 not a suite.
 
-**`M29`** — a spike with a real no-go branch. If RFC 3161 on the BEAM proves
-worse than expected, `:timestamped` ships as a documented seam with an
-external-service adapter and the top rung of the ladder waits. `M30` does not
-start until `M29` records a verdict in an ADR.
+**`M29`** — **ran, and is waiting on one decision.** The spike is
+`spikes/m29-rfc-3161/`: 66 tests, offline, no hex dependency, and its criteria
+were committed before any of its code existed. All seven are met. ADR 0030
+records the verdict as **`proposed`** and recommends **go**, with the seam
+falling at transport rather than at cryptography — a behaviour in the core for
+the HTTP round trip, the ASN.1 and the verification in the package — because
+the verification path came in at a thousand lines of documented `public_key`
+API and the request is bytes a host already knows how to post.
+
+A *go* undertakes to verify these tokens for as long as the records are
+retained, which is measured in decades, so the ADR is accepted by the
+maintainer rather than by whoever ran the spike. Until it is, this row stays
+`→ current` and `M30` has not started.
+
+The no-go branch stays real and stays written down: if the verdict goes the
+other way, `:timestamped` ships as a documented seam with an external-service
+adapter and the top rung of the ladder waits. ADR 0030 also records what a
+no-go would have shipped in this phase, so that branch is not left to be
+reconstructed later.
