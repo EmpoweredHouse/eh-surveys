@@ -82,6 +82,13 @@ defmodule EhSurveys.Fill do
       respondent and another's answers.
     * `:ttl` or `:expires_at` — required, as a draft requires one.
     * `:device_ref` — which device the fill is on.
+    * `:answers` — a **delta-fill** seed, as `EhSurveys.Runner.start/3` takes
+      it, and the stored draft holds them. A host reads the previous record
+      with `EhSurveys.Results.submission/2` — `{:read, id}`, its own authority
+      — asks `EhSurveys.Delta.between/2` which answers may be reused, and
+      passes `EhSurveys.Delta.answers/1` here. There is deliberately no route
+      that does those three in one request: it would be a read and a draft open
+      under one question, and ADR 0028 settled that a route asks one.
   """
   @spec open(String.t(), keyword()) :: {:ok, Descriptor.t()} | {:error, error()}
   def open(slug, opts) do

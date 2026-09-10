@@ -170,6 +170,55 @@ defmodule EhSurveys.Question do
   @spec options(t()) :: [FieldType.Option.t()] | nil
   def options(%__MODULE__{} = question), do: FieldType.options(question.type)
 
+  @doc """
+  What the respondent saw, in the shape `canon-v1` §6.5 spells: the five
+  members a record carries for a question, with string keys.
+
+  This is the §6.5 projection and there is deliberately **one** of it.
+  `EhSurveys.Submission` writes it into a record's `questions` snapshot, and
+  `EhSurveys.Delta` compares two versions of a key by it — so *what the
+  respondent saw* and *whether this is the same question* are one definition
+  rather than two implementations of one spec clause. Two copies would drift,
+  and the day they did every test would still pass, because both sides would
+  have to be wrong together to be noticed.
+
+  **`config` is not here, because it is not in the payload.** `type` is the
+  type's name; a field type's configuration is one of the five permitted
+  `jsonb` locations and reaches no record. So two versions of a key can have
+  identical snapshots and different validation — a `min_length` that rose, a
+  `max` that fell — which is why `EhSurveys.Delta` casts the previous answer as
+  a second and separate check. `section` is not here either, for the reason
+  above: which questions shared a screen is not part of what happened.
+
+  ## Examples
+
+      iex> alias EhSurveys.{FieldType, Question}
+      iex> {:ok, question} = Question.new(%{
+      ...>   key: "agree", label: "Do you agree?", hint: "You may decline.",
+      ...>   gate: :blocking, type: %FieldType.Consent{}})
+      iex> Question.snapshot(question)
+      %{"gate" => "blocking", "hint" => "You may decline.",
+        "label" => "Do you agree?", "options" => nil, "type" => "consent"}
+
+  """
+  @spec snapshot(t()) :: %{optional(String.t()) => term()}
+  def snapshot(%__MODULE__{} = question) do
+    %{
+      "gate" => Atom.to_string(question.gate),
+      "hint" => question.hint,
+      "label" => question.label,
+      "options" => snapshot_options(question),
+      "type" => type_name(question)
+    }
+  end
+
+  defp snapshot_options(%__MODULE__{} = question) do
+    case options(question) do
+      nil -> nil
+      options -> Enum.map(options, &%{"label" => &1.label, "value" => &1.value})
+    end
+  end
+
   defp validate_key(%__MODULE__{key: key}) do
     if Key.valid?(key) do
       []

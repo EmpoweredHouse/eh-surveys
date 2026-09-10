@@ -52,10 +52,10 @@ id: `M35` is a phase-3 milestone and is listed among them.
 | ~~`M23`~~ | ~~HTML render from the record~~ — the projection is data, `M22`; the markup is an example, `M31` | — | — | **retired, ADR 0016** | |
 | ~~`M24`~~ | ~~PDF backend and Oban workers~~ — a derived view and the host's queue; a guide, not a package | — | — | **retired, ADR 0016** | |
 | ~~`M25`~~ | ~~Reference LiveView components~~ — moves into the examples, `M31` | — | — | **retired, ADR 0016** | |
-| `M26` | `Delta`, graph-aware | 6 | 3d | **→ current** | |
+| `M26` | `Delta`, graph-aware | 6 | 3d | done | |
 | ~~`M27`~~ | ~~`Requirement` and `outstanding/3`~~ — an obligation schedule; `Policy` already answers staleness | — | — | **retired, ADR 0016** | |
 | ~~`M28`~~ | ~~`Session` as a supervised process~~ — moves into the kiosk example, `M31` | — | — | **retired, ADR 0016** | |
-| `M29` | **GATE** RFC 3161 spike, with an explicit go/no-go | 7 | 2d | todo | |
+| `M29` | **GATE** RFC 3161 spike, with an explicit go/no-go | 7 | 2d | **→ current** | |
 | `M30` | TSA client, providers, long-term re-stamping | 7 | 5d | todo | |
 | `M31` | The four examples, wired into CI — incl. the kiosk session and the LiveView reference | 8 | 5d | todo | |
 | `M32` | The guide ladder | 8 | 2d | todo | |

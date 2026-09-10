@@ -850,24 +850,8 @@ defmodule EhSurveys.Submission do
   # a question nobody was presented is not part of what happened.
   defp presented_questions(draft, path) do
     Map.new(path, fn step ->
-      question = Map.fetch!(draft.questions, step.question)
-
-      {step.question,
-       %{
-         "gate" => Atom.to_string(question.gate),
-         "hint" => question.hint,
-         "label" => question.label,
-         "options" => payload_options(question),
-         "type" => Question.type_name(question)
-       }}
+      {step.question, Question.snapshot(Map.fetch!(draft.questions, step.question))}
     end)
-  end
-
-  defp payload_options(question) do
-    case Question.options(question) do
-      nil -> nil
-      options -> Enum.map(options, &%{"label" => &1.label, "value" => &1.value})
-    end
   end
 
   # `flow-v1` §6.4.2: the answer set is pruned to exactly the keys on the path

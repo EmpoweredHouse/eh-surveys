@@ -286,7 +286,7 @@ than merely detected; partial edits without read-modify-write, which matters
 because a builder UI renames one label at a time; querying across definitions,
 which a regulated host needs the week a rule changes; and `questions.key` as
 **cross-version question identity**, which is what makes analytics across
-versions and graph-aware delta-fill possible at all.
+versions and graph-aware delta-fill possible at all (§4.2).
 
 `answers.value` is `jsonb` because answer values are genuinely heterogeneous, but
 the **generated** typed columns give `AVG(value_number)` and B-tree indexes back
@@ -737,6 +737,40 @@ There are no shuffle groups, per-fill permutations, random sources or shuffle
 fields in the descriptor, definition or storage plan. This is a scope decision,
 not a deferred milestone (ADR 0011). The canonical record still preserves the
 actual presentation order, as canon-v1 requires.
+
+### 4.2 Filling again
+
+A form filled last year is filled again this year, often against a newer
+version. `EhSurveys.Delta.between(previous, definition)` decides **which
+answers may be reused**, and the answer is not "the ones we have".
+
+`canon-v1` §6.5.1 puts the question text inside the payload so that a record
+does not depend on the definition table being unaltered — the text is what
+*that* respondent saw. So an answer carried into a question whose label, hint,
+gate, options or type have moved would make the new record assert something
+that did not happen, inside the guarantee that exists to prevent exactly that.
+A carried answer therefore passes two independent gates: the five §6.5 members
+equal, compared through the one projection a record is written with
+(`EhSurveys.Question.snapshot/1`); and the previous value re-cast through the
+new version's field type, because `config` is **not** in the payload and a
+tightened rule moves no snapshot member. ADR 0029 records both, and what never
+carries: an outcome, because a skip is an act rather than a value, and a
+signature, at any level, because §1.2 makes the signature a property of the
+form and the form is what changed.
+
+**The delta decides answers; the graph decides the route.** There is no cursor
+here either. `EhSurveys.Runner.start/3` takes the carried answers as a seed and
+the position is recomputed every turn, so a carried branching answer reroutes
+the fill, a node the old route never reached is asked if the new one reaches
+it, and a carried answer the new route does not reach is pruned at completion —
+which `flow-v1` §6.4.1 permits and §6.4.2 requires. A reachability analysis
+inside the delta would also be wrong, because what is reachable depends on the
+answers being seeded.
+
+What stays out is choosing *which* record to delta from, which needs a host's
+notion of a subject — the obligation model ADR 0016 retired — and deciding
+whether a delta is warranted at all, which is `EhSurveys.Policy.review/3` for
+staleness and the host's otherwise.
 
 ## 5. Writing it as Elixir
 

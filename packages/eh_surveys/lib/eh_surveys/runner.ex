@@ -168,6 +168,21 @@ defmodule EhSurveys.Runner do
     * `:device_ref` — which device the fill is on. Not on a grant: which tablet
       somebody used is not an authorisation.
     * `:started_at` — defaults to now, in UTC.
+    * `:answers` — answers to open the draft holding, keyed by question key.
+      This is what a **delta-fill** seeds: `EhSurveys.Delta.answers/1` produces
+      exactly the answers a returning respondent may reuse, and this records
+      them as answers on a fresh draft. Each one is cast through its question
+      the way `EhSurveys.Draft.put_answer/4` casts any other, so a key this
+      version does not declare, or a value it will not accept, is an error
+      rather than a draft that quietly holds it.
+
+      A seeded draft is a draft holding answers and **not** a partly completed
+      fill: there is still no cursor, the position is recomputed from the
+      answers and the graph every turn (`docs/design.md` §4), and a seeded
+      branching answer therefore routes the fill. An answer to a node the route
+      does not reach is pruned at completion, which `flow-v1` §6.4.1 permits
+      and §6.4.2 requires. `EhSurveys.Delta` is where the decision about
+      *which* answers may be reused lives; this option only records them.
   """
   @spec start(Definition.t(), Grant.t() | nil, keyword()) ::
           {:ok, Descriptor.t(), t()} | {:error, [error()]}
@@ -566,7 +581,37 @@ defmodule EhSurveys.Runner do
       |> Map.new()
       |> Map.merge(%{definition: definition, questions: definition.questions})
 
-    Draft.new(if(grant, do: Map.put(attrs, :grant, grant), else: attrs))
+    with {:ok, draft} <- Draft.new(if(grant, do: Map.put(attrs, :grant, grant), else: attrs)) do
+      seeded(draft, Keyword.get(opts, :answers, %{}))
+    end
+  end
+
+  # Seeded answers go in through `EhSurveys.Draft.put_answer/4` rather than
+  # into the map, so a seed is cast, gated and stamped exactly as a respondent's
+  # answer is — a delta that had produced a value this version will not accept
+  # is then an error here rather than a draft nobody can complete.
+  #
+  # Stamped at `started_at`, because an answer carried into a draft was not
+  # given after the draft was opened, and sorted so that a bad seed reports the
+  # same error whichever order the map happened to be in.
+  @spec seeded(Draft.t(), term()) :: {:ok, Draft.t()} | {:error, [error()]}
+  defp seeded(%Draft{} = draft, answers) when is_map(answers) and not is_struct(answers) do
+    Enum.reduce_while(Enum.sort(answers), {:ok, draft}, fn {key, raw}, {:ok, draft} ->
+      case Draft.put_answer(draft, key, raw, now: draft.started_at) do
+        {:ok, draft} -> {:cont, {:ok, draft}}
+        {:error, errors} -> {:halt, {:error, errors}}
+      end
+    end)
+  end
+
+  # The message names the shape and **not** the value, unlike the rest of this
+  # library's "is %{given}" refusals. Those interpolate a configuration a host
+  # chose — an atom, a scope; this one would interpolate the seed, which is a
+  # respondent's answers. An error travels to a log line, to an error tracker
+  # and out through `EhSurveys.Web.Json.error/1`'s params, which is exactly
+  # where `Inspect` refuses to put them.
+  defp seeded(%Draft{}, _other) do
+    {:error, [answers: {"must be a map keyed by question key", []}]}
   end
 
   defp pinned(definition, draft) do

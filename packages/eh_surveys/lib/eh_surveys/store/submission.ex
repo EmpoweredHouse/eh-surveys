@@ -269,27 +269,22 @@ defmodule EhSurveys.Store.Submission do
 
   Public because it is the one thing a record and a definition have to agree
   about, and both directions of this module compare against it.
+
+  The per-question projection is `EhSurveys.Question.snapshot/1` and this
+  assembles it over a path. It has to be that function and not a copy of it:
+  this comparison is what `EhSurveys.Submission.load/1` uses to decide that
+  stored rows still describe the record, and `EhSurveys.Delta` uses the same
+  projection to decide whether two versions are the same question. Two
+  implementations of `canon-v1` §6.5 would have to be wrong *together* to be
+  noticed, so a drift between them would be invisible while making both
+  answers wrong (ADR 0029).
   """
   @spec snapshot(Definition.t(), [Submission.step()]) :: map()
   def snapshot(%Definition{} = definition, path) do
     by_key = Map.new(definition.questions, &{&1.key, &1})
 
     for %{question: key} <- path, question = Map.get(by_key, key), into: %{} do
-      {key,
-       %{
-         "gate" => Atom.to_string(question.gate),
-         "hint" => question.hint,
-         "label" => question.label,
-         "options" => snapshot_options(question),
-         "type" => Question.type_name(question)
-       }}
-    end
-  end
-
-  defp snapshot_options(question) do
-    case Question.options(question) do
-      nil -> nil
-      options -> Enum.map(options, &%{"label" => &1.label, "value" => &1.value})
+      {key, Question.snapshot(question)}
     end
   end
 

@@ -331,6 +331,13 @@ proves otherwise.
   asked for. Filters are columns and not a query language, a read is scoped by
   the grant, and a tally counts without computing anything over the counts.
   `EhSurveys.Verification` verifies the same records without reading one
+- `EhSurveys.Delta` — what a returning respondent still has to answer. An
+  answer carries forward only if the new record would be telling the truth
+  about it: the question's `canon-v1` §6.5 members unchanged, **and** the old
+  value still valid under the new version's rules, which are two independent
+  gates because a field type's configuration is in no payload. An outcome never
+  carries and a signature never carries. The delta decides answers; the graph
+  still decides the route
 - `EhSurveys.Evidence` — one record handed out so that somebody can check it
   **without this library**: its canonical bytes, its digest and the projection
   a renderer draws from, with a documented layout saying which members the
