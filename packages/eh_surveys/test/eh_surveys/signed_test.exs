@@ -18,8 +18,15 @@ defmodule EhSurveys.SignedTest do
   alias EhSurveys.Runner
   alias EhSurveys.Submission
 
+  # A client that satisfies the behaviour and is never called: `publish/2`
+  # checks that the configured module *is* a client (`EhSurveys.Config.usable?/2`),
+  # so an empty module no longer passes the gate — which is the point of it.
   defmodule FakeTimestampClient do
     @moduledoc false
+    @behaviour EhSurveys.Timestamp.Client
+
+    @impl EhSurveys.Timestamp.Client
+    def request(_der, _opts), do: {:error, :not_this_test}
   end
 
   describe "publish/2 and what the level promises" do

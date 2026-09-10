@@ -71,6 +71,7 @@ defmodule EhSurveys.Store.Submission do
   alias EhSurveys.Store.Normalize
   alias EhSurveys.Store.Scope
   alias EhSurveys.Submission
+  alias EhSurveys.Timestamp.Candidate
   alias EhSurveys.Verification.Seal
 
   @typedoc "One `submission_path` row, in presentation order."
@@ -549,6 +550,44 @@ defmodule EhSurveys.Store.Submission do
          digest: digest,
          bytes: rows.signed_payload
        }}
+    end
+  end
+
+  @typedoc """
+  The columns a stamp candidate is built from: the identity, the moment, and
+  the hash rows. The smallest subset in this module, because a stamp needs the
+  digest and nothing else.
+  """
+  @type candidate_rows :: %{
+          id: String.t(),
+          submitted_at: DateTime.t() | nil,
+          hashes: [hash_row()]
+        }
+
+  @doc """
+  Builds one `EhSurveys.Timestamp.Candidate` — a record that is owed a token.
+
+  Here for the reason `to_seal/1` is here: *which* hash row is the record's
+  digest is a `canon-v1` §7.5 rule with a reading in it, and two store
+  implementations answering that separately is two places to get it wrong. A
+  stamp taken over the wrong one of a record's digests would be a token binding
+  to bytes nobody asked about.
+
+  A candidate with no digest is an error rather than a candidate: a record at
+  `:timestamped` has canonical bytes by definition, so a row that reaches here
+  without a hash is a store that has lost one.
+  """
+  @spec to_candidate(candidate_rows()) :: {:ok, Candidate.t()} | {:error, [Submission.error()]}
+  def to_candidate(rows) do
+    case digest_from_rows(rows.hashes) do
+      {:ok, nil} ->
+        {:error, [digest: {"is stored with no digest bytes", []}]}
+
+      {:ok, digest} ->
+        {:ok, %Candidate{id: rows.id, digest: digest, submitted_at: rows.submitted_at}}
+
+      {:error, errors} ->
+        {:error, errors}
     end
   end
 

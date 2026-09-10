@@ -77,6 +77,25 @@ defmodule EhSurveys.Store do
   refuses rather than growing a privileged path, and what a host answers to the
   person who asked.
 
+  ## A timestamp is three callbacks, and the record does not move
+
+  `:timestamped` is the one level whose evidence arrives **after** the record
+  is sealed, because the token is taken over the digest sealing produces. So
+  `put_timestamp/2` appends beside the record and touches nothing about it,
+  `list_timestamps/2` reads what has been appended, and `list_unstamped/3`
+  names the records still owed one — a state that is not a failure and always
+  exists for some interval (`EhSurveys.Timestamp.Candidate`).
+
+  Three rather than two, and the third is the one worth arguing about. Without
+  it a host has to page every sealed record — canonical bytes and all, through
+  `list_seals/3` — to discover which rows are missing, or keep its own table of
+  which records it has stamped. The first is a read nobody wanted and the
+  second is a duplicate of library state, which ADR 0014 exists to prevent.
+
+  What none of them is: a scheduler. Re-stamping is `put_timestamp/2` called
+  again with a second token, on a record that has not changed, from a worker
+  the host runs (ADR 0016 — the library starts nothing).
+
   ## Reading answers back is three callbacks, and one request struct
 
   `list_submissions/2`, `list_answers/2` and `tally/2` are the read surface
@@ -105,6 +124,8 @@ defmodule EhSurveys.Store do
   alias EhSurveys.Results.Summary
   alias EhSurveys.Store.Filters
   alias EhSurveys.Submission
+  alias EhSurveys.Timestamp
+  alias EhSurveys.Timestamp.Candidate
   alias EhSurveys.Verification.Seal
 
   @typedoc """
@@ -392,6 +413,81 @@ defmodule EhSurveys.Store do
   @callback fetch_tombstone(String.t(), opts()) :: {:ok, Tombstone.t()} | {:error, error()}
 
   @doc """
+  Appends one RFC 3161 timestamp and its archived chain to a sealed record.
+
+  **An append, never an update.** `EhSurveys.Timestamp` is written beside the
+  record and nothing about the record changes — not a column, not a child row,
+  not its bytes and not its digest. `canon-v1` §6.1 is frozen at fifteen
+  members and §6.8.1 puts a third-party timestamp outside the payload, so
+  there is nowhere in the record for a token to go and this is the only place
+  it could be (ADR 0030). A store whose `put_timestamp/2` touched the record
+  would be a store with no sealed records.
+
+  Re-stamping is this callback again. A second token over the same record's
+  same digest is a second row, which is the shape `canon-v1` §7.5 already
+  requires of a second digest over immutable bytes — and it is why nothing here
+  is called `restamp`: there is no other operation to distinguish it from.
+
+  ## Idempotency, and the one conflict
+
+  A timestamp is identified by `EhSurveys.Timestamp.token_digest/1`, so:
+
+    * storing a token the record already carries, with the same archive,
+      succeeds and stores nothing new — the same reading `put_submission/2`
+      takes of a repeated write;
+    * storing the same token with a **different** archive is
+      `{:conflict, :content_differs}`, because two answers to "what was this
+      verified against" is no answer;
+    * storing a different token is a new row, always. That is the re-stamp, and
+      it is not a conflict.
+
+  ## What it refuses
+
+    * `{:error, :not_found}` — the id names no stored record.
+    * `{:conflict, :content_differs}` — as above.
+    * `{:validation, errors}` — the timestamp is not storable against that
+      record, and no retrying changes it. Three cases, and they are validation
+      rather than conflict because a record's level and digest never move: the
+      record is not at `:timestamped`, so a token would assert evidence its own
+      payload does not claim (§1.3 — a level is raised on a new definition
+      version, never on a record); the timestamp's `digest` is not the record's,
+      so the token binds to bytes that are not this record's; or the struct is
+      not a usable one, per `EhSurveys.Timestamp.validate/1`.
+
+  A store does not parse the token and cannot: that the token's own imprint is
+  the digest claimed here is `EhSurveys.Tsa`'s check, made before the timestamp
+  was built and again on every verification. What a store checks is that the
+  claim matches the record it is being filed against, which is the part a store
+  is the only party able to see.
+  """
+  @callback put_timestamp(Timestamp.t(), opts()) :: {:ok, Timestamp.t()} | {:error, error()}
+
+  @doc """
+  Every timestamp stored over one record, oldest **append** first.
+
+  Ordered by `stamped_at` and then by the token's digest, and the choice is
+  deliberate: `stamped_at` is when this library obtained the token, which is a
+  fact about our own storage, while `gen_time` is what an authority asserted.
+  Sorting an archive by a third party's claim would let that third party
+  reorder it. The tie-break makes the order total, so two implementations
+  answer identically and a test can assert a list rather than a set.
+
+  `{:ok, []}` for a record that carries none, which is every `:timestamped`
+  record until one is stored — see `EhSurveys.Timestamp.Candidate` for why that
+  interval always exists. `{:error, :not_found}` is for an id that names no
+  record at all, so a caller can tell "not stamped" from "not there".
+
+  It carries the tokens **and** the archived chains, which is not a read
+  surface: a token is an authority's signature over a digest of a record, and
+  the chain is certificates. No answer, no projection and no canonical byte
+  travels here. Verifying what comes out is `EhSurveys.Tsa.verify/3`, and
+  getting the record's identifier this far was the authorisation
+  (ADR 0023's reading of per-record verification).
+  """
+  @callback list_timestamps(String.t(), opts()) ::
+              {:ok, [Timestamp.t()]} | {:error, error()}
+
+  @doc """
   Reads a page of record seals, ascending by id, for verification.
 
   `after_id` is exclusive and `nil` starts at the beginning; the answer holds at
@@ -432,6 +528,34 @@ defmodule EhSurveys.Store do
   """
   @callback list_references(References.kind(), String.t() | nil, pos_integer(), opts()) ::
               {:ok, [Reference.t()]} | {:error, error()}
+
+  @doc """
+  Reads a page of the records at `:timestamped` that carry no timestamp yet,
+  ascending by id.
+
+  The same paging rule as `list_seals/3` and for the same reasons: `after_id`
+  is exclusive, `nil` starts at the beginning, ids are strictly ascending, and
+  an empty list means there are no more — so a sweep can resume and cannot
+  loop.
+
+  A record appears here from the moment it is stored until the moment a
+  timestamp is, and `EhSurveys.Timestamp.Candidate` is why that interval always
+  exists and why enumerating it is the library's job rather than the host's
+  bookkeeping. It is not a schedule: which of these to stamp, in what order and
+  how often is the host's worker (ADR 0016).
+
+  Only `:timestamped`. A record at `:sealed` was never promised a token, and
+  `:qualified` is a documented seam whose requirements are not this library's
+  to state.
+
+  Three columns and no bytes, which is what makes this a sweep rather than a
+  read: `list_seals/3` carries canonical bytes because a digest cannot be
+  checked without them, and a host asked to page every record's bytes in order
+  to find out which rows are missing would be paying for a read it did not
+  want.
+  """
+  @callback list_unstamped(String.t() | nil, pos_integer(), opts()) ::
+              {:ok, [Candidate.t()]} | {:error, error()}
 
   @typedoc """
   The counts one tally is assembled from: three flat lists, and no shape the

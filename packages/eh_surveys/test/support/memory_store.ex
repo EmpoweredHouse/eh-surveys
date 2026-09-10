@@ -24,7 +24,8 @@ defmodule EhSurveys.MemoryStore do
     submissions: %{},
     drafts: %{},
     invitations: %{},
-    tombstones: %{}
+    tombstones: %{},
+    timestamps: %{}
   }
 
   @spec start_link(keyword()) :: Agent.on_start()
@@ -374,6 +375,84 @@ defmodule EhSurveys.MemoryStore do
     end
   end
 
+  # --- timestamps ------------------------------------------------------------
+
+  # Keyed by `{submission_id, token_digest}`, which is what makes a repeat of
+  # one token the same entry and a re-stamp a new one. In PostgreSQL that is a
+  # primary key; here it is a map key, and both have to say the same thing.
+  @impl EhSurveys.Store
+  def put_timestamp(timestamp, opts) do
+    write(opts, fn state ->
+      with :ok <- storable(timestamp),
+           {:ok, rows} <- stored_submission(state, timestamp.submission_id),
+           :ok <- stampable(rows, timestamp) do
+        key = {timestamp.submission_id, EhSurveys.Timestamp.token_digest(timestamp)}
+
+        case state.timestamps[key] do
+          nil -> {{:ok, timestamp}, put_in(state.timestamps[key], timestamp)}
+          ^timestamp -> {{:ok, timestamp}, state}
+          _different -> {conflict(:content_differs), state}
+        end
+      else
+        {:error, error} -> {{:error, error}, state}
+      end
+    end)
+  end
+
+  @impl EhSurveys.Store
+  def list_timestamps(id, opts) do
+    read(opts, fn state ->
+      with {:ok, _rows} <- stored_submission(state, id) do
+        {:ok, timestamps_of(state, id)}
+      end
+    end)
+  end
+
+  defp timestamps_of(state, id) do
+    state.timestamps
+    |> Enum.filter(fn {{submission_id, _token}, _timestamp} -> submission_id == id end)
+    |> Enum.sort_by(fn {{_id, token}, timestamp} -> {timestamp.stamped_at, token} end)
+    |> Enum.map(fn {_key, timestamp} -> timestamp end)
+  end
+
+  defp storable(timestamp) do
+    case EhSurveys.Timestamp.validate(timestamp) do
+      [] -> :ok
+      errors -> validation(errors)
+    end
+  end
+
+  # The two things a store is the only party able to check: that the record is
+  # at the level a token asserts evidence for, and that the digest the token
+  # claims is the digest the record has. Whether the token's own imprint is
+  # that digest is `EhSurveys.Tsa`'s, and a store cannot parse a token.
+  defp stampable(rows, timestamp) do
+    with {:ok, digest} <- record_digest(rows) do
+      cond do
+        rows.assurance != :timestamped ->
+          validation(
+            assurance:
+              {"record is %{level}; a timestamp asserts evidence only %{needed} claims",
+               [level: rows.assurance, needed: :timestamped]}
+          )
+
+        digest != timestamp.digest ->
+          validation(digest: {"is not the digest of the record it names", []})
+
+        true ->
+          :ok
+      end
+    end
+  end
+
+  defp record_digest(rows) do
+    case Store.Submission.to_seal(rows) do
+      {:ok, %{digest: nil}} -> validation(digest: {"record has no digest to stamp", []})
+      {:ok, seal} -> {:ok, seal.digest}
+      {:error, errors} -> validation(errors)
+    end
+  end
+
   # --- sweeps ----------------------------------------------------------------
 
   @impl EhSurveys.Store
@@ -387,6 +466,26 @@ defmodule EhSurveys.MemoryStore do
       |> Store.Normalize.collect(fn rows ->
         case Store.Submission.to_seal(rows) do
           {:ok, seal} -> {:ok, [seal]}
+          {:error, errors} -> {:error, errors}
+        end
+      end)
+      |> rows()
+    end)
+  end
+
+  @impl EhSurveys.Store
+  def list_unstamped(after_id, limit, opts) do
+    read(opts, fn state ->
+      state.submissions
+      |> Map.values()
+      |> Enum.filter(&(&1.assurance == :timestamped))
+      |> Enum.filter(&(timestamps_of(state, &1.id) == []))
+      |> Enum.sort_by(& &1.id)
+      |> Enum.filter(&(is_nil(after_id) or &1.id > after_id))
+      |> Enum.take(limit)
+      |> Store.Normalize.collect(fn rows ->
+        case Store.Submission.to_candidate(rows) do
+          {:ok, candidate} -> {:ok, [candidate]}
           {:error, errors} -> {:error, errors}
         end
       end)

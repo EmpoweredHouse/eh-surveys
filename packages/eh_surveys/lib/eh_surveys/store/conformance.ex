@@ -64,19 +64,23 @@ defmodule EhSurveys.Store.Conformance do
   field type to be loadable.
   """
 
+  alias EhSurveys.Config
   alias EhSurveys.Definition
   alias EhSurveys.Draft
   alias EhSurveys.Erasure.Tombstone
   alias EhSurveys.Flow
   alias EhSurveys.Grant
+  alias EhSurveys.Integrity
   alias EhSurveys.Invitation
   alias EhSurveys.Orphans.Reference
   alias EhSurveys.Results.Answer
   alias EhSurveys.Results.Summary
   alias EhSurveys.Store
   alias EhSurveys.Store.Filters
+  alias EhSurveys.Store.Conformance.Client
   alias EhSurveys.Store.Conformance.Fixtures
   alias EhSurveys.Submission
+  alias EhSurveys.Timestamp
   alias EhSurveys.Verification
 
   @checks [
@@ -118,6 +122,9 @@ defmodule EhSurveys.Store.Conformance do
     {"a tombstone describing another record is a validation error", :record_erase_mismatched},
     {"erasing an absent record is not found, and so is its tombstone", :record_erase_absent},
     {"an erased id cannot be claimed by a new record", :record_erase_id_spent},
+    {"a timestamp is appended beside a record that does not move", :timestamp_append},
+    {"a timestamp that would assert what the record does not claim is refused", :timestamp_refused},
+    {"records owed a token are named, and stop being named", :timestamp_unstamped},
     {"seals page by id, and a sealed record's bytes verify", :seals_page},
     {"a plain record's seal carries no bytes and no digest", :seals_plain},
     {"references come back distinct, counted and ascending", :references_page},
@@ -761,6 +768,152 @@ defmodule EhSurveys.Store.Conformance do
 
     other = Fixtures.record(definition, id: "erase-spent", subject_ref: "somebody-else")
     conflict!(store(ctx, :put_submission, [other]), :erased)
+  end
+
+  # --- timestamps ------------------------------------------------------------
+
+  defp run(:timestamp_append, ctx) do
+    definition = stamped!(ctx, slug: "stampable")
+    record = Fixtures.record(definition, id: "stamp-1")
+    stored = ok!(store(ctx, :put_submission, [record]))
+
+    first = Fixtures.timestamp(record)
+    same!(ok!(store(ctx, :put_timestamp, [first])), first, "a write returns what went in")
+    same!(ok!(store(ctx, :list_timestamps, ["stamp-1"])), [first], "and the next read returns it")
+
+    # The whole point of the level: the record does not move. Not its bytes,
+    # not its digest, not a column — `canon-v1` §6.1 is frozen at fifteen
+    # members and §6.8.1 puts a third-party timestamp outside the payload.
+    after_stamp = ok!(store(ctx, :fetch_submission, ["stamp-1"]))
+    same!(after_stamp, stored, "appending a timestamp must not change the record")
+
+    same!(
+      {Submission.bytes(after_stamp), Submission.digest(after_stamp)},
+      {Submission.bytes(stored), Submission.digest(stored)},
+      "the bytes and the digest must be identical before and after"
+    )
+
+    # Idempotent by the token's own digest, which is why nothing has to
+    # remember whether a stamp was already filed.
+    _again = ok!(store(ctx, :put_timestamp, [first]))
+    same!(ok!(store(ctx, :list_timestamps, ["stamp-1"])), [first], "a repeat stores nothing new")
+
+    # One token, two answers to "what was this verified against", is no answer.
+    conflict!(
+      store(ctx, :put_timestamp, [Fixtures.timestamp(record, anchors: ["another-anchor"])]),
+      :content_differs
+    )
+
+    # A re-stamp: a different token over the same digest, and an append.
+    second =
+      Fixtures.timestamp(record,
+        token: "not-a-token-2",
+        gen_time: ~U[2036-09-07 08:31:00.000000Z],
+        stamped_at: ~U[2036-09-07 08:31:02.000000Z]
+      )
+
+    _appended = ok!(store(ctx, :put_timestamp, [second]))
+
+    same!(
+      ok!(store(ctx, :list_timestamps, ["stamp-1"])),
+      [first, second],
+      "two tokens over one record, oldest append first"
+    )
+
+    same!(
+      ok!(store(ctx, :fetch_submission, ["stamp-1"])),
+      stored,
+      "and the record still has not moved"
+    )
+  end
+
+  defp run(:timestamp_refused, ctx) do
+    stamped = stamped!(ctx, slug: "refusable")
+    sealed = published!(ctx, slug: "unstampable")
+
+    record = Fixtures.record(stamped, id: "refuse-1")
+    _stored = ok!(store(ctx, :put_submission, [record]))
+
+    below = Fixtures.record(sealed, id: "refuse-below")
+    _stored = ok!(store(ctx, :put_submission, [below]))
+
+    # Built as a struct literal rather than through `EhSurveys.Timestamp.new/1`,
+    # which refuses to produce this: a store is asked what it does with one
+    # anyway, because a struct is a struct and the answer has to be an error
+    # rather than a half-written row.
+    validation!(store(ctx, :put_timestamp, [%Timestamp{Fixtures.timestamp(record) | digest: nil}]))
+
+    # A record states its own level and a level is raised on a new definition
+    # version, never on a record (`docs/design.md` §1.3). So a token filed
+    # against a `:sealed` record would be evidence its own payload does not
+    # claim, and no amount of retrying changes that — which is why it is a
+    # validation error rather than a conflict.
+    validation!(store(ctx, :put_timestamp, [Fixtures.timestamp(below)]))
+
+    validation!(
+      store(ctx, :put_timestamp, [
+        Fixtures.timestamp(record, digest: Integrity.digest("not this record"))
+      ])
+    )
+
+    absent = Fixtures.record(stamped, id: "refuse-absent")
+    error!(store(ctx, :put_timestamp, [Fixtures.timestamp(absent)]), :not_found)
+    error!(store(ctx, :list_timestamps, ["refuse-absent"]), :not_found)
+
+    same!(
+      ok!(store(ctx, :list_timestamps, ["refuse-1"])),
+      [],
+      "a refused timestamp must leave nothing behind"
+    )
+  end
+
+  defp run(:timestamp_unstamped, ctx) do
+    stamped = stamped!(ctx, slug: "owed")
+    sealed = published!(ctx, slug: "not_owed")
+
+    for id <- ["owed-1", "owed-2", "owed-3"] do
+      ok!(store(ctx, :put_submission, [Fixtures.record(stamped, id: id)]))
+    end
+
+    _below = ok!(store(ctx, :put_submission, [Fixtures.record(sealed, id: "owed-nothing")]))
+
+    first = ok!(store(ctx, :list_unstamped, [nil, 2]))
+    same!(Enum.map(first, & &1.id), ["owed-1", "owed-2"], "ascending by id, at most the limit")
+
+    candidate = List.first(first)
+
+    same!(
+      candidate.digest,
+      Submission.digest(ok!(store(ctx, :fetch_submission, ["owed-1"]))),
+      "a candidate carries the digest a token would be taken over"
+    )
+
+    same!(
+      candidate.submitted_at,
+      Submission.submitted_at(ok!(store(ctx, :fetch_submission, ["owed-1"]))),
+      "and when the record was submitted, so a host can stamp the oldest first"
+    )
+
+    rest = ok!(store(ctx, :list_unstamped, ["owed-2", 10]))
+
+    same!(
+      Enum.map(rest, & &1.id),
+      ["owed-3"],
+      "the id a page resumes after is exclusive, and a record below the level is never owed one"
+    )
+
+    _stamped =
+      ok!(
+        store(ctx, :put_timestamp, [
+          Fixtures.timestamp(ok!(store(ctx, :fetch_submission, ["owed-1"])))
+        ])
+      )
+
+    same!(
+      Enum.map(ok!(store(ctx, :list_unstamped, [nil, 10])), & &1.id),
+      ["owed-2", "owed-3"],
+      "a record stops being owed a token the moment one is stored"
+    )
   end
 
   # --- sweeps ----------------------------------------------------------------
@@ -1766,6 +1919,30 @@ defmodule EhSurveys.Store.Conformance do
 
     {published, _warnings} =
       ok2!(store(ctx, :publish_definition, [definition.slug, definition.version]))
+
+    published
+  end
+
+  # A `:timestamped` definition, which needs a client configured to publish at
+  # all (`docs/design.md` §1.2). `EhSurveys.Store.Conformance.Client` is one and
+  # is never called: what this suite checks is storing a token, not obtaining
+  # one.
+  defp stamped!(ctx, opts) do
+    definition = Fixtures.definition(Keyword.put(opts, :assurance, :timestamped))
+    _stored = ok!(store(ctx, :put_definition, [definition]))
+
+    {published, _warnings} =
+      ok2!(
+        outcome!(
+          ctx.store,
+          :publish_definition,
+          ctx.store.publish_definition(
+            definition.slug,
+            definition.version,
+            Keyword.put(ctx.opts, :config, Config.resolve(timestamp_client: Client))
+          )
+        )
+      )
 
     published
   end

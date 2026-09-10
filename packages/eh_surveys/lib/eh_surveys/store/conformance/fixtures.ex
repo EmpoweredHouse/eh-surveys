@@ -34,6 +34,7 @@ defmodule EhSurveys.Store.Conformance.Fixtures do
   alias EhSurveys.Store.Conformance.HostLoader
   alias EhSurveys.Store.Conformance.HostType
   alias EhSurveys.Submission
+  alias EhSurveys.Timestamp
 
   @chain ~w(consent terms full_name notes age rating seen_on seen_at agree colour
     symptoms priorities times report clinic sign)
@@ -239,6 +240,47 @@ defmodule EhSurveys.Store.Conformance.Fixtures do
       )
 
     record
+  end
+
+  @doc """
+  A timestamp over a record, for a store to append beside it.
+
+  The token and the certificates are **not real DER**, and that is deliberate
+  rather than lazy: a store must not parse a token. Whether these bytes are a
+  CMS `SignedData` over this digest is `EhSurveys.Tsa.verify/3`'s question, in
+  the optional package, and a store that answered it would be a second verifier
+  nobody could keep in step with the first. What a store checks is that the
+  timestamp names the record it is being filed against — so the digest here is
+  the record's own, and a test that wants the other case passes a different
+  one.
+
+  ## Options
+
+    * `:digest` — the tagged digest the token binds to. Defaults to the
+      record's.
+    * `:token`, `:anchors`, `:certificates` — the archived material.
+    * `:gen_time`, `:stamped_at` — the two moments. `gen_time` is what an
+      authority asserted; `stamped_at` is when this library obtained the token,
+      and it is what `EhSurveys.Store.list_timestamps/2` orders by.
+  """
+  @spec timestamp(Submission.t(), keyword()) :: Timestamp.t()
+  # The record is not matched as `%Submission{}` in the head: `t/0` is opaque,
+  # and matching the struct here would make every `EhSurveys.Submission`
+  # accessor below a call through the opacity rather than across it —
+  # `EhSurveys.Erasure.Tombstone.of/3` takes one the same way.
+  def timestamp(record, opts \\ []) do
+    {:ok, timestamp} =
+      Timestamp.new(
+        submission_id: Submission.id(record),
+        digest: Keyword.get_lazy(opts, :digest, fn -> Submission.digest(record) end),
+        token: Keyword.get(opts, :token, "not-a-token-1"),
+        anchors: Keyword.get(opts, :anchors, ["not-an-anchor"]),
+        certificates: Keyword.get(opts, :certificates, ["not-a-certificate"]),
+        gen_time: Keyword.get(opts, :gen_time, ~U[2026-09-07 08:31:00.000000Z]),
+        stamped_at: Keyword.get(opts, :stamped_at, ~U[2026-09-07 08:31:02.000000Z])
+      )
+
+    timestamp
   end
 
   @doc """

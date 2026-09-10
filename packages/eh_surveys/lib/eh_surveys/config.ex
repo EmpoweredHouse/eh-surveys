@@ -23,10 +23,14 @@ defmodule EhSurveys.Config do
   means "no", never "yes".
 
   The other values are modules implementing behaviours that land with the levels
-  themselves — the timestamp client in `M30`, the qualified signer as a
-  documented seam. Nothing here calls them; this module only asks whether they
-  are present.
+  themselves — `EhSurveys.Timestamp.Client` for the timestamp client, the
+  qualified signer as a documented seam. Nothing here calls them: this module
+  asks whether a value is present (`configured?/2`) and whether it satisfies
+  the contract this library names for that key (`usable?/2`), and calling one
+  is `EhSurveys.Tsa`'s.
   """
+
+  alias EhSurveys.Timestamp.Client
 
   @keys [:access, :timestamp_client, :qualified_signer]
 
@@ -98,6 +102,71 @@ defmodule EhSurveys.Config do
   def configured?(%__MODULE__{} = config, key) when key in @keys do
     not is_nil(Map.fetch!(config, key))
   end
+
+  @doc """
+  Whether a key has a value **and** that value satisfies the contract this
+  library names for it.
+
+  The two questions are separate because the two answers are: a key with no
+  value is a level this host has not bought, and a key holding something that
+  is not what the key is for is a misconfiguration.
+  `EhSurveys.Definition.publish/2` refuses on either and says which, because
+  "configure it" and "that is not a client" send a reader to different files.
+
+  Only `:timestamp_client` has a contract to check — `EhSurveys.Timestamp.Client`,
+  which `M30` named. `:access` is checked where it is used, because
+  `EhSurveys.Access` has to fail closed on an adapter that misbehaves at
+  runtime rather than only on one that was the wrong shape at publication; and
+  `:qualified_signer` names no behaviour yet, so there is nothing to check and
+  this says so by answering the same as `configured?/2` rather than by
+  pretending.
+
+  ## Examples
+
+      iex> EhSurveys.Config.usable?(EhSurveys.Config.resolve([]), :timestamp_client)
+      false
+
+      iex> config = EhSurveys.Config.resolve(timestamp_client: 42)
+      iex> {EhSurveys.Config.configured?(config, :timestamp_client),
+      ...>  EhSurveys.Config.usable?(config, :timestamp_client)}
+      {true, false}
+
+      iex> config = EhSurveys.Config.resolve(qualified_signer: MyApp.Signer)
+      iex> EhSurveys.Config.usable?(config, :qualified_signer)
+      true
+
+  """
+  @spec usable?(t(), atom()) :: boolean()
+  def usable?(%__MODULE__{} = config, key) when key in @keys do
+    configured?(config, key) and satisfies_contract?(key, Map.fetch!(config, key))
+  end
+
+  @doc """
+  The behaviour this library requires of a key's value, or `:none`.
+
+  Named rather than inlined so that a reader asking "what must my
+  `:timestamp_client` be?" gets an answer from the module that owns the key.
+
+  ## Examples
+
+      iex> EhSurveys.Config.contract(:timestamp_client)
+      {:ok, EhSurveys.Timestamp.Client}
+
+      iex> EhSurveys.Config.contract(:qualified_signer)
+      :none
+
+  """
+  @spec contract(atom()) :: {:ok, module()} | :none
+  def contract(:timestamp_client), do: {:ok, Client}
+  def contract(key) when key in @keys, do: :none
+
+  # A static call rather than a dispatch through `contract/1`'s answer. The
+  # module named there is a `module()` to Dialyzer, so calling a function on it
+  # would be a call it cannot range-check — and a check that cannot be
+  # type-checked is the wrong shape for the one gate standing between a
+  # misconfigured client and a record that is owed a token.
+  defp satisfies_contract?(:timestamp_client, value), do: Client.implemented_by?(value)
+  defp satisfies_contract?(_key, _value), do: true
 
   defp from_env(key), do: Application.get_env(:eh_surveys, key)
 end

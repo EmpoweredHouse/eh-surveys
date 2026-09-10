@@ -9,8 +9,15 @@ defmodule EhSurveys.DefinitionTest do
 
   doctest Definition
 
+  # A client that satisfies the behaviour and is never called: `publish/2`
+  # checks that the configured module *is* a client (`EhSurveys.Config.usable?/2`),
+  # so an empty module no longer passes the gate — which is the point of it.
   defmodule FakeTimestampClient do
     @moduledoc false
+    @behaviour EhSurveys.Timestamp.Client
+
+    @impl EhSurveys.Timestamp.Client
+    def request(_der, _opts), do: {:error, :not_this_test}
   end
 
   @plain EhSurveys.TestDefinition.content() ++
@@ -203,6 +210,42 @@ defmodule EhSurveys.DefinitionTest do
 
       assert {:ok, published, []} = Definition.publish(draft, config: config)
       assert published.assurance == :timestamped
+    end
+
+    test "refuses a timestamp client that is not one, and says what it must implement" do
+      # The hole this closes: `Config.configured?/2` asks only whether a key is
+      # non-nil, so before `M30` named the behaviour this published.
+      {:ok, draft} = Definition.new(Keyword.merge(@signed, assurance: :timestamped))
+
+      for given <- [42, "MyApp.Timestamps", EhSurveys.Integrity, %{}] do
+        config = Config.resolve(timestamp_client: given)
+
+        assert {:error, errors} = Definition.publish(draft, config: config)
+
+        assert {"level %{level} needs %{key} to implement %{behaviour}, and %{given} does not",
+                opts} = errors[:assurance]
+
+        assert opts[:level] == :timestamped
+        assert opts[:key] == :timestamp_client
+        assert opts[:behaviour] == EhSurveys.Timestamp.Client
+        assert opts[:given] == given
+      end
+    end
+
+    test "tells a missing client apart from a wrong one, because the fixes differ" do
+      {:ok, draft} = Definition.new(Keyword.merge(@signed, assurance: :timestamped))
+
+      assert {:error, missing} = Definition.publish(draft, config: Config.resolve())
+
+      assert {:error, wrong} =
+               Definition.publish(draft, config: Config.resolve(timestamp_client: 42))
+
+      {missing_message, _} = missing[:assurance]
+      {wrong_message, _} = wrong[:assurance]
+
+      assert missing_message =~ "configured"
+      assert wrong_message =~ "implement"
+      refute missing_message == wrong_message
     end
 
     test "refuses :qualified with no signer, naming its own key" do

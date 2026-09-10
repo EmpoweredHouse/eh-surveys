@@ -723,17 +723,49 @@ defmodule EhSurveys.Definition do
     end
   end
 
+  # Two refusals rather than one, because "you have not configured this" and
+  # "what you configured is not that" send a reader to different files. The
+  # second exists because `Config.configured?/2` asks only whether a key is
+  # non-`nil`, so until `M30` named `EhSurveys.Timestamp.Client` a definition at
+  # `:timestamped` published against `timestamp_client: 42` — and then found out
+  # at the moment a record was owed a token, which is the discovery this gate
+  # exists to move earlier.
   defp validate_configured(%__MODULE__{assurance: assurance}, %Config{} = config) do
     if Assurance.level?(assurance) do
-      for key <- Assurance.cost_profile(assurance).config_keys,
-          not Config.configured?(config, key) do
-        {:assurance,
-         {"level %{level} needs %{key} configured; configure it or drop to %{drop_to}",
-          [level: assurance, key: key, drop_to: Assurance.highest_free()]}}
-      end
+      Enum.flat_map(
+        Assurance.cost_profile(assurance).config_keys,
+        &configured_key(config, assurance, &1)
+      )
     else
       []
     end
+  end
+
+  defp configured_key(config, assurance, key) do
+    cond do
+      not Config.configured?(config, key) ->
+        [
+          {:assurance,
+           {"level %{level} needs %{key} configured; configure it or drop to %{drop_to}",
+            [level: assurance, key: key, drop_to: Assurance.highest_free()]}}
+        ]
+
+      not Config.usable?(config, key) ->
+        [{:assurance, contract_error(assurance, key, Map.fetch!(config, key))}]
+
+      true ->
+        []
+    end
+  end
+
+  # The match is an assertion rather than a branch: a key this library names no
+  # contract for cannot fail `Config.usable?/2`, so reaching here with `:none`
+  # would be a defect in that pair of functions and not a case to handle.
+  defp contract_error(assurance, key, given) do
+    {:ok, behaviour} = Config.contract(key)
+
+    {"level %{level} needs %{key} to implement %{behaviour}, and %{given} does not",
+     [level: assurance, key: key, behaviour: behaviour, given: given]}
   end
 
   # The one relation between what the rule demands and what the library

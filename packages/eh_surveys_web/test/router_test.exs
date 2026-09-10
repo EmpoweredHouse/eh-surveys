@@ -704,6 +704,16 @@ defmodule EhSurveys.Web.RouterTest do
       def fetch_tombstone(id, opts), do: MemoryStore.fetch_tombstone(id, opts)
 
       @impl EhSurveys.Store
+      def put_timestamp(timestamp, opts), do: MemoryStore.put_timestamp(timestamp, opts)
+
+      @impl EhSurveys.Store
+      def list_timestamps(id, opts), do: MemoryStore.list_timestamps(id, opts)
+
+      @impl EhSurveys.Store
+      def list_unstamped(after_id, limit, opts),
+        do: MemoryStore.list_unstamped(after_id, limit, opts)
+
+      @impl EhSurveys.Store
       def list_seals(after_id, limit, opts), do: MemoryStore.list_seals(after_id, limit, opts)
 
       @impl EhSurveys.Store

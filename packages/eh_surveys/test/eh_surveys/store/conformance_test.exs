@@ -106,6 +106,17 @@ defmodule EhSurveys.Store.ConformanceTest do
     end
   end
 
+  describe "the timestamp client the suite brings" do
+    test "implements the behaviour, which is all publication asks of it" do
+      assert EhSurveys.Timestamp.Client.implemented_by?(EhSurveys.Store.Conformance.Client)
+    end
+
+    test "refuses, because a store contract is about storing a token and not obtaining one" do
+      assert EhSurveys.Store.Conformance.Client.request(<<0x30, 0x00>>, []) ==
+               {:error, :not_requested}
+    end
+  end
+
   describe "the host field type the suite brings" do
     test "is loaded through the host loader and nothing in the library" do
       row = %{
