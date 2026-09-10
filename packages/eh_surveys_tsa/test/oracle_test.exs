@@ -43,6 +43,13 @@ defmodule EhSurveys.Tsa.OracleTest do
   # orders them.
   @signer_signature 6
 
+  # Through `apply/3`, because a test that is *excluded* is still **compiled**:
+  # naming the function directly makes the compiler warn that the module is not
+  # available on a release that does not ship it, and this package's gates make
+  # a warning an error. The exclusion below decides whether the call happens;
+  # this decides whether mentioning it costs anything.
+  defp decode(der), do: apply(@oracle, :decode, [:ContentInfo, der])
+
   # Available on OTP 28 and not on OTP 27, which is the finding. Decided at
   # compile time, because the module either ships with the release the test is
   # compiled and run on or it does not — and asked through
@@ -82,8 +89,7 @@ defmodule EhSurveys.Tsa.OracleTest do
         der = Fixtures.read("#{unquote(name)}.tst")
         ours = Fixtures.token(unquote(name))
 
-        assert {:ok, {:ContentInfo, content_type, signed_data}} =
-                 @oracle.decode(:ContentInfo, der)
+        assert {:ok, {:ContentInfo, content_type, signed_data}} = decode(der)
 
         assert content_type == {1, 2, 840, 113_549, 1, 7, 2}
 
@@ -100,7 +106,7 @@ defmodule EhSurveys.Tsa.OracleTest do
         der = Fixtures.read("#{unquote(name)}.tst")
         ours = Fixtures.token(unquote(name))
 
-        assert {:ok, {:ContentInfo, _, signed_data}} = @oracle.decode(:ContentInfo, der)
+        assert {:ok, {:ContentInfo, _, signed_data}} = decode(der)
         [signer] = elem(signed_data, 6)
 
         assert ours.signer_info.signature == elem(signer, @signer_signature)
