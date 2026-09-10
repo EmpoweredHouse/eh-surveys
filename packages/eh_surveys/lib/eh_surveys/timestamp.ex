@@ -227,7 +227,28 @@ defmodule EhSurveys.Timestamp do
     |> Map.put_new_lazy(:stamped_at, &DateTime.utc_now/0)
     |> Map.put_new(:certificates, [])
     |> Map.put_new(:anchors, [])
+    |> Map.replace_lazy(:gen_time, &stored/1)
+    |> Map.replace_lazy(:stamped_at, &stored/1)
   end
+
+  # Both moments are normalised to UTC and to microsecond precision, the way
+  # `EhSurveys.Store.Normalize.moment/2` normalises every other stored moment.
+  # Without it a store would not answer `EhSurveys.Store`'s promise that a write
+  # returns what the next read returns: a `timestamptz(6)` column hands back six
+  # fractional digits whatever went in, and `~U[...755Z] == ~U[...755000Z]` is
+  # false even though the two name the same instant.
+  #
+  # No information is lost — the precision field moves and the value does not —
+  # and the authority's own text stays where the authority put it, inside the
+  # token. Anything that is not a `DateTime` is left alone, so `validate/1` is
+  # what refuses it.
+  defp stored(%DateTime{} = moment) do
+    utc = DateTime.shift_zone!(moment, "Etc/UTC")
+
+    %{utc | microsecond: {elem(utc.microsecond, 0), 6}}
+  end
+
+  defp stored(other), do: other
 
   defp text(_field, value) when is_binary(value) and value != "", do: []
   defp text(field, _value), do: [{field, {"must be a non-empty string", []}}]

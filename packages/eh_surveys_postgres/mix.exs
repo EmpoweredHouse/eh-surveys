@@ -30,6 +30,14 @@ defmodule EhSurveysPostgres.MixProject do
   defp deps do
     [
       {:eh_surveys, path: "../eh_surveys"},
+      # Test-only, and `env: :test` so that its fixtures and its record builder
+      # come with it. `M30`'s proof proper is that a token **stored here** still
+      # verifies years later and that a re-stamp is an append the triggers
+      # permit — a claim about the two halves agreeing, which can only be
+      # asserted where both are. The database is the harder half to arrange, so
+      # it is asserted here rather than there; nothing in this package's own
+      # code refers to it, which `mix compile` in any other environment shows.
+      {:eh_surveys_tsa, path: "../eh_surveys_tsa", only: :test, env: :test, runtime: false},
       {:ecto_sql, "~> 3.13.0"},
       {:postgrex, "~> 0.21.0"},
       {:jason, "~> 1.4"},

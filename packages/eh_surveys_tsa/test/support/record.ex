@@ -52,9 +52,16 @@ defmodule EhSurveys.Tsa.TestRecord do
     def request(_der, _opts), do: {:error, :not_requested}
   end
 
-  @doc "A sealed record at `:timestamped` over a two-question consent form."
-  @spec sealed() :: Submission.t()
-  def sealed do
+  @doc """
+  The definition draft the record is made against.
+
+  Public because a store needs it: `EhSurveys.Postgres.TimestampedTest` stores
+  this record, and a record is pinned to a published version a store must
+  actually hold. Two definitions that had to agree would be two places to get
+  it wrong.
+  """
+  @spec definition() :: Definition.t()
+  def definition do
     {:ok, definition} =
       Definition.new(
         slug: "intake",
@@ -69,11 +76,25 @@ defmodule EhSurveys.Tsa.TestRecord do
         }
       )
 
-    # A single-question section warning and nothing else is this definition's
-    # concern; the warnings are accepted rather than asserted on, because the
-    # subject here is the record's bytes.
-    {:ok, published, _warnings} =
-      Definition.publish(definition, config: Config.resolve(timestamp_client: Client))
+    definition
+  end
+
+  @doc """
+  The configuration `publish/2` needs, which is a client and nothing else.
+
+  Public for the same reason `definition/0` is: a store publishing this
+  definition has to pass the same one.
+  """
+  @spec config() :: Config.t()
+  def config, do: Config.resolve(timestamp_client: Client)
+
+  @doc "A sealed record at `:timestamped` over a two-question consent form."
+  @spec sealed() :: Submission.t()
+  def sealed do
+    # `publish/2` warns that a terminal may be reached with a required question
+    # unanswered, which is true of this two-node graph and is not this
+    # fixture's subject; the warnings are accepted rather than asserted on.
+    {:ok, published, _warnings} = Definition.publish(definition(), config: config())
 
     {:ok, draft} =
       Draft.new(%{definition: published, questions: [understood(), sign()], ttl: {:hours, 2}})

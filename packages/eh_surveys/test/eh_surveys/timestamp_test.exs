@@ -46,6 +46,29 @@ defmodule EhSurveys.TimestampTest do
       assert DateTime.compare(timestamp.stamped_at, DateTime.utc_now()) != :gt
     end
 
+    test "normalises both moments, so a write returns what the next read returns" do
+      # A `timestamptz(6)` column answers with six fractional digits whatever
+      # went in, and `~U[...755Z] == ~U[...755000Z]` is false even though the
+      # two name the same instant. `EhSurveys.Store` promises a write returns
+      # what the next read returns, and this is what makes that true here —
+      # the same normalisation `EhSurveys.Store.Normalize.moment/2` applies to
+      # every other stored moment.
+      timestamp =
+        timestamp!(
+          gen_time: ~U[2026-09-10 08:00:00.755Z],
+          stamped_at: ~U[2026-09-10 08:00:02Z]
+        )
+
+      assert timestamp.gen_time == ~U[2026-09-10 08:00:00.755000Z]
+      assert timestamp.stamped_at == ~U[2026-09-10 08:00:02.000000Z]
+    end
+
+    test "shifts a moment in another zone to UTC rather than keeping the offset" do
+      {:ok, shifted} = DateTime.shift_zone(~U[2026-09-10 08:00:00.000000Z], "Etc/UTC")
+
+      assert timestamp!(gen_time: shifted).gen_time == ~U[2026-09-10 08:00:00.000000Z]
+    end
+
     test "refuses an empty archive on either side, which is ADR 0030's list as a rule" do
       assert {:error, errors} = Timestamp.new(attrs(anchors: []))
       assert errors == [anchors: {"must hold at least one DER certificate", []}]
