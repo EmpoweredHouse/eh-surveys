@@ -27,7 +27,9 @@ defmodule EhSurveys.Assurance do
   A level says what this library provides. It does not say who was present:
   no level answers "did this specific person draw this signature", because
   nothing collected here can. That is the host's identity process, which is
-  why `identity_method` is recorded with no default at `:signed` and above.
+  why `identity_method` is recorded with no default at **every** level:
+  `:signed` is where the argument bites hardest, not where the requirement
+  stops.
 
   ## Raising and lowering
 
