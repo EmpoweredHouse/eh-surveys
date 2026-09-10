@@ -55,8 +55,8 @@ id: `M35` is a phase-3 milestone and is listed among them.
 | `M26` | `Delta`, graph-aware | 6 | 3d | done | |
 | ~~`M27`~~ | ~~`Requirement` and `outstanding/3`~~ — an obligation schedule; `Policy` already answers staleness | — | — | **retired, ADR 0016** | |
 | ~~`M28`~~ | ~~`Session` as a supervised process~~ — moves into the kiosk example, `M31` | — | — | **retired, ADR 0016** | |
-| `M29` | **GATE** RFC 3161 spike, with an explicit go/no-go | 7 | 2d | **→ current** | |
-| `M30` | TSA client, providers, long-term re-stamping | 7 | 5d | todo | |
+| `M29` | **GATE** RFC 3161 spike, with an explicit go/no-go | 7 | 2d | done | |
+| `M30` | TSA client, providers, long-term re-stamping | 7 | 5d | **→ current** | |
 | `M31` | The four examples, wired into CI — incl. the kiosk session and the LiveView reference | 8 | 5d | todo | |
 | `M32` | The guide ladder | 8 | 2d | todo | |
 | `M33` | README, `LEGAL.md`, ADR set, `CONTRIBUTING.md` | 8 | 2d | todo | |
@@ -78,22 +78,30 @@ defects were fixed — including the `unknown`-collapses-to-`false` that
 them found by a unit test the corpus does not contain. 83 vectors are a floor,
 not a suite.
 
-**`M29`** — **ran, and is waiting on one decision.** The spike is
-`spikes/m29-rfc-3161/`: 66 tests, offline, no hex dependency, and its criteria
-were committed before any of its code existed. All seven are met. ADR 0030
-records the verdict as **`proposed`** and recommends **go**, with the seam
-falling at transport rather than at cryptography — a behaviour in the core for
-the HTTP round trip, the ASN.1 and the verification in the package — because
-the verification path came in at a thousand lines of documented `public_key`
-API and the request is bytes a host already knows how to post.
+**`M29`** — **held, and it moved a boundary rather than answering a
+question.** The spike is `spikes/m29-rfc-3161/`: 66 tests, offline, no hex
+dependency, and its criteria were committed in their own commit before any of
+its code existed — which is the only way that discipline can be shown rather
+than claimed. All seven are met. ADR 0030 records **go**, proposed by whoever
+ran the spike and accepted by the maintainer separately, because the
+undertaking is measured in decades.
 
-A *go* undertakes to verify these tokens for as long as the records are
-retained, which is measured in decades, so the ADR is accepted by the
-maintainer rather than by whoever ran the spike. Until it is, this row stays
-`→ current` and `M30` has not started.
+What it decided was not whether RFC 3161 works on the BEAM. Getting a token is
+a 69-byte `POST`; verifying one years later is a thousand lines of documented
+`public_key` API, with certificate validity judged at the token's own `genTime`
+and an archived chain the token does not carry. Those are not the same kind of
+thing, so the seam falls between them: the behaviour in the core, the
+cryptography in the package.
 
-The no-go branch stays real and stays written down: if the verdict goes the
-other way, `:timestamped` ships as a documented seam with an external-service
-adapter and the top rung of the ladder waits. ADR 0030 also records what a
-no-go would have shipped in this phase, so that branch is not left to be
-reconstructed later.
+It also showed the limit `M11` and `M13` showed in their own way. The hard
+half — a signer certificate that expired, and the same token refused under a
+wall-clock check — needed a fixture whose signer was valid for six seconds,
+because no public authority can hand you an already-expired one. And the single
+request that *was* made to a public authority found a real defect the whole
+green suite had hidden: every local certificate is RSA, and an EC public key
+without its curve makes `:public_key.verify/4` raise rather than return false.
+One independent implementation is not interoperability.
+
+The no-go branch was real throughout and is not discarded: ADR 0030 records
+what it would have shipped, and in which phase, so a later reader can see the
+verdict had somewhere to go.

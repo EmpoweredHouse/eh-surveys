@@ -1,6 +1,6 @@
 # M29 — The RFC 3161 spike, with an explicit go/no-go
 
-Phase: 7 · Estimate: 2d · Status: in-progress · Depends on: M11 and M20
+Phase: 7 · Estimate: 2d · Status: done · Depends on: M11 and M20
 
 > This file was a **reservation** until the work started, written the way
 > `M21`'s, `M22`'s and `M26`'s were: the constraints already settled were
@@ -347,11 +347,12 @@ misread. Any frozen artifact: the two specifications and the vector corpus.
 ## Decisions taken
 
 ADR 0030 records the verdict, the seven criteria as answered, the archival
-list and the two decisions the reservation reserved. **Its status is
-`proposed`**: a *go* commits this project to verifying RFC 3161 tokens for as
-long as the records it stamps are retained, and that is not a decision an
-implementer takes alone. Definition of done item 10 is the only one still
-open, and `M30` does not start before it closes.
+list and the two decisions the reservation reserved. The verdict is **go**, and
+it was **proposed by whoever ran the spike and accepted by the maintainer** —
+separately, because a *go* commits this project to verifying RFC 3161 tokens
+for as long as the records it stamps are retained, and that undertaking is not
+an implementer's to give. Definition of done item 10 is what that separation
+is, and closing it is what let `M30` start.
 
 The rest, including what the reviews changed:
 
