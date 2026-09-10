@@ -78,7 +78,9 @@ defmodule EhSurveys.QuestionTest do
       {:ok, question} = Question.new(@valid)
 
       refute Map.has_key?(question, :required)
-      assert Enum.sort(Map.keys(Map.from_struct(question))) == [:gate, :hint, :key, :label, :type]
+
+      assert Enum.sort(Map.keys(Map.from_struct(question))) ==
+               [:gate, :hint, :key, :label, :section, :type]
     end
 
     test "the three gates say it once, and blocking is the strongest" do
@@ -140,9 +142,26 @@ defmodule EhSurveys.QuestionTest do
 
       assert question.hint == "You may withdraw at any time."
 
-      # There is no sixth member to put a description in: §6.5 is frozen at
-      # gate, hint, label, options and type.
+      # There is no sixth payload member to put a description in: §6.5 is
+      # frozen at gate, hint, label, options and type.
       refute Map.has_key?(question, :description)
+    end
+  end
+
+  describe "the section a question is in" do
+    test "defaults to none, and takes the ordinal of one" do
+      assert {:ok, %Question{section: nil}} = Question.new(@valid)
+      assert {:ok, %Question{section: 0}} = Question.new(Map.put(@valid, :section, 0))
+      assert {:ok, %Question{section: 3}} = Question.new(Map.put(@valid, :section, 3))
+    end
+
+    test "must be an ordinal, because that is a section's identity" do
+      for given <- [-1, "0", 1.0, :about_you] do
+        assert {:error, [section: {message, []}]} =
+                 Question.new(Map.put(@valid, :section, given))
+
+        assert message =~ "ordinal of a section"
+      end
     end
   end
 end

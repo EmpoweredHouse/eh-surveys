@@ -257,7 +257,7 @@ defmodule EhSurveys.AuthoringTest do
       assert {:ok, published, []} = Authoring.publish_definition("intake", 1, opts)
       assert published.status == :published
       assert published.published_by == "staff_7"
-      assert String.starts_with?(published.checksum, "d2-sha256:")
+      assert String.starts_with?(published.checksum, "d3-sha256:")
     end
 
     test "returns the warnings the analyser produced, and they do not block" do

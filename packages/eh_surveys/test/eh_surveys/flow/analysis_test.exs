@@ -3,11 +3,11 @@ defmodule EhSurveys.Flow.AnalysisTest do
   alias EhSurveys.{Definition, FieldType, Flow, Question}
   alias EhSurveys.Flow.{Analysis, Render}
 
-  defp question(key, gate \\ :optional, type \\ %FieldType.Boolean{}) do
-    %Question{key: key, label: key, gate: gate, type: type}
+  defp question(key, gate \\ :optional, type \\ %FieldType.Boolean{}, section \\ nil) do
+    %Question{key: key, label: key, gate: gate, type: type, section: section}
   end
 
-  defp definition(questions, edges, entry \\ "a") do
+  defp definition(questions, edges, entry \\ "a", sections \\ []) do
     {:ok, definition} =
       Definition.new(
         slug: "survey",
@@ -16,10 +16,33 @@ defmodule EhSurveys.Flow.AnalysisTest do
         signature_required: :none,
         questions: questions,
         edges: edges,
-        entry: entry
+        entry: entry,
+        sections: sections
       )
 
     definition
+  end
+
+  # a -> [b -> c] -> d, with one declared section holding b and c. `:sections`
+  # overrides how many are declared and `:membership` which question is in
+  # which, so a test can break exactly one of the two.
+  defp paged(opts \\ []) do
+    membership = Keyword.get(opts, :membership, %{"b" => 0, "c" => 0})
+    declared = Keyword.get(opts, :sections, 1)
+
+    definition(
+      for key <- ~w(a b c d) do
+        question(key, :optional, %FieldType.Boolean{}, Map.get(membership, key))
+      end,
+      %{
+        "a" => [to_node("b")],
+        "b" => [to_node("c")],
+        "c" => [to_node("d")],
+        "d" => [terminal()]
+      },
+      "a",
+      List.duplicate(%EhSurveys.Section{title: "Together"}, declared)
+    )
   end
 
   defp terminal(name \\ "done"), do: %{target: {:terminal, name}}
@@ -224,6 +247,85 @@ defmodule EhSurveys.Flow.AnalysisTest do
         )
 
       assert {:error, [options: _]} = Definition.publish(d)
+    end
+  end
+
+  describe "sections" do
+    test "a question naming a section the definition does not declare is an error" do
+      d = paged(sections: 0)
+
+      assert %Analysis{errors: errors, graph: nil, report: nil} = Analysis.run(d)
+      assert for({:sections, {_message, opts}} <- errors, do: opts[:node]) == ["b", "c"]
+      assert [{_field, {message, opts}} | _rest] = errors
+      assert message =~ "declares"
+      assert opts[:section] == 0
+      assert opts[:declared] == 0
+
+      assert {:error, [sections: _, sections: _]} = Definition.publish(d)
+    end
+
+    test "a full page publishes with no warning about it" do
+      assert {:ok, _published, []} = Definition.publish(paged())
+    end
+
+    test "a section holding no questions at all is warned about, not silently ignored" do
+      d = paged(membership: %{}, sections: 1)
+
+      assert {:ok, _published, warnings} = Definition.publish(d)
+      assert [{message, opts}] = for({:sections, warning} <- warnings, do: warning)
+      assert message =~ "a page of one is what a node already is"
+      assert opts[:count] == 0
+    end
+
+    test "sections that are not a list are a content error, like edges" do
+      d = %{paged() | sections: %{}}
+
+      assert %Analysis{errors: [sections: {message, _opts}], graph: nil} = Analysis.run(d)
+      assert message =~ "ordered list"
+    end
+
+    test "a section holding fewer than two questions is a warning, not an error" do
+      d = paged(membership: %{"b" => 0})
+
+      assert {:ok, _published, warnings} = Definition.publish(d)
+      assert [sections: {message, opts}] = warnings
+      assert message =~ "a page of one is what a node already is"
+      assert opts[:section] == 0
+      assert opts[:count] == 1
+    end
+
+    test "a route entering a section after its first question is a warning" do
+      d =
+        definition(
+          [
+            question("a"),
+            question("b", :optional, %FieldType.Boolean{}, 0),
+            question("c", :optional, %FieldType.Boolean{}, 0)
+          ],
+          %{
+            "a" => [guarded(to_node("c"), ["eq", "a", false]), to_node("b")],
+            "b" => [to_node("c")],
+            "c" => [terminal()]
+          },
+          "a",
+          [%EhSurveys.Section{title: "Together"}]
+        )
+
+      # The guarded bypass out of `a` also earns §9.2's `unknown` warning, so
+      # the section warning is picked out rather than asserted alone.
+      assert {:ok, _published, warnings} = Definition.publish(d)
+      assert [{message, opts}] = for({:sections, warning} <- warnings, do: warning)
+      assert message =~ "from outside it"
+      assert opts[:node] == "a"
+      assert opts[:to] == "c"
+      assert opts[:head] == "b"
+    end
+
+    test "the rendering shows each node's section, so the grouping is inspectable" do
+      text = Render.text(Analysis.run(paged()))
+
+      assert text =~ "b (boolean, optional, section 0)"
+      assert text =~ "a (boolean, optional)\n"
     end
   end
 

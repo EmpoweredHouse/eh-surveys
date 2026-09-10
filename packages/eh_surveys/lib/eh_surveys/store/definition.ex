@@ -22,6 +22,11 @@ defmodule EhSurveys.Store.Definition do
       dependencies to record and would be stored unqueryable
     * an edge attribute this library does not know. A store that silently
       dropped one would lose part of a definition on the way in
+    * a question whose `section` names a section the definition does not
+      declare. `questions.section_position` is a foreign key into `sections`
+      in the PostgreSQL schema, and design §2.2 makes that integrity the reason
+      the schema is normalised — a store that is not PostgreSQL has to refuse
+      it too, or the two adapters disagree about what a definition is
     * **a field type it cannot read back.** `to_rows/2` loads every question's
       type from the rows it just built and compares it to the type it started
       from. A type whose `EhSurveys.FieldType.config/1` is not the inverse of
@@ -49,6 +54,7 @@ defmodule EhSurveys.Store.Definition do
   alias EhSurveys.Flow.Expr
   alias EhSurveys.Gate
   alias EhSurveys.Question
+  alias EhSurveys.Section
   alias EhSurveys.Store.Normalize
 
   @typedoc "One `question_options` row: which group it is in, and where in it."
@@ -63,10 +69,15 @@ defmodule EhSurveys.Store.Definition do
   One `questions` row, carrying its own ordered option groups. `config` holds
   the type's tail with the option groups taken out of it, and `options_present`
   keeps a type with no options distinct from one whose list is empty.
+
+  `section_position` is the ordinal of the `EhSurveys.Section` the question
+  shares a page with, or `nil`. It is the section's identity rather than a
+  second ordering: which question is asked when stays the graph's answer.
   """
   @type question_row :: %{
           key: String.t(),
           position: non_neg_integer(),
+          section_position: non_neg_integer() | nil,
           type: String.t(),
           label: String.t(),
           hint: String.t() | nil,
@@ -74,6 +85,17 @@ defmodule EhSurveys.Store.Definition do
           config: map(),
           options_present: boolean(),
           options: [option_row()]
+        }
+
+  @typedoc """
+  One `sections` row. `position` is the identity a question's
+  `section_position` names, so the rows of one definition carry `0..n-1` with
+  no gaps and `from_rows/2` refuses a set that does not.
+  """
+  @type section_row :: %{
+          position: non_neg_integer(),
+          title: String.t(),
+          description: String.t() | nil
         }
 
   @typedoc """
@@ -91,9 +113,7 @@ defmodule EhSurveys.Store.Definition do
         }
 
   @typedoc """
-  A whole definition as rows. `eh_surveys_sections` has no member here: the
-  core carries no sections, so the table stays empty and every question's
-  `section_position` is null until an authoring milestone introduces them.
+  A whole definition as rows.
   """
   @type t :: %{
           slug: String.t(),
@@ -108,6 +128,7 @@ defmodule EhSurveys.Store.Definition do
           published_at: DateTime.t() | nil,
           published_by: String.t() | nil,
           checksum: String.t() | nil,
+          sections: [section_row()],
           questions: [question_row()],
           edges: [edge_row()]
         }
@@ -127,7 +148,13 @@ defmodule EhSurveys.Store.Definition do
   def to_rows(%Definition{} = definition, opts) do
     loaders = Keyword.get(opts, :loaders, [])
 
-    with {:ok, questions} <- question_rows(definition, loaders),
+    with {:ok, sections} <- section_rows(definition),
+         {:ok, questions} <- question_rows(definition, loaders),
+         :ok <-
+           section_references(
+             for(row <- questions, do: {row.key, row.section_position}),
+             length(sections)
+           ),
          {:ok, edges} <- edge_rows(definition, MapSet.new(questions, & &1.key)),
          {:ok, validity_days} <- unit(definition.validity, :days, :validity),
          {:ok, retention_years} <- unit(definition.retention, :statutory, :retention),
@@ -146,6 +173,7 @@ defmodule EhSurveys.Store.Definition do
          published_at: published_at,
          published_by: definition.published_by,
          checksum: definition.checksum,
+         sections: sections,
          questions: questions,
          edges: edges
        }}
@@ -159,9 +187,9 @@ defmodule EhSurveys.Store.Definition do
   @doc """
   Rebuilds a definition from rows, or says why they do not describe one.
 
-  Row order does not matter: questions and options come back in their recorded
-  positions, and edges in theirs, because presentation order and edge ordinals
-  are part of the record (`canon-v1` §6.5.3, §6.6.1).
+  Row order does not matter: questions, options and sections come back in their
+  recorded positions, and edges in theirs, because presentation order and edge
+  ordinals are part of the record (`canon-v1` §6.5.3, §6.6.1).
 
   ## Options
 
@@ -182,7 +210,13 @@ defmodule EhSurveys.Store.Definition do
              :signature_required
            ),
          {:ok, status} <- Normalize.member(rows.status, [:draft, :published], :status),
+         {:ok, sections} <- sections_from_rows(rows.sections),
          {:ok, questions} <- questions_from_rows(rows.questions, loaders),
+         :ok <-
+           section_references(
+             for(question <- questions, do: {question.key, question.section}),
+             length(sections)
+           ),
          {:ok, edges} <- edges_from_rows(rows.edges) do
       Definition.new(
         slug: rows.slug,
@@ -194,7 +228,8 @@ defmodule EhSurveys.Store.Definition do
         retention: pack(:statutory, rows.retention_years),
         questions: questions,
         entry: rows.entry_key,
-        edges: edges
+        edges: edges,
+        sections: sections
       )
       |> republish(%{rows | status: status})
     end
@@ -292,6 +327,97 @@ defmodule EhSurveys.Store.Definition do
     end
   end
 
+  # --- sections --------------------------------------------------------------
+
+  defp section_rows(%Definition{sections: sections}) when is_list(sections) do
+    sections
+    |> Enum.with_index()
+    |> Normalize.collect(fn {section, position} -> section_row(section, position) end)
+  end
+
+  defp section_rows(%Definition{}) do
+    {:error, [sections: {"must be an ordered list of %{struct}", [struct: Section]}]}
+  end
+
+  defp section_row(%Section{} = section, position) do
+    case Section.validate(section) do
+      [] ->
+        {:ok, [%{position: position, title: section.title, description: section.description}]}
+
+      errors ->
+        {:error,
+         Enum.map(errors, fn {field, {message, opts}} ->
+           {field, {message, opts ++ [section: position]}}
+         end)}
+    end
+  end
+
+  defp section_row(other, position) do
+    {:error,
+     [
+       sections:
+         {"holds %{given} at %{section}, which is not a section",
+          [given: inspect(other), section: position]}
+     ]}
+  end
+
+  # The other half of the foreign key `questions.section_position` is in the
+  # PostgreSQL schema: a membership naming a section that is not there. It is
+  # checked in **both** directions, because a store handing back rows that
+  # `to_rows/2` would have refused has handed back something that is not a
+  # definition — and a published version is never analysed again, so nothing
+  # downstream would say so until a respondent could not open a fill.
+  #
+  # Anything that is not `nil` or an ordinal the definition declares is
+  # refused, negative and non-integer included. Those cannot come from
+  # `EhSurveys.Question.new/1`, and they can come from a hand-built struct or a
+  # store's own rows — where PostgreSQL would answer with a foreign-key
+  # violation or a type error rather than with one of this contract's four
+  # outcomes.
+  defp section_references(memberships, declared) do
+    errors =
+      for {key, position} <- memberships, not member_of?(position, declared) do
+        {key,
+         {"is in section %{section}, and this definition declares %{declared}",
+          [section: position, declared: declared]}}
+      end
+
+    if errors == [], do: :ok, else: {:error, errors}
+  end
+
+  defp member_of?(nil, _declared), do: true
+
+  defp member_of?(position, declared) when is_integer(position),
+    do: position >= 0 and position < declared
+
+  defp member_of?(_position, _declared), do: false
+
+  # Rebuilt as a list, so the ordinal a question names is the index it comes
+  # back at. A gap would silently renumber every section after it and move
+  # every question that named one, so it is refused rather than closed up.
+  defp sections_from_rows(rows) when is_list(rows) do
+    sorted = Enum.sort_by(rows, & &1.position)
+    positions = Enum.map(sorted, & &1.position)
+
+    if positions == Enum.to_list(0..(length(sorted) - 1)//1) do
+      Normalize.collect(sorted, fn row ->
+        case Section.new(%{title: row.title, description: row.description}) do
+          {:ok, section} -> {:ok, [section]}
+          {:error, errors} -> {:error, errors}
+        end
+      end)
+    else
+      {:error,
+       [
+         sections:
+           {"are stored at %{positions}, and a definition's sections are numbered from zero " <>
+              "with no gaps", [positions: positions]}
+       ]}
+    end
+  end
+
+  defp sections_from_rows(_rows), do: {:error, [sections: {"must be a list of stored rows", []}]}
+
   # --- questions, out --------------------------------------------------------
 
   defp question_rows(%Definition{questions: questions}, loaders) when is_list(questions) do
@@ -337,6 +463,7 @@ defmodule EhSurveys.Store.Definition do
        %{
          key: question.key,
          position: position,
+         section_position: question.section,
          type: name,
          label: question.label,
          hint: question.hint,
@@ -435,7 +562,8 @@ defmodule EhSurveys.Store.Definition do
                label: row.label,
                hint: row.hint,
                gate: gate,
-               type: type
+               type: type,
+               section: row.section_position
              }) do
           {:ok, question} -> {:ok, [question]}
           {:error, errors} -> {:error, errors}

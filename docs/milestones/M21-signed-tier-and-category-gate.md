@@ -1,6 +1,6 @@
 # M21 — The signed tier and the category gate
 
-Phase: 4 · Estimate: 3d · Status: todo · Depends on: M12 and M20
+Phase: 4 · Estimate: 3d · Status: in-progress · Depends on: M12 and M20
 
 > This file is a **reservation**, not a work order. It exists because one
 > decision was noticed during `M20`'s closing discussion and would otherwise be

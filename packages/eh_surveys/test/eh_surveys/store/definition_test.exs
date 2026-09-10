@@ -160,6 +160,7 @@ defmodule EhSurveys.Store.DefinitionTest do
   alias EhSurveys.Definition
   alias EhSurveys.FieldType
   alias EhSurveys.Question
+  alias EhSurveys.Section
   alias EhSurveys.Store.Conformance.Fixtures
   alias EhSurveys.Store.Definition, as: Rows
   alias EhSurveys.Store.DefinitionTest.BadGroup
@@ -281,6 +282,140 @@ defmodule EhSurveys.Store.DefinitionTest do
       assert is_nil(rows.validity_days)
       assert is_nil(rows.retention_years)
       assert {:ok, ^definition} = Rows.from_rows(rows, loaders())
+    end
+  end
+
+  describe "sections" do
+    test "become rows numbered from zero, and questions name one by its ordinal" do
+      rows = rows!(fixture())
+
+      assert Enum.map(rows.sections, &{&1.position, &1.title}) == [
+               {0, "About you"},
+               {1, "The visit"}
+             ]
+
+      assert Enum.find(rows.sections, &(&1.position == 1)).description == nil
+
+      membership =
+        for row <- rows.questions, not is_nil(row.section_position), into: %{} do
+          {row.key, row.section_position}
+        end
+
+      assert membership == Fixtures.membership()
+      assert question_row(rows, "consent").section_position == nil
+    end
+
+    test "come back as the list whose index each question named" do
+      {:ok, definition} = Rows.from_rows(rows!(fixture()), loaders())
+
+      assert definition.sections == Fixtures.sections()
+
+      assert Map.new(definition.questions, &{&1.key, &1.section}) ==
+               Map.new(fixture().questions, &{&1.key, &1.section})
+    end
+
+    test "refuse a question naming a section the definition does not declare" do
+      definition = fixture()
+
+      broken = %{
+        definition
+        | questions:
+            Enum.map(definition.questions, fn question ->
+              if question.key == "consent", do: %{question | section: 2}, else: question
+            end)
+      }
+
+      assert {:error, [{"consent", {message, opts}}]} = Rows.to_rows(broken, loaders())
+      assert message =~ "declares"
+      assert opts[:section] == 2
+      assert opts[:declared] == 2
+    end
+
+    test "refuse a membership that is not an ordinal of a declared section" do
+      definition = fixture()
+
+      for given <- [2, -1, "0", :first] do
+        broken = %{
+          definition
+          | questions:
+              Enum.map(definition.questions, fn question ->
+                if question.key == "consent", do: %{question | section: given}, else: question
+              end)
+        }
+
+        assert {:error, [{"consent", {message, opts}}]} = Rows.to_rows(broken, loaders())
+        assert message =~ "declares"
+        assert opts[:section] == given
+        assert opts[:declared] == 2
+      end
+    end
+
+    test "refuse stored rows whose membership names a section they do not carry" do
+      rows = rows!(fixture())
+
+      broken = %{
+        rows
+        | questions:
+            Enum.map(rows.questions, fn row ->
+              if row.key == "consent", do: %{row | section_position: 7}, else: row
+            end)
+      }
+
+      assert {:error, [{"consent", {message, opts}}]} = Rows.from_rows(broken, loaders())
+      assert message =~ "declares"
+      assert opts[:section] == 7
+    end
+
+    test "refuse a section that is not one" do
+      assert {:error, [sections: {message, opts}]} =
+               Rows.to_rows(%{fixture() | sections: [:about_you]}, loaders())
+
+      assert message =~ "not a section"
+      assert opts[:section] == 0
+    end
+
+    test "refuse a section whose title a renderer could not show" do
+      assert {:error, [title: {_message, opts}]} =
+               Rows.to_rows(%{fixture() | sections: [%Section{title: ""}]}, loaders())
+
+      assert opts[:section] == 0
+    end
+
+    test "refuse sections that are not a list" do
+      assert {:error, [sections: {message, _opts}]} =
+               Rows.to_rows(%{fixture() | sections: %{}}, loaders())
+
+      assert message =~ "ordered list"
+    end
+
+    test "refuse stored rows numbered with a gap, which would renumber every section after it" do
+      rows = rows!(fixture())
+
+      gapped = %{
+        rows
+        | sections: [
+            %{position: 0, title: "About you", description: nil},
+            %{position: 2, title: "The visit", description: nil}
+          ]
+      }
+
+      assert {:error, [sections: {message, opts}]} = Rows.from_rows(gapped, loaders())
+      assert message =~ "numbered from zero with no gaps"
+      assert opts[:positions] == [0, 2]
+    end
+
+    test "refuse stored rows whose title is not text" do
+      rows = rows!(fixture())
+      broken = %{rows | sections: [%{position: 0, title: nil, description: nil}]}
+
+      assert {:error, [title: _]} = Rows.from_rows(broken, loaders())
+    end
+
+    test "refuse stored rows that are not a list" do
+      assert {:error, [sections: {message, []}]} =
+               Rows.from_rows(%{rows!(fixture()) | sections: nil}, loaders())
+
+      assert message =~ "list of stored rows"
     end
   end
 

@@ -3,6 +3,9 @@ defmodule EhSurveys.DefinitionTest do
 
   alias EhSurveys.Config
   alias EhSurveys.Definition
+  alias EhSurveys.FieldType
+  alias EhSurveys.Question
+  alias EhSurveys.Section
 
   doctest Definition
 
@@ -555,7 +558,7 @@ defmodule EhSurveys.DefinitionTest do
       {:ok, draft} = Definition.new(@plain)
 
       assert Definition.checksum(draft) == Definition.checksum(draft)
-      assert ["d2", "sha256", digest] = String.split(Definition.checksum(draft), ["-", ":"])
+      assert ["d3", "sha256", digest] = String.split(Definition.checksum(draft), ["-", ":"])
       assert String.length(digest) == 64
       assert digest =~ ~r/^[0-9a-f]{64}$/
     end
@@ -571,7 +574,8 @@ defmodule EhSurveys.DefinitionTest do
         {:assurance, :sealed},
         {:signature_required, :electronic},
         {:validity, {:days, 30}},
-        {:retention, {:statutory, 7}}
+        {:retention, {:statutory, 7}},
+        {:sections, [%Section{title: "About you"}]}
       ]
 
       digests =
@@ -582,6 +586,17 @@ defmodule EhSurveys.DefinitionTest do
         end
 
       assert length(Enum.uniq(digests)) == length(changes)
+    end
+
+    test "covers which section a question is in, not only that sections exist" do
+      {:ok, question} =
+        Question.new(%{key: "a", label: "A", gate: :optional, type: %FieldType.Boolean{}})
+
+      {:ok, base} = Definition.new(@plain)
+      base = %{base | questions: [question], sections: [%Section{title: "About you"}]}
+      moved = %{base | questions: [%{question | section: 0}]}
+
+      refute Definition.checksum(base) == Definition.checksum(moved)
     end
 
     test "ignores the circumstances of publication, which are not the definition" do

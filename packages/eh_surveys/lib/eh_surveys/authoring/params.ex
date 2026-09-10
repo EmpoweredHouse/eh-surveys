@@ -32,6 +32,14 @@ defmodule EhSurveys.Authoring.Params do
   uses. So a host field type is authorable over this surface the moment its
   loader is passed in `:loaders`, with nothing else registered anywhere.
 
+  ## Sections are a list, and a question names one by its ordinal
+
+  `"sections"` is an ordered list of `{"title", "description"}`, and a
+  question's `"section"` is the index of the one it shares a page with — which
+  is the section's identity, because a section has no key (`EhSurveys.Section`).
+  A definition posted and then read back carries the same two members, so a
+  builder edits what it was given.
+
   ## Edges are the one shape JSON has no term for
 
   A guard is already a JSON array — `["eq", "consent", false]` — and needs no
@@ -45,15 +53,18 @@ defmodule EhSurveys.Authoring.Params do
   alias EhSurveys.FieldType.Loader
   alias EhSurveys.Gate
   alias EhSurveys.Question
+  alias EhSurveys.Section
   alias EhSurveys.Store.Normalize
 
   @typedoc "An error in the shape the rest of the library uses."
   @type error :: {atom() | String.t(), {String.t(), keyword()}}
 
   @definition_members ~w(slug kind assurance signature_required version validity retention
-    questions entry edges)
+    questions entry edges sections)
 
-  @question_members ~w(key label hint gate type config)
+  @question_members ~w(key label hint gate type config section)
+
+  @section_members ~w(title description)
 
   @edge_members ~w(guard target)
 
@@ -138,7 +149,8 @@ defmodule EhSurveys.Authoring.Params do
         {:retention, retention(attrs)},
         {:questions, questions(attrs, opts)},
         {:entry, entry(attrs)},
-        {:edges, edges(attrs)}
+        {:edges, edges(attrs)},
+        {:sections, sections(attrs)}
       ])
     end
   end
@@ -176,7 +188,8 @@ defmodule EhSurveys.Authoring.Params do
              {:label, required_string(attrs, "label")},
              {:hint, optional_string(attrs, "hint")},
              {:gate, gate(attrs)},
-             {:type, field_type(attrs, opts)}
+             {:type, field_type(attrs, opts)},
+             {:section, section(attrs)}
            ]) do
       Question.new(Map.new(built))
     end
@@ -318,6 +331,51 @@ defmodule EhSurveys.Authoring.Params do
       {:ok, _other} -> {:error, [{key(name), {"must be a positive integer, or null", []}}]}
       :error -> {:ok, :absent}
     end
+  end
+
+  # An ordinal, and `null` is a question in no section — which is the default
+  # and is a real answer rather than an omission, the same way `validity` is.
+  defp section(attrs) do
+    case fetch(attrs, "section") do
+      {:ok, nil} -> {:ok, nil}
+      {:ok, value} when is_integer(value) and value >= 0 -> {:ok, value}
+      {:ok, _other} -> {:error, [section: {"must be a section's ordinal, or null", []}]}
+      :error -> {:ok, :absent}
+    end
+  end
+
+  defp sections(attrs) do
+    case fetch(attrs, "sections") do
+      {:ok, list} when is_list(list) -> section_list(list)
+      {:ok, _other} -> {:error, [sections: {"must be an ordered list of sections", []}]}
+      :error -> {:ok, :absent}
+    end
+  end
+
+  defp section_list(list) do
+    results = Enum.map(list, &built_section/1)
+    errors = for {:error, errors} <- results, error <- errors, do: error
+
+    if errors == [],
+      do: {:ok, for({:ok, section} <- results, do: section)},
+      else: {:error, errors}
+  end
+
+  defp built_section(%Section{} = section), do: {:ok, section}
+
+  defp built_section(attrs) when is_map(attrs) and not is_struct(attrs) do
+    with :ok <- members(attrs, @section_members, :sections),
+         {:ok, built} <-
+           collect([
+             {:title, required_string(attrs, "title")},
+             {:description, optional_string(attrs, "description")}
+           ]) do
+      Section.new(Map.new(built))
+    end
+  end
+
+  defp built_section(_attrs) do
+    {:error, [sections: {"must each be a map of attributes", []}]}
   end
 
   defp entry(attrs) do

@@ -266,16 +266,31 @@ defmodule EhSurveys.Postgres.Store do
     ]
   end
 
+  # Sections go in before questions and come out after them, because
+  # `questions.section_position` is a foreign key into them. Both directions
+  # run through the same statements as everything else, so the content trigger
+  # sees an ordinary write of an unpublished definition rather than a special
+  # case it would refuse.
   defp write_content(ctx, id, rows) do
     insert_many(
       ctx,
+      "sections",
+      ~w(definition_id position title description),
+      Enum.map(rows.sections, fn section ->
+        [id, section.position, section.title, section.description]
+      end)
+    )
+
+    insert_many(
+      ctx,
       "questions",
-      ~w(definition_id key position type label hint gate config options_present),
+      ~w(definition_id key position section_position type label hint gate config options_present),
       Enum.map(rows.questions, fn question ->
         [
           id,
           question.key,
           question.position,
+          question.section_position,
           question.type,
           question.label,
           question.hint,
@@ -323,7 +338,7 @@ defmodule EhSurveys.Postgres.Store do
 
   @spec delete_content(map(), integer()) :: :ok
   defp delete_content(ctx, id) do
-    Enum.each(~w(flow_edge_deps flow_edges question_options questions), fn name ->
+    Enum.each(~w(flow_edge_deps flow_edges question_options questions sections), fn name ->
       _deleted = query!(ctx, "DELETE FROM #{table(ctx, name)} WHERE definition_id = $1", [id])
     end)
   end
@@ -363,6 +378,7 @@ defmodule EhSurveys.Postgres.Store do
         published_at: fields["published_at"],
         published_by: fields["published_by"],
         checksum: fields["checksum"],
+        sections: read_sections(ctx, id),
         questions: read_questions(ctx, id),
         edges: read_edges(ctx, id)
       }
@@ -371,6 +387,18 @@ defmodule EhSurveys.Postgres.Store do
       {:ok, definition} -> definition
       {:error, errors} -> rollback({:validation, errors})
     end
+  end
+
+  defp read_sections(ctx, id) do
+    query!(
+      ctx,
+      "SELECT position, title, description FROM #{table(ctx, "sections")}
+        WHERE definition_id = $1 ORDER BY position",
+      [id]
+    ).rows
+    |> Enum.map(fn [position, title, description] ->
+      %{position: position, title: title, description: description}
+    end)
   end
 
   defp read_questions(ctx, id) do
@@ -387,14 +415,26 @@ defmodule EhSurveys.Postgres.Store do
 
     query!(
       ctx,
-      "SELECT key, position, type, label, hint, gate, config::text, options_present
+      "SELECT key, position, section_position, type, label, hint, gate, config::text,
+          options_present
         FROM #{table(ctx, "questions")} WHERE definition_id = $1 ORDER BY position",
       [id]
     ).rows
-    |> Enum.map(fn [key, position, type, label, hint, gate, config, options_present] ->
+    |> Enum.map(fn [
+                     key,
+                     position,
+                     section_position,
+                     type,
+                     label,
+                     hint,
+                     gate,
+                     config,
+                     options_present
+                   ] ->
       %{
         key: key,
         position: position,
+        section_position: section_position,
         type: type,
         label: label,
         hint: hint,

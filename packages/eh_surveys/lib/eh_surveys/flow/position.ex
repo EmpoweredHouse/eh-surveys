@@ -16,6 +16,26 @@ defmodule EhSurveys.Flow.Position do
   at the first reached node with no recorded outcome, and `next` says which one
   it is.
 
+  ## `next` is one question and `page` is every question being asked
+
+  §10.1 gives this library the sequence of nodes and leaves how many a renderer
+  shows at once to the renderer — but which of them *may* be shown together is
+  the definition's, through `EhSurveys.Section`. So `next` names the node the
+  walk stopped at, which is what a medium presenting one question at a time
+  wants, and `page` is every question being asked with it, in traversal order.
+
+  `page` is `[]` at a terminal, `[key]` for a node in no section, and the whole
+  run of a section otherwise — from wherever the route entered it, which is why
+  it is computed while walking rather than looked up. A compiled graph makes
+  the run unguarded, so no answer can shorten it and every question on it is
+  genuinely being asked. `section` is that section's ordinal, and `nil`
+  whenever the page is one unsectioned question or empty.
+
+  The path is untouched by all of this. §10.2 says the choice "does not change
+  the path", and §10.3 says a renderer showing several nodes at once must still
+  record them in traversal order — which is what recording them from the walk
+  rather than from the screen gives, for nothing.
+
   ## There is no cursor
 
   `steps` is recomputed from the entry on every call, never accumulated. That
@@ -41,9 +61,9 @@ defmodule EhSurveys.Flow.Position do
   alias EhSurveys.Flow.Step
   alias EhSurveys.Flow.Traversal
 
-  @enforce_keys [:steps, :next, :answers]
+  @enforce_keys [:steps, :next, :answers, :page, :section]
 
-  defstruct [:steps, :next, :answers]
+  defstruct [:steps, :next, :answers, :page, :section]
 
   @typedoc """
   The node being asked now, or the terminal the traversal reached.
@@ -56,6 +76,8 @@ defmodule EhSurveys.Flow.Position do
   @type t :: %__MODULE__{
           steps: [Step.t()],
           next: next(),
+          page: [String.t()],
+          section: non_neg_integer() | nil,
           answers: %{optional(String.t()) => term()}
         }
 
@@ -92,6 +114,48 @@ defmodule EhSurveys.Flow.Position do
   @spec question(t()) :: String.t() | nil
   def question(%__MODULE__{next: {:question, key}}), do: key
   def question(%__MODULE__{next: {:terminal, _name}}), do: nil
+
+  @doc """
+  Every question being asked now, in traversal order.
+
+  `[]` once a terminal has been reached. One key where the node being asked is
+  in no section, and the whole remaining run of the section otherwise —
+  `question/1` is the first of them.
+
+  ## Examples
+
+      iex> alias EhSurveys.Flow
+      iex> {:ok, graph} = Flow.compile(%{entry: "a", nodes: %{
+      ...>   "a" => %{section: 0, edges: [%{target: {:node, "b"}}]},
+      ...>   "b" => %{section: 0, edges: [%{target: {:terminal, "done"}}]}}})
+      iex> {:ok, position} = Flow.advance(graph, %{}, %{})
+      iex> Flow.Position.page(position)
+      ["a", "b"]
+
+  """
+  @spec page(t()) :: [String.t()]
+  def page(%__MODULE__{page: page}), do: page
+
+  @doc """
+  The section the page belongs to, or `nil` when the node being asked is in
+  none.
+
+  It is the section's **ordinal**, which is its identity
+  (`EhSurveys.Section`); the title is not in the graph, because no text a
+  respondent reads is.
+
+  ## Examples
+
+      iex> alias EhSurveys.Flow
+      iex> {:ok, graph} = Flow.compile(%{entry: "a", nodes: %{
+      ...>   "a" => %{section: 2, edges: [%{target: {:terminal, "done"}}]}}})
+      iex> {:ok, position} = Flow.advance(graph, %{}, %{})
+      iex> Flow.Position.section(position)
+      2
+
+  """
+  @spec section(t()) :: non_neg_integer() | nil
+  def section(%__MODULE__{section: section}), do: section
 
   @doc """
   The terminal reached, or `nil` while the fill is still being asked.

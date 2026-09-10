@@ -202,9 +202,11 @@ nor a role setting that disables these guards.
   definition is rejected; canonical bytes are never a reconstruction shortcut.
 - `drafts.lock_version` carries the optimistic-write token; expiry remains a
   column, and `delete_expired_drafts/2` is the sweep a host schedules itself.
-  `sections` stays empty and every `questions.section_position` is null until an
-  authoring milestone introduces sections; they are presentation, not graph
-  nodes. `submission_ink.captured_with` is null for the same kind of reason: it
+  `sections` and `questions.section_position` carry the page grouping M36
+  introduced: a section is written and read with the questions it groups, its
+  ordinal is the identity a question names, and none of it reaches a record —
+  the payload is frozen and a section's title is not one of its members.
+  `submission_ink.captured_with` is still null, and for a related reason: it
   describes the equipment, `canon-v1` §6.7 keeps it out of the payload, and the
   record struct has no field for it to be read back into.
 

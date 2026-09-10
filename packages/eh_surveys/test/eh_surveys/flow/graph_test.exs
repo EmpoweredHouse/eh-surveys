@@ -323,7 +323,8 @@ defmodule EhSurveys.Flow.GraphTest do
                edges: [%{target: {:terminal, "done"}}],
                type: nil,
                options: nil,
-               gate: nil
+               gate: nil,
+               section: nil
              }
     end
 
@@ -362,9 +363,146 @@ defmodule EhSurveys.Flow.GraphTest do
     end
   end
 
+  describe "a section is an unguarded segment" do
+    test "compiles a run held together by single unguarded edges" do
+      assert {:ok, graph} = compile(page())
+
+      assert Graph.members(graph, 0) == ["b", "c", "d"]
+      assert Graph.chain(graph, "b") == ["b", "c", "d"]
+      assert Graph.chain(graph, "c") == ["c", "d"]
+      assert Graph.chain(graph, "d") == ["d"]
+      assert Graph.head(graph, 0) == "b"
+    end
+
+    test "refuses a member that reaches the next one through a guard" do
+      nodes =
+        page()
+        |> put_in([:nodes, "c", :type], "boolean")
+        |> put_in([:nodes, "c", :edges], [
+          %{guard: ["eq", "c", true], target: {:node, "d"}},
+          %{target: {:node, "d"}}
+        ])
+
+      assert {:error, [sections: {message, opts}]} = compile(nodes)
+      assert message =~ "not by one unguarded edge"
+      assert opts[:node] == "c"
+      assert opts[:section] == 0
+      assert opts[:reached] == ["d"]
+    end
+
+    test "refuses a member whose one edge into the section carries a guard" do
+      nodes =
+        page()
+        |> put_in([:nodes, "b", :type], "boolean")
+        |> put_in([:nodes, "b", :edges], [%{guard: ["eq", "b", true], target: {:node, "c"}}])
+
+      # The totality rule (§3.2.4) fires first, and reports the same node: a
+      # guarded last edge is not a graph at all, so there is no section to
+      # describe yet.
+      assert {:error, errors} = compile(nodes)
+      assert Keyword.keys(errors) == [:edges]
+    end
+
+    test "refuses a section split into two runs" do
+      nodes = put_in(page(), [:nodes, "c", :section], nil)
+
+      assert {:error, [sections: {message, opts}]} = compile(nodes)
+      assert message =~ "is not one run"
+      assert opts[:section] == 0
+      assert opts[:nodes] == ["b", "d"]
+    end
+
+    test "refuses a run interrupted by a question outside the section" do
+      nodes = %{
+        entry: "a",
+        nodes: %{
+          "a" => %{edges: [%{target: {:node, "b"}}]},
+          "b" => %{section: 0, edges: [%{target: {:node, "c"}}]},
+          "c" => %{section: 0, edges: [%{target: {:node, "detour"}}]},
+          "detour" => %{edges: [%{target: {:node, "d"}}]},
+          "d" => %{section: 0, edges: [%{target: {:terminal, "done"}}]}
+        }
+      }
+
+      assert {:error, [sections: {message, opts}]} = compile(nodes)
+      assert message =~ "is not one run"
+      assert opts[:nodes] == ["b", "d"]
+    end
+
+    test "reports each section's own defect, rather than one kind for the whole graph" do
+      nodes = %{
+        entry: "a",
+        nodes: %{
+          "a" => %{
+            section: 0,
+            type: "boolean",
+            edges: [
+              %{guard: ["eq", "a", true], target: {:node, "b"}},
+              %{target: {:node, "b"}}
+            ]
+          },
+          "b" => %{section: 0, edges: [%{target: {:node, "c"}}]},
+          "c" => %{section: 1, edges: [%{target: {:node, "d"}}]},
+          "d" => %{edges: [%{target: {:node, "e"}}]},
+          "e" => %{section: 1, edges: [%{target: {:terminal, "done"}}]}
+        }
+      }
+
+      assert {:error, [{:sections, {broken, first}}, {:sections, {split, second}}]} =
+               compile(nodes)
+
+      assert broken =~ "not by one unguarded edge"
+      assert first[:section] == 0
+      assert split =~ "is not one run"
+      assert second[:section] == 1
+    end
+
+    test "permits two sections beside each other" do
+      nodes =
+        page()
+        |> put_in([:nodes, "d", :section], 1)
+        |> put_in([:nodes, "e", :section], 1)
+
+      assert {:ok, graph} = compile(nodes)
+      assert Graph.members(graph, 0) == ["b", "c"]
+      assert Graph.members(graph, 1) == ["d", "e"]
+    end
+
+    test "refuses a section that is not an ordinal" do
+      assert {:error, [section: {message, opts}]} =
+               compile(put_in(page(), [:nodes, "b", :section], "about_you"))
+
+      assert message =~ "an ordinal"
+      assert opts[:node] == "b"
+    end
+
+    test "leaves a graph with no sections alone" do
+      {:ok, graph} = compile(linear())
+
+      assert Graph.members(graph, 0) == []
+      assert Graph.head(graph, 0) == nil
+      assert Graph.chain(graph, "a") == ["a"]
+      assert Graph.chain(graph, "not_a_node") == []
+    end
+  end
+
   test "malformed top-level graph attributes return errors" do
     for attrs <- [nil, ["edges"], %URI{}] do
       assert {:error, [graph: _]} = EhSurveys.Flow.compile(attrs)
     end
+  end
+
+  # a -> [b -> c -> d] -> e, with the three middle nodes on one page.
+  defp page do
+    %{
+      entry: "a",
+      nodes: %{
+        "a" => %{edges: [%{target: {:node, "b"}}]},
+        "b" => %{section: 0, edges: [%{target: {:node, "c"}}]},
+        "c" => %{section: 0, edges: [%{target: {:node, "d"}}]},
+        "d" => %{section: 0, edges: [%{target: {:node, "e"}}]},
+        "e" => %{edges: [%{target: {:terminal, "done"}}]}
+      }
+    }
   end
 end

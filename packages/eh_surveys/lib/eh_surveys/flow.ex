@@ -39,6 +39,13 @@ defmodule EhSurveys.Flow do
   the whole form; the path records the nodes presented in traversal order
   whatever the screen did (§10.3).
 
+  What it does say is which nodes a renderer *may* show together, because
+  §10.2 lets it show "a whole page of nodes whose presentation grouping
+  matches" and the grouping has to come from the definition rather than from
+  the renderer. `EhSurveys.Section` is that grouping and `advance/3` reports
+  it: the page is in `EhSurveys.Flow.Position`, the path is not affected by it,
+  and `traverse/3` does not know it exists.
+
   ## Examples
 
       iex> alias EhSurveys.Flow
@@ -263,7 +270,40 @@ defmodule EhSurveys.Flow do
   end
 
   defp position(graph, path, next, recorded) do
-    %Position{steps: Enum.reverse(path), next: next, answers: prune(graph, recorded)}
+    {page, section} = page(graph, path, next)
+
+    %Position{
+      steps: Enum.reverse(path),
+      next: next,
+      page: page,
+      section: section,
+      answers: prune(graph, recorded)
+    }
+  end
+
+  # The page is the whole run of the node's section, from wherever this route
+  # entered it — so a respondent who has answered the second of three
+  # questions is still being asked all three, rather than the two the walk has
+  # left to reach. The members already behind come off the path, which is the
+  # only record of where the route came in; the members still ahead are the
+  # section's chain, which a compiled graph guarantees is unguarded and
+  # therefore does not depend on an answer.
+  defp page(_graph, _path, {:terminal, _name}), do: {[], nil}
+
+  defp page(graph, path, {:question, key}) do
+    case Map.fetch!(graph.nodes, key) do
+      %Node{section: nil} ->
+        {[key], nil}
+
+      %Node{section: section} ->
+        behind =
+          path
+          |> Enum.take_while(&(Map.fetch!(graph.nodes, &1.question).section == section))
+          |> Enum.reverse()
+          |> Enum.map(& &1.question)
+
+        {behind ++ Graph.chain(graph, key), section}
+    end
   end
 
   defp missing_answer(%Node{key: key, type: type}, :answered, answers)

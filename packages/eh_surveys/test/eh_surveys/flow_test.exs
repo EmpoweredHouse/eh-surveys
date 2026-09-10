@@ -39,6 +39,23 @@ defmodule EhSurveys.FlowTest do
 
   defp keys(traversal), do: Enum.map(traversal.path, & &1.question)
 
+  # a -> [b -> c -> d] -> e. `sections: false` is the same graph with the page
+  # taken out of it, which is what the path comparison needs.
+  defp paged(opts \\ []) do
+    section = if Keyword.get(opts, :sections, true), do: 0, else: nil
+
+    graph!(%{
+      entry: "a",
+      nodes: %{
+        "a" => %{type: "text", edges: [%{target: {:node, "b"}}]},
+        "b" => %{type: "text", section: section, edges: [%{target: {:node, "c"}}]},
+        "c" => %{type: "text", section: section, edges: [%{target: {:node, "d"}}]},
+        "d" => %{type: "text", section: section, edges: [%{target: {:node, "e"}}]},
+        "e" => %{type: "text", edges: [%{target: {:terminal, "done"}}]}
+      }
+    })
+  end
+
   describe "the path" do
     test "holds the nodes presented, in the order they were presented" do
       traversal =
@@ -361,6 +378,103 @@ defmodule EhSurveys.FlowTest do
 
       assert Submission.verify(submission) == :ok
       assert Submission.answers(submission) == traversal.answers
+    end
+  end
+
+  describe "the page advance/3 reports" do
+    test "is one key for a node in no section, and empty at a terminal" do
+      graph = screener()
+
+      {:ok, position} = Flow.advance(graph, %{}, %{})
+      assert Flow.Position.page(position) == ["is_adult"]
+      assert Flow.Position.section(position) == nil
+      assert Flow.Position.question(position) == "is_adult"
+
+      {:ok, position} = Flow.advance(graph, %{"is_adult" => true, "consent" => true}, %{})
+      assert Flow.Position.page(position) == []
+      assert Flow.Position.section(position) == nil
+      assert Flow.Position.question(position) == nil
+    end
+
+    test "is the whole run of a section, from the entry onward" do
+      {:ok, position} = Flow.advance(paged(), %{}, %{})
+
+      assert position.next == {:question, "a"}
+      assert position.page == ["a"]
+
+      {:ok, position} = Flow.advance(paged(), %{"a" => "x"}, %{})
+
+      assert position.next == {:question, "b"}
+      assert position.page == ["b", "c", "d"]
+      assert position.section == 0
+    end
+
+    test "keeps the members already behind it, so the page does not shrink as it is filled" do
+      answers = %{"a" => "x", "b" => "y"}
+
+      {:ok, position} = Flow.advance(paged(), answers, %{})
+
+      assert position.next == {:question, "c"}
+      assert Enum.map(position.steps, & &1.question) == ["a", "b"]
+      assert position.page == ["b", "c", "d"]
+
+      {:ok, position} = Flow.advance(paged(), Map.put(answers, "c", "z"), %{})
+
+      assert position.next == {:question, "d"}
+      assert position.page == ["b", "c", "d"]
+    end
+
+    test "is the rest of the page when a question of it is answered out of order" do
+      {:ok, position} = Flow.advance(paged(), %{"a" => "x", "c" => "z"}, %{})
+
+      assert position.next == {:question, "b"}
+      assert position.page == ["b", "c", "d"]
+    end
+
+    test "moves on once every question of the page carries an outcome" do
+      {:ok, position} =
+        Flow.advance(paged(), %{"a" => "x", "b" => "y", "c" => "z", "d" => "w"}, %{})
+
+      assert position.next == {:question, "e"}
+      assert position.page == ["e"]
+      assert position.section == nil
+    end
+
+    test "is not affected by a route that enters the section in the middle" do
+      graph =
+        graph!(%{
+          entry: "a",
+          nodes: %{
+            "a" => %{
+              type: "boolean",
+              edges: [
+                %{guard: ["eq", "a", false], target: {:node, "c"}},
+                %{target: {:node, "b"}}
+              ]
+            },
+            "b" => %{section: 0, type: "text", edges: [%{target: {:node, "c"}}]},
+            "c" => %{section: 0, type: "text", edges: [%{target: {:node, "d"}}]},
+            "d" => %{section: 0, type: "text", edges: [%{target: {:terminal, "done"}}]}
+          }
+        })
+
+      {:ok, whole} = Flow.advance(graph, %{"a" => true}, %{})
+      assert whole.page == ["b", "c", "d"]
+
+      {:ok, part} = Flow.advance(graph, %{"a" => false}, %{})
+      assert part.page == ["c", "d"]
+    end
+
+    test "leaves the path exactly as a fill with no sections produces it" do
+      answers = %{"a" => "x", "b" => "y", "c" => "z", "d" => "w", "e" => "v"}
+
+      paged = traverse!(paged(), answers)
+      plain = traverse!(paged(sections: false), answers)
+
+      assert keys(paged) == ["a", "b", "c", "d", "e"]
+      assert keys(paged) == keys(plain)
+      assert paged.answers == plain.answers
+      assert paged.terminal == plain.terminal
     end
   end
 

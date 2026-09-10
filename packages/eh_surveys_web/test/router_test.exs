@@ -64,6 +64,21 @@ defmodule EhSurveys.Web.RouterTest do
     request(mount, method, path, body, [{"x-actor", "subject"}])
   end
 
+  # terms -> colour -> sign is an unguarded run, so the three can share a page.
+  # `consent` cannot: its guarded edge is what decides whether the rest is
+  # reached at all.
+  defp paged_body do
+    body = definition_body()
+
+    Map.merge(body, %{
+      "sections" => [%{"title" => "The form", "description" => "All three at once."}],
+      "questions" =>
+        Enum.map(body["questions"], fn question ->
+          if question["key"] == "consent", do: question, else: Map.put(question, "section", 0)
+        end)
+    })
+  end
+
   describe "authoring" do
     test "creates a draft and reads it back as the document that was sent", %{mount: mount} do
       assert %{status: 201, body: body} =
@@ -101,7 +116,7 @@ defmodule EhSurveys.Web.RouterTest do
       # The round trip is the point: a builder edits what it was handed.
       round_tripped =
         first
-        |> Map.take(~w(slug kind assurance signature_required entry questions edges))
+        |> Map.take(~w(slug kind assurance signature_required entry questions edges sections))
         |> Map.put("slug", "intake_two")
 
       assert %{status: 201, body: second} = request(mount, :post, "/definitions", round_tripped)
@@ -128,7 +143,7 @@ defmodule EhSurveys.Web.RouterTest do
                request(mount, :post, "/definitions/intake/1/publish")
 
       assert body["definition"]["status"] == "published"
-      assert String.starts_with?(body["definition"]["checksum"], "d2-sha256:")
+      assert String.starts_with?(body["definition"]["checksum"], "d3-sha256:")
       assert body["definition"]["published_by"] == "staff_7"
       assert body["warnings"] == []
     end
@@ -166,6 +181,121 @@ defmodule EhSurveys.Web.RouterTest do
 
       assert %{status: 409, body: body} = request(mount, :delete, "/definitions/intake/1")
       assert body == %{"error" => "conflict", "reason" => "published_definition"}
+    end
+  end
+
+  describe "sections" do
+    test "author a section and read it back unchanged", %{mount: mount} do
+      %{status: 201, body: body} = request(mount, :post, "/definitions", paged_body())
+
+      assert body["sections"] == [
+               %{"title" => "The form", "description" => "All three at once."}
+             ]
+
+      assert Map.new(body["questions"], &{&1["key"], &1["section"]}) == %{
+               "consent" => nil,
+               "terms" => 0,
+               "colour" => 0,
+               "sign" => 0
+             }
+
+      # What came back is what a second POST accepts, sections and all.
+      round_tripped =
+        body
+        |> Map.take(~w(kind assurance signature_required entry questions edges sections))
+        |> Map.put("slug", "intake_two")
+
+      assert %{status: 201, body: again} =
+               request(mount, :post, "/definitions", round_tripped)
+
+      assert Map.delete(again, "slug") == Map.delete(body, "slug")
+    end
+
+    test "a descriptor carries the whole page and the section's text", %{mount: mount} do
+      %{status: 201} = request(mount, :post, "/definitions", paged_body())
+      %{status: 200} = request(mount, :post, "/definitions/intake/1/publish")
+
+      %{status: 201, body: body} = as_subject(mount, :post, "/definitions/intake/fills", %{})
+
+      assert Enum.map(body["questions"], & &1["key"]) == ["consent"]
+      assert body["section"] == nil
+
+      %{status: 200, body: body} =
+        as_subject(mount, :post, "/fills/#{body["draft_id"]}/answers", %{
+          "question" => "consent",
+          "value" => true
+        })
+
+      assert Enum.map(body["questions"], & &1["key"]) == ["terms", "colour", "sign"]
+
+      assert body["section"] == %{
+               "position" => 0,
+               "title" => "The form",
+               "description" => "All three at once."
+             }
+
+      assert Enum.map(body["actions"], & &1["question"]) == [
+               "terms",
+               "colour",
+               "colour",
+               "colour",
+               "sign",
+               "sign",
+               "sign"
+             ]
+    end
+
+    test "a question in a section nobody declared is a validation error", %{mount: mount} do
+      body = Map.delete(paged_body(), "sections")
+
+      assert %{status: 422, body: %{"error" => "validation", "errors" => errors}} =
+               request(mount, :post, "/definitions", body)
+
+      # Keyed by the question, because that is the input at fault and it is
+      # where a builder would show it.
+      assert Enum.map(errors, & &1["field"]) == ["terms", "colour", "sign"]
+      assert hd(errors)["params"] == %{"section" => 0, "declared" => 0}
+    end
+
+    test "a page's questions may be answered in any order", %{mount: mount} do
+      %{status: 201} = request(mount, :post, "/definitions", paged_body())
+      %{status: 200} = request(mount, :post, "/definitions/intake/1/publish")
+
+      %{status: 201, body: %{"draft_id" => draft}} =
+        as_subject(mount, :post, "/definitions/intake/fills", %{})
+
+      %{status: 200} =
+        as_subject(mount, :post, "/fills/#{draft}/answers", %{
+          "question" => "consent",
+          "value" => true
+        })
+
+      %{status: 200} =
+        as_subject(mount, :post, "/fills/#{draft}/answers", %{
+          "question" => "colour",
+          "value" => "red"
+        })
+
+      %{status: 200} =
+        as_subject(mount, :post, "/fills/#{draft}/signatures", %{
+          "question" => "sign",
+          "ink" => ink()
+        })
+
+      %{status: 200, body: body} =
+        as_subject(mount, :post, "/fills/#{draft}/outcomes", %{
+          "question" => "terms",
+          "outcome" => "presented"
+        })
+
+      assert body["status"] == "complete"
+
+      assert Enum.map(body["path"], & &1["question"]) == [
+               "consent",
+               "terms",
+               "colour",
+               "sign"
+             ]
     end
   end
 

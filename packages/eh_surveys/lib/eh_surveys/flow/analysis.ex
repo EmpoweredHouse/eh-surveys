@@ -16,6 +16,14 @@ defmodule EhSurveys.Flow.Analysis do
 
   A failed structural analysis has no report or compiled graph. Questions are
   authoritative for type, options and gate; edge data cannot override them.
+
+  Sections are analysed here too, and only the referential half is: a question
+  naming a section the definition does not declare is an error here, and
+  whether a section's members can share a page at all is
+  `EhSurveys.Flow.Graph`'s, which is where the edges are. Two things about a
+  section that an author may legitimately intend are warnings, in §9.2's
+  reading: a section holding fewer than two questions, and one a route can
+  enter other than at its first question.
   """
 
   alias EhSurveys.Definition
@@ -25,6 +33,7 @@ defmodule EhSurveys.Flow.Analysis do
   alias EhSurveys.Flow.Expr
   alias EhSurveys.Flow.Graph
   alias EhSurveys.Question
+  alias EhSurveys.Section
 
   defstruct errors: [], warnings: [], report: nil, graph: nil
 
@@ -47,7 +56,8 @@ defmodule EhSurveys.Flow.Analysis do
   def run(%Definition{} = definition) do
     with :ok <- content_shape(definition),
          :ok <- questions(definition.questions),
-         :ok <- edge_keys(definition) do
+         :ok <- edge_keys(definition),
+         :ok <- section_keys(definition) do
       nodes = Graph.nodes(definition.edges, definition.questions)
 
       nodes =
@@ -56,7 +66,7 @@ defmodule EhSurveys.Flow.Analysis do
         end)
 
       case Graph.compile(%{entry: definition.entry, nodes: nodes}) do
-        {:ok, graph} -> analyze(graph)
+        {:ok, graph} -> analyze(graph, length(definition.sections))
         {:error, errors} -> %__MODULE__{errors: errors}
       end
     else
@@ -65,16 +75,22 @@ defmodule EhSurveys.Flow.Analysis do
   end
 
   defp content_shape(definition) do
-    errors =
-      if(is_list(definition.questions) and definition.questions != [],
+    questions =
+      if is_list(definition.questions) and definition.questions != [],
         do: [],
         else: [questions: {"must contain at least one question", []}]
-      ) ++
-        if is_map(definition.edges) and not is_struct(definition.edges),
-          do: [],
-          else: [edges: {"must map question keys to ordered edge lists", []}]
 
-    result(errors)
+    edges =
+      if is_map(definition.edges) and not is_struct(definition.edges),
+        do: [],
+        else: [edges: {"must map question keys to ordered edge lists", []}]
+
+    sections =
+      if is_list(definition.sections),
+        do: [],
+        else: [sections: {"must be an ordered list of %{struct}", [struct: Section]}]
+
+    result(questions ++ edges ++ sections)
   end
 
   defp questions(questions) do
@@ -153,10 +169,27 @@ defmodule EhSurveys.Flow.Analysis do
     )
   end
 
+  # The referential half of a section: an ordinal naming one the definition
+  # does not declare. `EhSurveys.Question` checks that the value is an ordinal
+  # and cannot check this, because a question does not know the definition it
+  # is in — the same division `entry` is under.
+  defp section_keys(definition) do
+    declared = length(definition.sections)
+
+    result(
+      for %Question{key: key, section: position} <- definition.questions,
+          is_integer(position) and position >= declared do
+        {:sections,
+         {"%{node} is in section %{section}, and this definition declares %{declared}",
+          [node: key, section: position, declared: declared]}}
+      end
+    )
+  end
+
   defp result([]), do: :ok
   defp result(errors), do: {:error, errors}
 
-  defp analyze(graph) do
+  defp analyze(graph, sections) do
     dominators = dominators(graph)
 
     warnings =
@@ -166,9 +199,56 @@ defmodule EhSurveys.Flow.Analysis do
 
     %__MODULE__{
       graph: graph,
-      warnings: warnings ++ impossible_nodes(graph, dominators),
+      warnings:
+        warnings ++ impossible_nodes(graph, dominators) ++ section_warnings(graph, sections),
       report: report(graph)
     }
+  end
+
+  # Both are §9.2's shape — something an author may legitimately intend — and
+  # ADR 0011 already named the first for shuffle groups, where "fewer than two
+  # nodes" was "harmless, and almost certainly a mistake".
+  # Every section the definition **declares**, not every one a question names:
+  # a section with nothing in it is a page grouping that groups nothing, and
+  # reading the graph alone is exactly how it would go unmentioned.
+  defp section_warnings(graph, sections) do
+    Enum.flat_map(0..(sections - 1)//1, fn section ->
+      members = Graph.members(graph, section)
+
+      thin(section, members) ++ entered_late(graph, section, members)
+    end)
+  end
+
+  defp thin(section, members) when length(members) < 2 do
+    [
+      sections:
+        {"section %{section} groups %{count} of the definition's questions, and a page of " <>
+           "one is what a node already is", [section: section, count: length(members)]}
+    ]
+  end
+
+  defp thin(_section, _members), do: []
+
+  # A page a route can begin in the middle is a shorter page on that route,
+  # which is what `advance/3` reports and is not wrong — but an author who
+  # meant three questions together and gets two on one branch should be told
+  # where. The head is the member nothing in the section leads to, and a
+  # compiled graph guarantees there is exactly one.
+  defp entered_late(_graph, _section, []), do: []
+
+  defp entered_late(graph, section, members) do
+    inside = MapSet.new(members)
+    head = Graph.head(graph, section)
+
+    for {key, node} <- Enum.sort(graph.nodes),
+        not MapSet.member?(inside, key),
+        %Edge{target: {:node, to}} <- node.edges,
+        to != head,
+        MapSet.member?(inside, to) do
+      {:sections,
+       {"%{node} reaches %{to} in section %{section} from outside it, so that route begins " <>
+          "the page after %{head}", [node: key, to: to, section: section, head: head]}}
+    end
   end
 
   defp impossible_nodes(graph, dominators) do

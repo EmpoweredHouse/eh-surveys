@@ -116,6 +116,47 @@ defmodule EhSurveys.RunnerTest do
 
   defp asking(state), do: state |> Runner.descriptor() |> Descriptor.asking()
 
+  # [name -> age -> notes] -> later, with the first three on one page.
+  defp paged do
+    {:ok, definition} =
+      Definition.new(slug: "paged", kind: :survey, assurance: :plain, signature_required: :none)
+
+    questions =
+      for {key, label, type, section} <- [
+            {"name", "Your name", %FieldType.Text{}, 0},
+            {"age", "Your age", %FieldType.Number{}, 0},
+            {"notes", "Anything else?", %FieldType.Text{}, 0},
+            {"later", "One more thing", %FieldType.Text{}, nil}
+          ] do
+        {:ok, question} =
+          Question.new(%{
+            key: key,
+            label: label,
+            gate: :optional,
+            type: type,
+            section: section
+          })
+
+        question
+      end
+
+    {:ok, published, []} =
+      Definition.publish(%{
+        definition
+        | questions: questions,
+          entry: "name",
+          edges: %{
+            "name" => [%{target: {:node, "age"}}],
+            "age" => [%{target: {:node, "notes"}}],
+            "notes" => [%{target: {:node, "later"}}],
+            "later" => [%{target: {:terminal, "done"}}]
+          },
+          sections: [%EhSurveys.Section{title: "About you"}]
+      })
+
+    published
+  end
+
   describe "the graph decides the order" do
     test "the first question is the definition's entry, not the first question declared" do
       {descriptor, _state} = start()
@@ -130,7 +171,7 @@ defmodule EhSurveys.RunnerTest do
 
       assert {:error, [{"notes", {message, opts}}]} = Runner.answer(state, "notes", "hello")
       assert message =~ "has not been presented"
-      assert opts[:node] == "consent"
+      assert opts[:page] == ["consent"]
     end
 
     test "the path and the terminal come from the graph's own guards" do
@@ -153,6 +194,66 @@ defmodule EhSurveys.RunnerTest do
 
       assert {:error, [definition: {message, []}]} = Runner.start(draft, grant(), channel: "kiosk")
       assert message =~ "must be published"
+    end
+  end
+
+  describe "a page" do
+    test "offers every question of it, and any of them may be answered first" do
+      {descriptor, state} = start(paged())
+
+      assert Enum.map(descriptor.questions, & &1.key) == ["name", "age", "notes"]
+
+      {:ok, descriptor, state} = Runner.answer(state, "notes", "nothing")
+
+      assert Enum.map(descriptor.questions, & &1.key) == ["name", "age", "notes"]
+      assert asking(state).key == "name"
+
+      {:ok, _descriptor, state} = Runner.answer(state, "age", 37)
+
+      assert asking(state).key == "name"
+    end
+
+    test "advances only once every question of it carries an outcome" do
+      {_descriptor, state} = start(paged())
+      {:ok, _d, state} = Runner.answer(state, "name", "Ada")
+      {:ok, _d, state} = Runner.answer(state, "age", 37)
+
+      assert asking(state).key == "notes"
+
+      {:ok, descriptor, state} = Runner.answer(state, "notes", "nothing")
+
+      assert Enum.map(descriptor.questions, & &1.key) == ["later"]
+      assert descriptor.section == nil
+
+      {:ok, descriptor, _state} = Runner.answer(state, "later", "x")
+
+      assert descriptor.status == :complete
+    end
+
+    test "takes an outcome for any question of it" do
+      {_descriptor, state} = start(paged())
+
+      assert {:ok, _d, state} = Runner.outcome(state, "notes", :skipped)
+      assert {:ok, _d, state} = Runner.outcome(state, "age", :refused)
+      assert asking(state).key == "name"
+    end
+
+    test "still refuses a question the route has not reached, naming the page" do
+      {_descriptor, state} = start(paged())
+
+      assert {:error, [{"later", {message, opts}}]} = Runner.answer(state, "later", "x")
+      assert message =~ "has not been presented"
+      assert opts[:page] == ["name", "age", "notes"]
+    end
+
+    test "records the path in traversal order, whatever order the page was filled in" do
+      {_descriptor, state} = start(paged())
+      {:ok, _d, state} = Runner.answer(state, "notes", "nothing")
+      {:ok, _d, state} = Runner.answer(state, "age", 37)
+      {:ok, _d, state} = Runner.answer(state, "name", "Ada")
+      {:ok, descriptor, _state} = Runner.answer(state, "later", "x")
+
+      assert Enum.map(descriptor.path, & &1.question) == ["name", "age", "notes", "later"]
     end
   end
 
@@ -738,7 +839,7 @@ defmodule EhSurveys.RunnerTest do
       assert {:error, [{"guardian", {_message, opts}}]} =
                Runner.answer(state, "guardian", "somebody")
 
-      assert opts[:node] =~ "the fill has reached done"
+      assert opts[:terminal] == "done"
     end
   end
 

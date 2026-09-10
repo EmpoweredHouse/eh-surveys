@@ -13,6 +13,12 @@ defmodule EhSurveys.Store.Conformance.Fixtures do
   ordinals on the recorded path distinguish which ending was reached
   (`canon-v1` §6.6.1.1) and the guard's dependency reaches `flow_edge_deps`.
 
+  Two of the questions are grouped into one `EhSurveys.Section` and three into
+  another, with the rest in none — so a store has to carry a section, a
+  membership and an absent membership, and the round trip proves it carried all
+  three. Both sections are runs no guard interrupts, which is what publication
+  requires of one.
+
   These functions **raise** on failure. They build fixtures from the library's
   own constructors, so a failure is a defect in the library or in this module
   and not something a test should be asked to interpret.
@@ -70,7 +76,8 @@ defmodule EhSurveys.Store.Conformance.Fixtures do
         retention: Keyword.get(opts, :retention, {:statutory, 7}),
         questions: questions(),
         entry: hd(@chain),
-        edges: edges()
+        edges: edges(),
+        sections: sections()
       )
 
     definition
@@ -79,6 +86,41 @@ defmodule EhSurveys.Store.Conformance.Fixtures do
   @doc "The keys of the questions, in the order the definition declares them."
   @spec keys() :: [String.t()]
   def keys, do: @chain
+
+  @doc """
+  The sections the definition declares, in the order their ordinals name them.
+
+  ## Examples
+
+      iex> EhSurveys.Store.Conformance.Fixtures.sections() |> Enum.map(& &1.title)
+      ["About you", "The visit"]
+
+  """
+  @spec sections() :: [EhSurveys.Section.t()]
+  def sections do
+    for {title, description} <- [
+          {"About you", "Your name and anything you would like to add."},
+          {"The visit", nil}
+        ] do
+      {:ok, section} = EhSurveys.Section.new(%{title: title, description: description})
+      section
+    end
+  end
+
+  @doc """
+  Which section each question is in, keyed by question key. A key absent from
+  it is a question in no section.
+
+  ## Examples
+
+      iex> EhSurveys.Store.Conformance.Fixtures.membership()["full_name"]
+      0
+
+  """
+  @spec membership() :: %{optional(String.t()) => non_neg_integer()}
+  def membership do
+    %{"full_name" => 0, "notes" => 0, "rating" => 1, "seen_on" => 1, "seen_at" => 1}
+  end
 
   @doc """
   A draft against a published definition, holding one answer of every
@@ -366,7 +408,8 @@ defmodule EhSurveys.Store.Conformance.Fixtures do
         label: label,
         hint: Keyword.get(opts, :hint),
         gate: gate,
-        type: type
+        type: type,
+        section: Map.get(membership(), key)
       })
 
     question

@@ -30,6 +30,7 @@ defmodule EhSurveys.Flow.Render do
           node.type,
           ", ",
           Atom.to_string(node.gate),
+          section(node.section),
           ")\n",
           Enum.map(node.edges, fn edge ->
             {kind, target} = edge.target
@@ -50,6 +51,13 @@ defmodule EhSurveys.Flow.Render do
       end)
     ]
   end
+
+  # §9.4.2 asks for a rendering an author can inspect, and a grouping that
+  # decides how many questions a screen shows at once is part of what was
+  # compiled. The ordinal is the section's identity; its title is not in the
+  # graph, because no text a respondent reads is.
+  defp section(nil), do: []
+  defp section(position), do: [", section ", Integer.to_string(position)]
 
   defp diagnostics(severity, messages) do
     Enum.map(messages, fn {field, {message, opts}} ->

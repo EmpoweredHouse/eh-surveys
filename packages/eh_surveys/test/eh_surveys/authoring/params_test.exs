@@ -4,6 +4,7 @@ defmodule EhSurveys.Authoring.ParamsTest do
   alias EhSurveys.Authoring.Params
   alias EhSurveys.FieldType
   alias EhSurveys.Question
+  alias EhSurveys.Section
   alias EhSurveys.Store.Conformance.Fixtures
 
   defp whole(overrides \\ %{}) do
@@ -285,6 +286,109 @@ defmodule EhSurveys.Authoring.ParamsTest do
                  "type" => "number",
                  "config" => %{"max" => "many"}
                })
+    end
+  end
+
+  describe "sections" do
+    test "read as an ordered list, and a question names one by its ordinal" do
+      assert {:ok, attributes} =
+               Params.definition(
+                 whole(%{
+                   "sections" => [
+                     %{"title" => "About you", "description" => "Both at once."},
+                     %{"title" => "The visit"}
+                   ],
+                   "entry" => "name",
+                   "questions" => [
+                     %{
+                       "key" => "name",
+                       "label" => "Your name",
+                       "gate" => "optional",
+                       "type" => "text",
+                       "section" => 0
+                     },
+                     %{
+                       "key" => "seen",
+                       "label" => "Seen on",
+                       "gate" => "optional",
+                       "type" => "date"
+                     }
+                   ],
+                   "edges" => %{
+                     "name" => [%{"target" => %{"node" => "seen"}}],
+                     "seen" => [%{"target" => %{"terminal" => "done"}}]
+                   }
+                 })
+               )
+
+      assert [%Section{title: "About you", description: "Both at once."}, %Section{} = visit] =
+               attributes[:sections]
+
+      assert visit.description == nil
+
+      assert Enum.map(attributes[:questions], & &1.section) == [0, nil]
+    end
+
+    test "an explicit null section is a question in none" do
+      assert {:ok, question} =
+               Params.question(%{
+                 "key" => "name",
+                 "label" => "Your name",
+                 "gate" => "optional",
+                 "type" => "text",
+                 "section" => nil
+               })
+
+      assert question.section == nil
+    end
+
+    test "a section that is not an ordinal is refused" do
+      for given <- ["0", -1, %{}] do
+        assert {:error, [section: {message, []}]} =
+                 Params.question(%{
+                   "key" => "name",
+                   "label" => "Your name",
+                   "gate" => "optional",
+                   "type" => "text",
+                   "section" => given
+                 })
+
+        assert message =~ "ordinal"
+      end
+    end
+
+    test "a section with no title is refused, and so is a member nobody knows" do
+      assert {:error, [title: {message, []}]} =
+               Params.definition(whole(%{"sections" => [%{"description" => "No title."}]}))
+
+      assert message =~ "is required"
+
+      assert {:error, [sections: {unknown, opts}]} =
+               Params.definition(
+                 whole(%{"sections" => [%{"title" => "About you", "heading" => "About you"}]})
+               )
+
+      assert unknown =~ "does not have the member"
+      assert opts[:member] == "heading"
+    end
+
+    test "sections that are not a list, and entries that are not maps, are refused" do
+      assert {:error, [sections: {message, []}]} =
+               Params.definition(whole(%{"sections" => %{"0" => %{"title" => "About you"}}}))
+
+      assert message =~ "ordered list"
+
+      assert {:error, [sections: {entry, []}]} =
+               Params.definition(whole(%{"sections" => ["About you"]}))
+
+      assert entry =~ "map of attributes"
+    end
+
+    test "a section struct passes through, the way a question struct does" do
+      assert {:ok, attributes} =
+               Params.definition(whole(%{"sections" => [%Section{title: "About you"}]}))
+
+      assert attributes[:sections] == [%Section{title: "About you"}]
     end
   end
 

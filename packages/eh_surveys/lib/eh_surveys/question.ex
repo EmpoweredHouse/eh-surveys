@@ -15,8 +15,16 @@ defmodule EhSurveys.Question do
   `hint` is in the payload deliberately (§6.5.2): guidance text can be
   load-bearing in a dispute, and a question whose guidance changed between
   versions would otherwise be unprovable. A description shown next to a
-  question **is** the hint — there is no sixth member, and adding one would be
-  a new canon version rather than a new column.
+  question **is** the hint — there is no sixth payload member, and adding one
+  would be a new canon version rather than a new column.
+
+  `section` is the counter-example that proves the rule rather than an
+  exception to it. It is a column, it is inside the definition's checksum, and
+  it is **not** in the payload: it names which `EhSurveys.Section` this
+  question shares a page with, and how many questions a screen showed at once
+  is not part of what happened (§10.2). Text the respondent read belongs in the
+  hint or in a `statement` node — `EhSurveys.Section` says why at length,
+  because a heading put in a section is a heading absent from the record.
 
   ## Required is the gate
 
@@ -51,14 +59,15 @@ defmodule EhSurveys.Question do
 
   @enforce_keys [:key, :label, :gate, :type]
 
-  defstruct [:key, :label, :gate, :type, hint: nil]
+  defstruct [:key, :label, :gate, :type, hint: nil, section: nil]
 
   @type t :: %__MODULE__{
           key: String.t(),
           label: String.t(),
           hint: String.t() | nil,
           gate: Gate.t(),
-          type: struct()
+          type: struct(),
+          section: non_neg_integer() | nil
         }
 
   @type error :: {atom(), {String.t(), keyword()}}
@@ -80,7 +89,8 @@ defmodule EhSurveys.Question do
         validate_label(question),
         validate_hint(question),
         validate_gate(question),
-        validate_type(question)
+        validate_type(question),
+        validate_section(question)
       ])
 
     case errors do
@@ -182,6 +192,20 @@ defmodule EhSurveys.Question do
     else
       [hint: {"must be text, or absent", []}]
     end
+  end
+
+  # The ordinal of a section this module cannot see: whether the definition
+  # declares that many sections is `EhSurveys.Flow.Analysis`'s to answer, the
+  # same way `entry` naming a question it declares is. What is checked here is
+  # that the value is an ordinal at all.
+  defp validate_section(%__MODULE__{section: nil}), do: []
+
+  defp validate_section(%__MODULE__{section: position})
+       when is_integer(position) and position >= 0,
+       do: []
+
+  defp validate_section(%__MODULE__{}) do
+    [section: {"must be the ordinal of a section of this definition, or absent", []}]
   end
 
   defp validate_gate(%__MODULE__{gate: gate}) do

@@ -9,13 +9,22 @@ defmodule EhSurveys.Flow.Node do
 
   ## What a node knows about its question, and what it does not
 
-  Four things, all optional, and all of them only so that the guards *on this
-  node's edges* and the outcome recorded *for this node* can be checked:
+  Five things, all optional. Four of them are there only so that the guards *on
+  this node's edges* and the outcome recorded *for this node* can be checked:
 
     * `type` — the stable field-type name, for §4.3.1's table
     * `options` — the declared option values, for §4.3.2
     * `guard_operators` — validated FieldType compatibility data, for host types
     * `gate` — for §6.2.3, which forbids a blocking node from being skipped
+
+  The fifth is `section`, the ordinal of the `EhSurveys.Section` this node
+  shares a page with, or `nil`. It is here for a different reason: §10.1 leaves
+  how many nodes a renderer shows at once outside this specification, and a
+  page is only well defined where no edge inside it carries a guard — so the
+  grouping has to be visible to the compiler that checks that and to
+  `EhSurveys.Flow.advance/3`, which reports the page. It is **not** the
+  section's title: no text a respondent reads is in the graph, because none of
+  it is in the record (`EhSurveys.Section`).
 
   It does not hold the question. A label, a hint and a field-type struct belong
   to the definition, and duplicating them here would give a fill two sources
@@ -33,7 +42,15 @@ defmodule EhSurveys.Flow.Node do
 
   @enforce_keys [:key, :edges]
 
-  defstruct [:key, :edges, type: nil, options: nil, gate: nil, guard_operators: nil]
+  defstruct [
+    :key,
+    :edges,
+    type: nil,
+    options: nil,
+    gate: nil,
+    guard_operators: nil,
+    section: nil
+  ]
 
   @type t :: %__MODULE__{
           key: String.t(),
@@ -41,6 +58,7 @@ defmodule EhSurveys.Flow.Node do
           type: String.t() | nil,
           options: [String.t()] | nil,
           guard_operators: map() | nil,
-          gate: Gate.t() | nil
+          gate: Gate.t() | nil,
+          section: non_neg_integer() | nil
         }
 end

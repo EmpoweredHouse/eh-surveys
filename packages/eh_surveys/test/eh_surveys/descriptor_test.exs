@@ -28,6 +28,35 @@ defmodule EhSurveys.DescriptorTest do
     question
   end
 
+  # name and age share a page; colour is on its own.
+  defp paged do
+    {:ok, definition} =
+      Definition.new(slug: "form", kind: :survey, assurance: :plain, signature_required: :none)
+
+    questions = [
+      %{question("name", :optional, %FieldType.Text{}, "Your name") | section: 0},
+      %{question("age", :optional, %FieldType.Number{}, "Your age") | section: 0},
+      question("colour", :optional, %FieldType.Text{}, "Favourite colour")
+    ]
+
+    {:ok, published, _warnings} =
+      Definition.publish(%{
+        definition
+        | questions: questions,
+          entry: "name",
+          edges: %{
+            "name" => [%{target: {:node, "age"}}],
+            "age" => [%{target: {:node, "colour"}}],
+            "colour" => [%{target: {:terminal, "done"}}]
+          },
+          sections: [
+            %EhSurveys.Section{title: "About you", description: "Both at once."}
+          ]
+      })
+
+    published
+  end
+
   defp start(definition) do
     {:ok, grant} = Grant.new(identity_method: "kiosk_operator")
     {:ok, descriptor, state} = Runner.start(definition, grant, channel: "kiosk", ttl: {:hours, 1})
@@ -264,6 +293,69 @@ defmodule EhSurveys.DescriptorTest do
       {descriptor, _state} = start(definition)
 
       assert Descriptor.errors(descriptor, "notes") == []
+    end
+  end
+
+  describe "a page" do
+    test "offers every question of it, with the section's own text" do
+      {descriptor, _state} = start(paged())
+
+      assert Enum.map(descriptor.questions, & &1.key) == ["name", "age"]
+
+      assert descriptor.section == %{
+               position: 0,
+               title: "About you",
+               description: "Both at once."
+             }
+
+      assert Descriptor.asking(descriptor).key == "name"
+    end
+
+    test "offers the actions of each question, in the page's order" do
+      {descriptor, _state} = start(paged())
+
+      assert descriptor.actions == [
+               %{action: :answer, question: "name"},
+               %{action: :skip, question: "name"},
+               %{action: :refuse, question: "name"},
+               %{action: :answer, question: "age"},
+               %{action: :skip, question: "age"},
+               %{action: :refuse, question: "age"}
+             ]
+    end
+
+    test "keeps offering a question that has been answered, and asks the next one" do
+      {_descriptor, state} = start(paged())
+      {:ok, descriptor, _state} = Runner.answer(state, "name", "Ada")
+
+      assert Enum.map(descriptor.questions, & &1.key) == ["name", "age"]
+      assert Enum.find(descriptor.questions, &(&1.key == "name")).value == "Ada"
+      assert Descriptor.asking(descriptor).key == "age"
+      assert Descriptor.permits?(descriptor, %{action: :answer, question: "name"})
+    end
+
+    test "carries no section for a question in none, and none at a terminal" do
+      {_descriptor, state} = start(paged())
+      {:ok, _d, state} = Runner.answer(state, "name", "Ada")
+      {:ok, descriptor, state} = Runner.answer(state, "age", 37)
+
+      assert Enum.map(descriptor.questions, & &1.key) == ["colour"]
+      assert descriptor.section == nil
+
+      {:ok, descriptor, _state} = Runner.answer(state, "colour", "anything")
+
+      assert descriptor.questions == []
+      assert descriptor.section == nil
+      assert Descriptor.asking(descriptor) == nil
+      assert descriptor.actions == [%{action: :complete}]
+    end
+
+    test "raises when the sections given do not carry the one the page names" do
+      {_descriptor, state} = start(paged())
+
+      assert_raise Enum.OutOfBoundsError, fn ->
+        Descriptor.for(Runner.draft(state), Runner.position(state), channel: "kiosk")
+      end
     end
   end
 

@@ -39,10 +39,17 @@ defmodule EhSurveys.Runner do
 
   ## Which question may be answered
 
-  Any question **that has been presented** — one on the current path, or the
-  one being asked now. Revising what you were shown is ordinary; answering a
-  question the route has not reached is not, and is refused, because it would
+  Any question **that has been presented** — one on the current path, or one on
+  the page being asked now. Revising what you were shown is ordinary; answering
+  a question the route has not reached is not, and is refused, because it would
   let a value be recorded for something nobody was shown.
+
+  Where the definition groups questions into a page (`EhSurveys.Section`), all
+  of them are being asked and any of them may be answered, in any order. The
+  graph advances when they all carry an outcome, and the path still records
+  them in traversal order rather than in the order the screen was filled in
+  (`flow-v1` §10.3) — because the path comes from walking the graph and never
+  from the sequence of calls.
 
   ## Reprompt, refusal and error are three different things
 
@@ -415,7 +422,11 @@ defmodule EhSurveys.Runner do
   """
   @spec descriptor(t()) :: Descriptor.t()
   def descriptor(%__MODULE__{} = state) do
-    Descriptor.for(state.draft, state.position, channel: state.channel, errors: state.errors)
+    Descriptor.for(state.draft, state.position,
+      channel: state.channel,
+      errors: state.errors,
+      sections: state.definition.sections
+    )
   end
 
   @doc """
@@ -482,7 +493,13 @@ defmodule EhSurveys.Runner do
         grant: grant,
         channel: channel,
         channel_module: module,
-        position: %Position{steps: [], next: {:question, graph.entry}, answers: %{}}
+        position: %Position{
+          steps: [],
+          next: {:question, graph.entry},
+          page: [],
+          section: nil,
+          answers: %{}
+        }
       },
       draft
     )
@@ -612,9 +629,9 @@ defmodule EhSurveys.Runner do
   end
 
   # A question may be revised while it is on the path, and answered while it is
-  # the one being asked. Anything else has not been presented, and recording a
-  # value for a question nobody was shown is exactly what the path exists to
-  # make impossible (`canon-v1` §6.6.2).
+  # on the page being asked. Anything else has not been presented, and
+  # recording a value for a question nobody was shown is exactly what the path
+  # exists to make impossible (`canon-v1` §6.6.2).
   defp presented(state, key) do
     case Map.fetch(state.draft.questions, key) do
       {:ok, question} -> asked?(state, question, key)
@@ -626,24 +643,30 @@ defmodule EhSurveys.Runner do
     if key in presented_keys(state) do
       {:ok, question}
     else
-      {:error, [{key, {"has not been presented; %{node} is being asked", [node: asking(state)]}}]}
+      {:error, [{key, unpresented(state)}]}
+    end
+  end
+
+  # Two messages, because a fill that is over and a fill on another page are
+  # different refusals, and neither option is a pre-formatted sentence: an
+  # error's options carry data so that a host renders it in its own domain.
+  # `page` is the whole page rather than one node, so that a refusal on a
+  # page-oriented form names what the respondent is looking at.
+  defp unpresented(state) do
+    case Position.page(state.position) do
+      [] ->
+        {"has not been presented; the fill has reached %{terminal}",
+         [terminal: Position.terminal(state.position)]}
+
+      keys ->
+        {"has not been presented; %{page} is being asked", [page: keys]}
     end
   end
 
   defp presented_keys(state) do
     steps = for step <- state.position.steps, do: step.question
 
-    case Position.question(state.position) do
-      nil -> steps
-      key -> [key | steps]
-    end
-  end
-
-  defp asking(state) do
-    case Position.question(state.position) do
-      nil -> "nothing; the fill has reached #{Position.terminal(state.position)}"
-      key -> key
-    end
+    Position.page(state.position) ++ steps
   end
 
   # The one rule this module answers rather than the draft, because the draft

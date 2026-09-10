@@ -32,6 +32,7 @@ defmodule EhSurveys.Web.Json do
   alias EhSurveys.Descriptor
   alias EhSurveys.Question
   alias EhSurveys.Results
+  alias EhSurveys.Section
   alias EhSurveys.Submission
 
   @typedoc "A body, as a map with string keys, ready for an encoder."
@@ -55,9 +56,19 @@ defmodule EhSurveys.Web.Json do
       "published_at" => moment(definition.published_at),
       "published_by" => definition.published_by,
       "entry" => definition.entry,
+      "sections" => Enum.map(definition.sections, &section/1),
       "questions" => Enum.map(definition.questions, &question/1),
       "edges" => edges(definition.edges)
     }
+  end
+
+  @doc """
+  One section of a definition, in the shape `EhSurveys.Authoring.Params` reads
+  back. Its ordinal is its position in the list and is therefore not a member.
+  """
+  @spec section(Section.t()) :: body()
+  def section(%Section{} = section) do
+    %{"title" => section.title, "description" => section.description}
   end
 
   @doc """
@@ -74,6 +85,7 @@ defmodule EhSurveys.Web.Json do
       "label" => question.label,
       "hint" => question.hint,
       "gate" => Atom.to_string(question.gate),
+      "section" => question.section,
       "type" => Question.type_name(question),
       "config" => jsonable(EhSurveys.FieldType.config(question.type))
     }
@@ -94,6 +106,7 @@ defmodule EhSurveys.Web.Json do
       "status" => Atom.to_string(descriptor.status),
       "terminal" => descriptor.terminal,
       "questions" => Enum.map(descriptor.questions, &field/1),
+      "section" => descriptor_section(descriptor.section),
       "path" => Enum.map(descriptor.path, &step/1),
       "errors" =>
         Map.new(descriptor.errors, fn {key, list} -> {key, Enum.map(list, &error/1)} end),
@@ -104,6 +117,19 @@ defmodule EhSurveys.Web.Json do
         "fraction" => descriptor.progress.fraction
       },
       "actions" => Enum.map(descriptor.actions, &action/1)
+    }
+  end
+
+  # The page's section, which carries text and is therefore version-pinned
+  # presentation data — `EhSurveys.Descriptor` says why it is here and not in
+  # the record. `nil` when the questions being asked are in no section.
+  defp descriptor_section(nil), do: nil
+
+  defp descriptor_section(section) do
+    %{
+      "position" => section.position,
+      "title" => section.title,
+      "description" => section.description
     }
   end
 

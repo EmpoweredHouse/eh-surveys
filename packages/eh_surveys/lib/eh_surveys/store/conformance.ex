@@ -92,6 +92,8 @@ defmodule EhSurveys.Store.Conformance do
     {"the latest published version is what a fill opens against", :published_latest},
     {"deleting a draft removes it, and a published version conflicts", :definition_delete},
     {"deleting an absent definition is not found", :definition_delete_absent},
+    {"a section round-trips with the questions it groups", :definition_sections},
+    {"a question in a section nobody declared is a validation error", :definition_dangling_section},
     {"an edge pointing at no question is a validation error", :definition_dangling_edge},
     {"a guard outside the grammar is a validation error", :definition_bad_guard},
     {"a stored definition rebuilds a graph the analyzer accepts", :definition_graph},
@@ -337,6 +339,43 @@ defmodule EhSurveys.Store.Conformance do
 
   defp run(:definition_delete_absent, ctx) do
     error!(store(ctx, :delete_definition, ["nonesuch", 1]), :not_found)
+  end
+
+  defp run(:definition_sections, ctx) do
+    definition = Fixtures.definition()
+    stored = ok!(store(ctx, :put_definition, [definition]))
+    fetched = ok!(store(ctx, :fetch_definition, [definition.slug, definition.version]))
+
+    same!(stored.sections, definition.sections, "a section must come back as it went in")
+    same!(fetched.sections, definition.sections, "a write must return what the next read returns")
+
+    membership = Map.new(fetched.questions, &{&1.key, &1.section})
+
+    same!(
+      membership,
+      Map.new(definition.questions, &{&1.key, &1.section}),
+      "every question must come back in the section it was in, or in none"
+    )
+
+    ensure!(
+      Enum.any?(membership, fn {_key, section} -> is_nil(section) end),
+      "the fixture must include a question in no section, or this proves half of it"
+    )
+  end
+
+  defp run(:definition_dangling_section, ctx) do
+    definition = Fixtures.definition()
+    beyond = length(definition.sections)
+
+    broken = %{
+      definition
+      | questions:
+          Enum.map(definition.questions, fn question ->
+            if question.key == "agree", do: %{question | section: beyond}, else: question
+          end)
+    }
+
+    validation!(store(ctx, :put_definition, [broken]))
   end
 
   defp run(:definition_dangling_edge, ctx) do

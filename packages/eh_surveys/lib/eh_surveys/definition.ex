@@ -50,6 +50,14 @@ defmodule EhSurveys.Definition do
   a question. No outcome belongs in a definition: statement outcomes are
   checked when a fill traverses it.
 
+  `sections` holds `EhSurveys.Section` structs in an ordered list, and a
+  question's `section` is the ordinal of the one it shares a page with. The
+  ordinal is the section's identity — there is no key — and the order questions
+  are asked in stays the graph's (`flow-v1` §10.3). What a section may group is
+  checked at publication with everything else: its members must form one
+  unguarded linear chain, because a page is only well defined where no edge
+  inside it decides whether the next question is reached.
+
   Everything here is pure: storage and cache ownership belong to the host
   integration. See `Flow.Analysis` for the limits of publish-time analysis.
   """
@@ -57,6 +65,7 @@ defmodule EhSurveys.Definition do
   alias EhSurveys.Assurance
   alias EhSurveys.Config
   alias EhSurveys.Key
+  alias EhSurveys.Section
 
   @enforce_keys [:slug, :kind, :assurance, :signature_required]
 
@@ -74,12 +83,13 @@ defmodule EhSurveys.Definition do
     retention: nil,
     questions: [],
     entry: nil,
-    edges: %{}
+    edges: %{},
+    sections: []
   ]
 
   @signature_rules [:none, :electronic, :handwritten, :wet_ink]
 
-  @checksum_serialisation "d2"
+  @checksum_serialisation "d3"
 
   @checksum_algorithm "sha256"
 
@@ -126,7 +136,8 @@ defmodule EhSurveys.Definition do
           retention: retention(),
           questions: [EhSurveys.Question.t()],
           entry: String.t() | nil,
-          edges: map()
+          edges: map(),
+          sections: [Section.t()]
         }
 
   @doc """
@@ -241,7 +252,7 @@ defmodule EhSurveys.Definition do
       iex> question = %EhSurveys.Question{key: "a", label: "A", gate: :optional, type: %EhSurveys.FieldType.Boolean{}}
       iex> draft = %{draft | questions: [question], entry: "a", edges: %{"a" => [%{target: {:terminal, "done"}}]}}
       iex> {:ok, published, []} = EhSurveys.Definition.publish(draft)
-      iex> {published.status, String.starts_with?(published.checksum, "d2-sha256:")}
+      iex> {published.status, String.starts_with?(published.checksum, "d3-sha256:")}
       {:published, true}
 
       iex> {:ok, draft} = EhSurveys.Definition.new(
@@ -406,13 +417,17 @@ defmodule EhSurveys.Definition do
 
   It is **not** the `canon-v1` encoding. That encoding is for payloads, is
   frozen, and implemented in `M11`; this serialisation is internal, which is why
-  the checksum names it: `d2-sha256:<hex>`. M14 changed the tag when content
-  joined the serialisation. Old d1 checksums remain identified by their old tag.
+  the checksum names it: `d3-sha256:<hex>`. M14 changed the tag when content
+  joined the serialisation and M36 changed it again when sections did. Old d1
+  and d2 checksums remain identified by their own tags, which is what makes the
+  scheme additive: a version published last year still says what it was hashed
+  with, and still verifies under it.
 
   Covered: `slug`, `version`, `kind`, `assurance`, `signature_required`,
-  `validity`, `retention`, `questions` (including field configuration), `entry`
-  and ordered `edges`. Encoding is deterministic Erlang external term format,
-  internal to this library; it is not a cross-language canon. Not covered: `status`, `published_at`,
+  `validity`, `retention`, `questions` (including field configuration and each
+  one's section), `entry`, ordered `edges` and ordered `sections`. Encoding is
+  deterministic Erlang external term format, internal to this library; it is
+  not a cross-language canon. Not covered: `status`, `published_at`,
   `published_by`, and the checksum itself — publication circumstances are not
   the definition.
 
@@ -454,7 +469,8 @@ defmodule EhSurveys.Definition do
         :retention,
         :questions,
         :entry,
-        :edges
+        :edges,
+        :sections
       ])
 
     [@checksum_serialisation, "\n", :erlang.term_to_binary(members, [:deterministic])]
@@ -505,7 +521,8 @@ defmodule EhSurveys.Definition do
       validate_assurance(definition),
       validate_signature_required(definition),
       validate_validity(definition),
-      validate_retention(definition)
+      validate_retention(definition),
+      validate_sections(definition)
     ])
   end
 
@@ -565,6 +582,22 @@ defmodule EhSurveys.Definition do
 
   defp validate_retention(%__MODULE__{}) do
     [retention: {"must be nil or %{shape}", [shape: "{:statutory, positive integer}"]}]
+  end
+
+  # The shape of the sections themselves. Whether a question's ordinal names
+  # one of them, and whether the questions it groups can share a page at all,
+  # are structural questions about the whole definition and belong to
+  # `Flow.Analysis` with the rest of them.
+  defp validate_sections(%__MODULE__{sections: sections}) when is_list(sections) do
+    Enum.flat_map(Enum.with_index(sections), fn {section, position} ->
+      for {field, {message, opts}} <- Section.validate(section) do
+        {field, {message, opts ++ [section: position]}}
+      end
+    end)
+  end
+
+  defp validate_sections(%__MODULE__{}) do
+    [sections: {"must be an ordered list of %{struct}", [struct: Section]}]
   end
 
   defp validate_unpublished(%__MODULE__{} = definition) do

@@ -18,13 +18,34 @@ defmodule EhSurveys.Descriptor do
   Conflating the two would freeze a UI contract by accident, or thaw a record
   format on purpose.
 
-  ## `questions` is a list because §10 says presentation is not sequence
+  ## `questions` is the page, and the page comes from the definition
 
   `flow-v1` §10.1 gives this library the **sequence of nodes** and leaves how
-  many a renderer shows at once to the renderer. A node is exactly one question
-  (§3.1.1), so this list holds one entry while a fill is being asked and none
-  once it is over — and it is a list so that a medium showing a page is
-  describing the same thing rather than a different one.
+  many a renderer shows at once to the renderer. §10.2 lets it show "a whole
+  page of nodes whose presentation grouping matches", and `EhSurveys.Section`
+  is that grouping — declared by the author, versioned with the definition, and
+  checked at publication to be a run no guard can interrupt. So `questions`
+  holds every question being asked together: none once the fill is over, one
+  where the node being asked is in no section, and the whole run where it is.
+  A medium that shows one at a time takes the first — `asking/1` — and is not a
+  special case.
+
+  ## `section` is presentation text, and it is not in the record
+
+  A descriptor is pinned to exactly one definition version, which is why it may
+  carry text at all: `label`, `hint` and each option's label are here for the
+  same reason, and `EhSurveys.Results` carries none of them because a page of
+  records spans versions and would be printing one of several. A section's
+  title is the same class of text as a label, so it travels here.
+
+  What it is **not** is part of the record. `canon-v1` §6.5 is exhaustive about
+  what a payload holds for a question and §6.1.1 freezes the fifteen members,
+  so a section's title cannot reach a record without a `canon-v2`. Text a
+  respondent read and may later have to prove they read is a `statement`
+  node — which presents text, solicits nothing, and appears on the path with
+  the outcome `presented`. `EhSurveys.Section` states the boundary in full; the
+  short version is that a caption over three fields is a section and a
+  declaration somebody may dispute is a statement.
 
   ## There are no shuffle fields
 
@@ -62,6 +83,7 @@ defmodule EhSurveys.Descriptor do
     :errors,
     :progress,
     :actions,
+    section: nil,
     draft_id: nil
   ]
 
@@ -86,12 +108,25 @@ defmodule EhSurveys.Descriptor do
   @typedoc "One recorded step, as `canon-v1` §6.6 shapes it."
   @type step :: %{question: String.t(), edge: non_neg_integer(), outcome: Outcome.t()}
 
+  @typedoc """
+  The page's section: its ordinal, which is its identity, and its text.
+
+  `nil` when the questions being asked are in no section. See the module
+  documentation for why the text is here and not in the record.
+  """
+  @type section :: %{
+          position: non_neg_integer(),
+          title: String.t(),
+          description: String.t() | nil
+        }
+
   @type t :: %__MODULE__{
           definition: %{slug: String.t(), version: pos_integer()},
           channel: String.t(),
           status: status(),
           terminal: String.t() | nil,
           questions: [Field.t()],
+          section: section() | nil,
           path: [step()],
           errors: %{optional(String.t()) => [{String.t(), keyword()}]},
           progress: %{
@@ -117,12 +152,23 @@ defmodule EhSurveys.Descriptor do
   arguments are public so that a host holding a draft and a graph of its own
   can build one without a runner.
 
-  Raises `KeyError` for a draft that does not carry the question the position
-  names. The two have to describe the same fill, and a descriptor built from a
-  draft and a position that disagree would show one form and record another —
-  so it is a caller's error rather than a value, the way `Map.fetch!/2` is.
-  `EhSurveys.Runner.resume/4` makes the check before it gets here, which is why
-  no path through this library reaches it.
+  ## Options
+
+    * `:channel` — required. The medium's name, as the record carries it.
+    * `:errors` — the reason the last input was refused, keyed by question key.
+    * `:sections` — the definition's `EhSurveys.Section` list. A page whose
+      questions declare a section needs it to carry the section's text; a
+      definition with no sections needs it for nothing, which is why it
+      defaults to `[]`.
+
+  Raises for a draft or a section list that does not match the position:
+  `KeyError` for a draft that does not carry the question the position names,
+  and `Enum.OutOfBoundsError` for a page whose section is not among the
+  `:sections` given. The three have to describe the same fill, and a descriptor
+  built from parts that disagree would show one form and record another — so it
+  is a caller's error rather than a value, the way `Map.fetch!/2` is.
+  `EhSurveys.Runner` supplies all three from one published version, which is
+  why no path through this library reaches either.
   """
   @spec for(Draft.t(), Position.t(), keyword()) :: t()
   def for(%Draft{} = draft, %Position{} = position, opts \\ []) do
@@ -135,12 +181,24 @@ defmodule EhSurveys.Descriptor do
       status: status(position),
       terminal: Position.terminal(position),
       questions: questions,
+      section: section(position, Keyword.get(opts, :sections, [])),
       path: Enum.map(position.steps, &step/1),
       errors: errors,
       progress: Draft.progress(draft),
       actions: actions(position, questions),
       draft_id: draft.id
     }
+  end
+
+  # The ordinal travels with the text, because a renderer that groups by
+  # section across two descriptors needs to know they are the same section and
+  # two sections may share a title.
+  defp section(%Position{section: nil}, _sections), do: nil
+
+  defp section(%Position{section: position}, sections) do
+    section = Enum.fetch!(sections, position)
+
+    %{position: position, title: section.title, description: section.description}
   end
 
   defp status(position) do
@@ -152,13 +210,10 @@ defmodule EhSurveys.Descriptor do
   end
 
   defp asked(draft, position) do
-    case Position.question(position) do
-      nil ->
-        []
+    for key <- Position.page(position) do
+      question = Map.fetch!(draft.questions, key)
 
-      key ->
-        question = Map.fetch!(draft.questions, key)
-        [Field.for(question, Map.get(draft.answers, key), Map.get(draft.outcomes, key))]
+      Field.for(question, Map.get(draft.answers, key), Map.get(draft.outcomes, key))
     end
   end
 
@@ -166,9 +221,18 @@ defmodule EhSurveys.Descriptor do
   # listed per question, because the two rules that decide it are the
   # specification's: a `:blocking` node must not be skipped or refused
   # (`flow-v1` §6.2.3), and a `statement` carries only `:presented` (§6.2.2).
+  #
+  # Every question of the page gets its own actions, in the page's order. A
+  # page is not one composite move: the respondent marks each question and the
+  # graph advances once they all carry an outcome, which is what keeps the path
+  # in traversal order however the screen was filled in (§10.3).
   defp actions(%Position{next: {:terminal, _name}}, _questions), do: [%{action: :complete}]
 
-  defp actions(%Position{next: {:question, key}}, [field]) do
+  defp actions(%Position{}, questions), do: Enum.flat_map(questions, &field_actions/1)
+
+  defp field_actions(field) do
+    key = field.key
+
     cond do
       field.type == "statement" -> [%{action: :present, question: key}]
       field.type == "signature" -> [%{action: :sign, question: key} | passes(field, key)]
@@ -187,6 +251,17 @@ defmodule EhSurveys.Descriptor do
 
   @doc """
   The question being asked, or `nil` once the fill has reached a terminal.
+
+  A medium that presents one question at a time calls this and needs nothing
+  else, and a page changes nothing about what it gets: this is the first
+  question of the page the graph has **not** passed yet, which is the node
+  `EhSurveys.Flow.advance/3` stopped at. On a page of three with the first
+  answered it is the second, so a chat loop asking `asking/1` and recording the
+  reply walks a page one question at a time and never re-asks one.
+
+  It is derived from `path` rather than stored, because the two cannot then
+  disagree: `advance/3` appends a step for every node it walked past, so the
+  questions of the page it has passed are exactly the ones the path carries.
 
   ## Examples
 
@@ -209,8 +284,11 @@ defmodule EhSurveys.Descriptor do
 
   """
   @spec asking(t()) :: Field.t() | nil
-  def asking(%__MODULE__{questions: [field | _rest]}), do: field
-  def asking(%__MODULE__{questions: []}), do: nil
+  def asking(%__MODULE__{questions: questions, path: path}) do
+    passed = MapSet.new(path, & &1.question)
+
+    Enum.find(questions, &(not MapSet.member?(passed, &1.key)))
+  end
 
   @doc """
   Whether an action is one this descriptor says would be accepted.

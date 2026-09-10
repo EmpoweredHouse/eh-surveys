@@ -28,6 +28,16 @@ defmodule EhSurveys.Flow.Graph do
       (§4.3.1) or is not one of its declared options (§4.3.2)
     * an empty membership list (§4.1.3)
 
+  One check here is **not** in §9.1's table, and it is not in `flow-v1` at all:
+  the questions of one `EhSurveys.Section` must form a single unguarded chain.
+  §10.1 leaves how many nodes a renderer shows at once outside that
+  specification, so a page is this library's own structure and its rule is this
+  library's own — but it is a rule about a form that can never behave
+  correctly, which is why it is here with the others rather than a warning.
+  §10.2 is what makes it necessary: a renderer may show "a whole page of nodes
+  whose presentation grouping matches", and question 3 cannot be shown beside
+  question 2 when question 2's answer decides whether 3 is reached at all.
+
   Convergence is **not** a cycle (§3.4.2) and is fully permitted: many branches
   targeting one node, with a shared tail after them, is the ordinary shape of a
   real form.
@@ -92,6 +102,7 @@ defmodule EhSurveys.Flow.Graph do
           optional(:options) => [String.t()] | nil,
           optional(:gate) => Gate.t() | nil,
           optional(:guard_operators) => map(),
+          optional(:section) => non_neg_integer() | nil,
           edges: [edge_attrs()]
         }
 
@@ -102,11 +113,12 @@ defmodule EhSurveys.Flow.Graph do
   Unknown graph attributes are rejected, including shuffle declarations. The
   library does not implement the optional shuffle feature (ADR 0011).
 
-  Checks run in four passes and stop at the first pass that fails, because each
+  Checks run in five passes and stop at the first pass that fails, because each
   needs the one before it to hold: a target cannot be resolved before the
-  guards parse, reachability cannot be computed before the targets resolve, and
-  §4.2.2 cannot be decided before reachability. Within a pass every error is
-  reported, so an author fixing a form sees all of one kind at once.
+  guards parse, reachability cannot be computed before the targets resolve,
+  §4.2.2 cannot be decided before reachability, and a section is not a chain
+  worth describing until its members' edges resolve. Within a pass every error
+  is reported, so an author fixing a form sees all of one kind at once.
   """
   @spec compile(map() | keyword()) :: {:ok, t()} | {:error, [error()]}
   def compile(attrs) do
@@ -125,7 +137,8 @@ defmodule EhSurveys.Flow.Graph do
          :ok <- structure(entry, nodes),
          :ok <- acyclic_and_reachable(entry, nodes),
          graph = %__MODULE__{entry: entry, nodes: nodes},
-         :ok <- guards(graph) do
+         :ok <- guards(graph),
+         :ok <- segments(graph) do
       {:ok, graph}
     end
   end
@@ -214,7 +227,8 @@ defmodule EhSurveys.Flow.Graph do
   def reachable(%__MODULE__{nodes: nodes}, key),
     do: nodes |> seen_from(key) |> Map.keys() |> MapSet.new()
 
-  defp node_attrs(edges, nil), do: %{edges: edges, type: nil, options: nil, gate: nil}
+  defp node_attrs(edges, nil),
+    do: %{edges: edges, type: nil, options: nil, gate: nil, section: nil}
 
   defp node_attrs(edges, %Question{} = question) do
     %{
@@ -222,7 +236,8 @@ defmodule EhSurveys.Flow.Graph do
       type: FieldType.name(question.type),
       options: option_values(FieldType.options(question.type)),
       guard_operators: FieldType.guard_operators(question.type),
-      gate: question.gate
+      gate: question.gate,
+      section: question.section
     }
   end
 
@@ -290,7 +305,8 @@ defmodule EhSurveys.Flow.Graph do
     errors =
       key_errors(key) ++
         type_errors(key, attrs) ++
-        options_errors(key, attrs) ++ gate_errors(key, attrs) ++ support_errors(key, attrs)
+        options_errors(key, attrs) ++
+        gate_errors(key, attrs) ++ support_errors(key, attrs) ++ section_errors(key, attrs)
 
     case {errors, edges(key, Map.get(attrs, :edges))} do
       {[], {:ok, edges}} ->
@@ -301,7 +317,8 @@ defmodule EhSurveys.Flow.Graph do
            type: Map.get(attrs, :type),
            options: Map.get(attrs, :options),
            guard_operators: Map.get(attrs, :guard_operators),
-           gate: Map.get(attrs, :gate)
+           gate: Map.get(attrs, :gate),
+           section: Map.get(attrs, :section)
          }}
 
       {errors, {:ok, _edges}} ->
@@ -361,6 +378,22 @@ defmodule EhSurveys.Flow.Graph do
   defp validate_support(type, support) do
     with :ok <- EhSurveys.Flow.GuardSupport.validate(support),
          do: EhSurveys.Flow.GuardSupport.resolve(type, support)
+  end
+
+  defp section_errors(key, attrs) do
+    case Map.get(attrs, :section) do
+      nil ->
+        []
+
+      position when is_integer(position) and position >= 0 ->
+        []
+
+      other ->
+        [
+          {:section,
+           {"the section of %{node} is an ordinal, not %{given}", [node: key, given: other]}}
+        ]
+    end
   end
 
   defp gate_errors(key, attrs) do
@@ -567,6 +600,182 @@ defmodule EhSurveys.Flow.Graph do
       {:ok, node} -> for %Edge{target: {:node, to}} <- node.edges, do: to
       :error -> []
     end
+  end
+
+  @doc """
+  The keys of one section, sorted.
+
+  A compiled graph's sections are chains, so `chain/2` is what a caller
+  wanting them in the order they are asked should use; this is the membership,
+  which is what a check about the whole set needs, and it is sorted so that
+  what such a check reports does not depend on a map's order.
+
+  ## Examples
+
+      iex> {:ok, graph} = EhSurveys.Flow.Graph.compile(%{entry: "a", nodes: %{
+      ...>   "a" => %{section: 0, edges: [%{target: {:node, "b"}}]},
+      ...>   "b" => %{section: 0, edges: [%{target: {:terminal, "done"}}]}}})
+      iex> EhSurveys.Flow.Graph.members(graph, 0)
+      ["a", "b"]
+
+  """
+  @spec members(t(), non_neg_integer()) :: [String.t()]
+  def members(%__MODULE__{nodes: nodes}, section) when is_integer(section),
+    do: member_keys(nodes, section)
+
+  @doc """
+  The first question of a section: the one no other question of it leads to.
+
+  A compiled graph has exactly one, which is the property `compile/1` checks,
+  so this is total for any section the graph declares. `nil` for a section it
+  does not.
+
+  ## Examples
+
+      iex> {:ok, graph} = EhSurveys.Flow.Graph.compile(%{entry: "a", nodes: %{
+      ...>   "a" => %{section: 0, edges: [%{target: {:node, "b"}}]},
+      ...>   "b" => %{section: 0, edges: [%{target: {:terminal, "done"}}]}}})
+      iex> EhSurveys.Flow.Graph.head(graph, 0)
+      "a"
+
+  """
+  @spec head(t(), non_neg_integer()) :: String.t() | nil
+  def head(%__MODULE__{nodes: nodes}, section) when is_integer(section) do
+    keys = member_keys(nodes, section)
+
+    reached =
+      for key <- keys, to = successor(nodes, Map.fetch!(nodes, key)), into: MapSet.new(), do: to
+
+    Enum.find(keys, &(not MapSet.member?(reached, &1)))
+  end
+
+  @doc """
+  The run of nodes from `key` to the end of its section, in the order they are
+  asked.
+
+  `[key]` for a node in no section, and for the last node of one. A compiled
+  graph guarantees this is the whole rest of the page: every member of a
+  section but its last has exactly one outgoing edge, unguarded, to the next,
+  so nothing an answer can do shortens the run.
+
+  ## Examples
+
+      iex> {:ok, graph} = EhSurveys.Flow.Graph.compile(%{entry: "a", nodes: %{
+      ...>   "a" => %{section: 0, edges: [%{target: {:node, "b"}}]},
+      ...>   "b" => %{section: 0, edges: [%{target: {:terminal, "done"}}]}}})
+      iex> EhSurveys.Flow.Graph.chain(graph, "a")
+      ["a", "b"]
+      iex> EhSurveys.Flow.Graph.chain(graph, "b")
+      ["b"]
+
+  """
+  @spec chain(t(), String.t()) :: [String.t()]
+  def chain(%__MODULE__{nodes: nodes}, key) do
+    case Map.fetch(nodes, key) do
+      {:ok, node} -> Enum.reverse(follow(nodes, node, [key]))
+      :error -> []
+    end
+  end
+
+  defp follow(nodes, node, collected) do
+    case successor(nodes, node) do
+      nil -> collected
+      next -> follow(nodes, Map.fetch!(nodes, next), [next | collected])
+    end
+  end
+
+  # The one edge that keeps a page together: a node with exactly one outgoing
+  # edge, unguarded, targeting another node of the same section. Anything else
+  # ends the run — which is why `compile/1` permits at most one such node per
+  # section, and why `advance/3` can report a page without consulting an answer.
+  @spec successor(%{optional(String.t()) => Node.t()}, Node.t()) :: String.t() | nil
+  defp successor(_nodes, %Node{section: nil}), do: nil
+
+  defp successor(nodes, %Node{section: section, edges: [%Edge{guard: nil, target: target}]}) do
+    with {:node, to} <- target,
+         %Node{section: ^section} <- Map.get(nodes, to) do
+      to
+    else
+      _other -> nil
+    end
+  end
+
+  defp successor(_nodes, %Node{}), do: nil
+
+  # A section must be one unguarded run, and the two ways it can fail to be one
+  # are reported separately because they are different mistakes. Reaching a
+  # question of your own section by anything but a single unguarded edge is the
+  # commoner one and names the culprit, so where it fires it is reported alone:
+  # a section split by a guarded edge would otherwise also be reported as two
+  # runs, and the second sentence would send the author to the wrong node.
+  #
+  # The choice is made **per section**, not once for the graph. Suppressing
+  # section 2's split because section 1 had a guarded edge would tell an author
+  # about one defect, take a republication, and then tell them about the other.
+  defp segments(%__MODULE__{nodes: nodes}) do
+    sections =
+      for {_key, %Node{section: section}} <- nodes, not is_nil(section), uniq: true, do: section
+
+    errors = Enum.flat_map(Enum.sort(sections), &segment_errors(nodes, &1))
+
+    if errors == [], do: :ok, else: {:error, errors}
+  end
+
+  defp segment_errors(nodes, section) do
+    case broken_links(nodes, section) do
+      [] -> split_runs(nodes, section)
+      errors -> errors
+    end
+  end
+
+  defp broken_links(nodes, section) do
+    for key <- member_keys(nodes, section),
+        node = Map.fetch!(nodes, key),
+        is_nil(successor(nodes, node)),
+        reached = same_section_targets(nodes, node, section),
+        reached != [] do
+      {:sections,
+       {"%{node} is in section %{section} and reaches %{reached} in it, but not by one " <>
+          "unguarded edge; a page is well defined only where no edge inside it decides " <>
+          "whether the next question is asked", [node: key, section: section, reached: reached]}}
+    end
+  end
+
+  defp same_section_targets(nodes, %Node{edges: edges}, section) do
+    Enum.sort(
+      Enum.uniq(for %Edge{target: {:node, to}} <- edges, member?(nodes, to, section), do: to)
+    )
+  end
+
+  # With one node per section having at most one successor and the graph
+  # already known to be acyclic, a single node that nothing in the section
+  # leads to is enough to make the section a path covering all of it. So this
+  # is the whole of the second check.
+  defp split_runs(nodes, section) do
+    keys = member_keys(nodes, section)
+
+    reached =
+      for key <- keys, to = successor(nodes, Map.fetch!(nodes, key)), into: MapSet.new(), do: to
+
+    case Enum.reject(keys, &MapSet.member?(reached, &1)) do
+      [_one] ->
+        []
+
+      heads ->
+        [
+          {:sections,
+           {"section %{section} is not one run: %{nodes} are each asked with no question of " <>
+              "the section before them", [section: section, nodes: heads]}}
+        ]
+    end
+  end
+
+  defp member_keys(nodes, section) do
+    Enum.sort(for {key, %Node{section: ^section}} <- nodes, do: key)
+  end
+
+  defp member?(nodes, key, section) do
+    match?(%Node{section: ^section}, Map.get(nodes, key))
   end
 
   defp guards(%__MODULE__{nodes: nodes} = graph) do

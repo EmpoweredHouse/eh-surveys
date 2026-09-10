@@ -227,11 +227,20 @@ and `:safe` decoding on the way out. Equality is over the whole scope;
 arbitrary host keys are not a library query language. No survey structure or
 response is hidden in this binary column, and no sixth JSONB location is added.
 
-Two columns M16 provided are written as null and read as nothing, and both for
-the same reason — the core has no field for them. `sections` stays empty with
-every `questions.section_position` null until an authoring milestone introduces
-sections, and `submission_ink.captured_with` describes the equipment rather than
-the geometry, which `canon-v1` §6.7 keeps out of the payload.
+`sections` and `questions.section_position` carry the page grouping M36
+introduced. A section is `title` and `description` in a positioned row; a
+question names one by that position, which is the section's identity because a
+section has no key; and the questions of one section must form a run no guard
+interrupts, checked when the graph is compiled and therefore at publication. A
+section decides how many questions a renderer may show at once and **nothing
+about the record**: `canon-v1` §6.5 is exhaustive about what a payload holds for
+a question and §6.1.1 freezes the fifteen members, so text a respondent must be
+able to prove they read is a `statement` node rather than a heading (ADR 0026).
+
+One column M16 provided is still written as null and read as nothing, because
+the core has no field for it: `submission_ink.captured_with` describes the
+equipment rather than the geometry, which `canon-v1` §6.7 keeps out of the
+payload.
 
 A field type says how it is stored, rather than a store guessing:
 `EhSurveys.FieldType.config/1` is the inverse of the type module's
@@ -660,6 +669,13 @@ endpoint, and the library still starts nothing (ADR 0019).
 `EhSurveys.Descriptor.for(draft, position)` is the frontend contract: current
 node or page, each field's type, label, hint, gate, options and value,
 validation errors keyed by field, a progress estimate, and what to submit next.
+Which nodes make a page is the definition's, through `EhSurveys.Section`, and
+not the renderer's: `flow-v1` §10.2 permits a page "of nodes whose presentation
+grouping matches" and says nothing about where the grouping comes from, so two
+hosts of one form would otherwise group it two ways and version the grouping
+nowhere. A section's title is presentation text and travels here with the
+labels; it is not in the record, and text that must be provable is a `statement`
+node (ADR 0026).
 It takes the position as well as the draft because a draft does not know the
 graph, and which question is being asked is the graph's answer (ADR 0020). **No markup, no CSS classes, no framework assumptions.** Its versioning
 differs from the payload's and the difference matters: the descriptor is
