@@ -21,7 +21,14 @@ defmodule EhSurveysTsa.MixProject do
       preferred_cli_env: [gates: :test],
       dialyzer: dialyzer(),
       description: "Optional RFC 3161 timestamping for eh_surveys: request, verify, re-stamp.",
-      package: [licenses: ["Apache-2.0"], files: ~w(lib mix.exs README.md)]
+      package: [
+        licenses: ["Apache-2.0"],
+        links: %{
+          "GitHub" => "https://github.com/eh-surveys/eh-surveys",
+          "Changelog" => "https://github.com/eh-surveys/eh-surveys/blob/main/CHANGELOG.md"
+        },
+        files: ~w(lib mix.exs README.md LICENSE)
+      ]
     ]
   end
 
@@ -47,7 +54,7 @@ defmodule EhSurveysTsa.MixProject do
   # on every commit.
   defp deps do
     [
-      {:eh_surveys, path: "../eh_surveys"},
+      eh_surveys(),
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false}
     ]
@@ -64,5 +71,27 @@ defmodule EhSurveysTsa.MixProject do
       plt_core_path: "priv/plts",
       flags: [:error_handling, :extra_return, :missing_return, :unmatched_returns]
     ]
+  end
+
+  # The sibling dependency, resolved two ways, because hex will not take a path.
+  #
+  # `mix hex.build` **drops** a path dependency — it says so in a note rather
+  # than an error — so a package published as this repository builds it would
+  # declare no dependency on `eh_surveys` at all, and a consumer's
+  # `mix deps.get` would fetch something that cannot compile. Adding a version
+  # requirement beside the path does not rescue it; hex excludes it either way.
+  #
+  # So: the path by default, which is what every gate and every developer in
+  # this repository needs, and the version requirement under
+  # `EH_SURVEYS_PUBLISH`. What makes that safe is not the default but the gate —
+  # `scripts/adopt.sh` builds with the variable set and **reads the dependency
+  # back out of the built metadata**, so a package about to be published
+  # without its only dependency is a red build rather than a permanent mistake.
+  defp eh_surveys do
+    if System.get_env("EH_SURVEYS_PUBLISH") do
+      {:eh_surveys, "~> 0.1"}
+    else
+      {:eh_surveys, path: "../eh_surveys"}
+    end
   end
 end

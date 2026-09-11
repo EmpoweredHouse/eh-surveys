@@ -37,6 +37,7 @@ mix gates                   # in each of packages/*: format, compile, credo, cov
 ./scripts/examples.sh       # the four examples, run the way a reader runs them
 ./scripts/guides.sh         # every elixir block in every guide, executed
 ./scripts/docs.sh           # every path a document names, and every counted claim
+./scripts/adopt.sh          # builds the four tarballs and builds against them; publishes nothing
 ./scripts/neutrality.sh     # a repository-wide content gate; needs NEUTRALITY_DENYLIST
 python3 scripts/vector-coverage.py --check
 python3 scripts/adr-index.py --check
@@ -123,3 +124,26 @@ this says they do** — if one of them
 surprises you, that is a defect in this file.
 
 Apache-2.0. By contributing you agree your contribution is licensed under it.
+
+## Publishing
+
+One command, and it is not a gate:
+
+```bash
+cd packages/eh_surveys && EH_SURVEYS_PUBLISH=1 mix hex.publish
+```
+
+`EH_SURVEYS_PUBLISH` is what makes the optional packages declare a version
+requirement on the core rather than a path. Hex **drops** a path dependency —
+it says so in a note rather than an error — and a package published without it
+would declare no dependency on `eh_surveys` at all, so a consumer's
+`mix deps.get` would fetch something that cannot compile.
+`./scripts/adopt.sh` sets it, builds all four tarballs and reads the dependency
+back out of the built metadata, which is why that gate runs on every commit and
+this command is run by nobody automatically.
+
+**Three things it does that cannot be undone.** Read them at the time rather
+than now: it claims the package name on a public registry, permanently; it
+burns the version number, which can never be reused even after a retirement;
+and it makes the tarball fetchable by anybody, forever. Hex has retirement.
+It does not have un-publication.

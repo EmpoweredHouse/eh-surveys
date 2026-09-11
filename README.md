@@ -9,9 +9,12 @@ provable.
 > exists.** The two specifications and their corpus are written and frozen, and
 > the library itself is complete through the free assurance levels, the
 > PostgreSQL and HTTP packages, RFC 3161 timestamping, four runnable examples
-> and four guides. What remains is publication. `IMPLEMENTATION.md` is the
-> tracker and is the single source of truth for status; "What exists today",
-> near the bottom of this file, is the same thing said as a list of modules.
+> and four guides. The four tarballs build, unpack and build against —
+> `./scripts/adopt.sh` does that on every commit — and the only step left is
+> somebody typing `mix hex.publish`, which is a decision rather than a task.
+> `IMPLEMENTATION.md` is the tracker and is the single source of truth for
+> status; "What exists today", near the bottom of this file, is the same thing
+> said as a list of modules.
 
 ## Why this exists
 
@@ -422,6 +425,7 @@ cd packages/eh_surveys && mix gates    # format, compile, credo, coverage, dialy
 ./scripts/examples.sh                  # the four examples, run the way a reader runs them
 ./scripts/guides.sh                    # every elixir block in every guide, executed
 ./scripts/docs.sh                      # every path a document names, and every counted claim
+./scripts/adopt.sh                     # what a consumer gets, checked before anything is published
 python3 scripts/adr-index.py --check   # the ADR index is generated, never written
 ```
 

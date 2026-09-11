@@ -57,6 +57,14 @@ record that supersedes the old one.
 pinned to the version it was made against, so a historical answer never changes
 meaning.
 
+**A published version is forever.** Hex un-publication mostly does not exist
+and a name is claimed permanently, so `adopt.sh` is run **before** any of it:
+the four tarballs are built, unpacked, and built against from outside the tree.
+It also reads one thing back that hex reports as a note rather than an error —
+that a `path:` dependency is **dropped** from a published package, which would
+ship an optional package declaring no dependency on the core. `mix hex.publish`
+is the maintainer's and is taken by no script here.
+
 **A document's paths and counts are checked.** `docs.sh` resolves every
 repository path any Markdown file names, and compares a **fixed set** of counted
 claims — the vector totals, the examples, the guides, the optional packages, the
@@ -126,6 +134,7 @@ Localised text is content and belongs in example data or locale files.
     ./scripts/examples.sh                      # the four examples, run the way a reader runs them
     ./scripts/guides.sh                        # every elixir block in every guide, executed
     ./scripts/docs.sh                          # every path a document names, and every counted claim
+    ./scripts/adopt.sh                         # what a consumer gets: the tarballs, built and built against
     python3 scripts/vector-coverage.py         # regenerate spec/vectors/coverage.md
     python3 scripts/vector-coverage.py --check  # fail if it is stale, or a citation is unresolvable
     python3 scripts/adr-index.py               # regenerate docs/adr/README.md
@@ -149,7 +158,7 @@ In this order, and the review is not optional:
 
 1. All gates green — `mix gates` in every package, and **every** script under
    "Commands" above: `neutrality.sh`, `core-only.sh`, `conformance.sh`,
-   `tsa.sh`, `examples.sh`, `guides.sh`, `docs.sh`,
+   `tsa.sh`, `examples.sh`, `guides.sh`, `docs.sh`, `adopt.sh`,
    `vector-coverage.py --check` and `adr-index.py --check`. Named rather than
    counted, because the count was wrong the first time a script was added — and
    this list then went out of date twice more, in `M31` and `M32`, which is why

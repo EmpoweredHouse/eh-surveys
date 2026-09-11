@@ -84,11 +84,21 @@ defmodule EhSurveys.MixProject do
     "Surveys and forms with branching, immutable versioning and an optional evidence tier."
   end
 
+  # `files` names what goes in the tarball, and hex refuses to build when one of
+  # them is absent — which is how `M34` found that this list had named a
+  # `CHANGELOG.md` that was never here. There is one changelog and it is at the
+  # repository root, because four packages versioned together have one set of
+  # changes; it is **linked** rather than shipped. `LICENSE` is shipped, in
+  # every package, because a tarball claiming Apache-2.0 and carrying no licence
+  # text is a defect rather than an untidiness.
   defp package do
     [
       licenses: ["Apache-2.0"],
-      links: %{"GitHub" => @source_url},
-      files: ~w(lib mix.exs README.md LICENSE CHANGELOG.md)
+      links: %{
+        "GitHub" => @source_url,
+        "Changelog" => @source_url <> "/blob/main/CHANGELOG.md"
+      },
+      files: ~w(lib mix.exs README.md LICENSE)
     ]
   end
 

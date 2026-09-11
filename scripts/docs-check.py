@@ -82,7 +82,10 @@ UNCHECKED = ("docs/adr/", "docs/milestones/", "IMPLEMENTATION.md")
 CLAIMS = {
     "canon vectors": [r"{} canon vectors?"],
     "flow vectors": [r"{} flow vectors?", r"{} flow ones"],
-    "vectors": [r"{}[- ]vector corpus", r"corpus of {} immutable vectors", r"all {} vectors"],
+    # Hyphenated only. `{} vector corpus` with a space also matches "one vector
+    # corpus" — the English word rather than a count — which `CHANGELOG.md`
+    # wrote on its first day and this gate read as a claim that there is one.
+    "vectors": [r"{}-vector corpus", r"corpus of {} immutable vectors", r"all {} vectors"],
     "examples": [r"{} runnable examples"],
     "guides": [r"{} guides"],
     "optional packages": [r"{} optional packages"],

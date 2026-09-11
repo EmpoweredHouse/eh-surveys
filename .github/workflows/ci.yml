@@ -257,6 +257,23 @@ jobs:
       # nobody notices until they look for a decision by its title.
       - run: python3 scripts/adr-index.py --check
 
+  # What a consumer gets, checked before anybody claims a name on a public
+  # registry. Every other job runs against the working copy, where a `path:`
+  # dependency resolves to a sibling directory; this one builds the four
+  # tarballs, unpacks them, builds a throwaway project against each, and runs
+  # `examples/plain` from outside the tree against the unpacked core.
+  #
+  # It publishes nothing. `mix hex.publish` is the maintainer's.
+  adopt:
+    name: adopt
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with: { elixir-version: "1.18", otp-version: "27" }
+      - run: mix local.hex --force
+      - run: ./scripts/adopt.sh
+
   postgres:
     name: postgres ${{ matrix.postgres }} (elixir ${{ matrix.elixir }})
     runs-on: ubuntu-latest
