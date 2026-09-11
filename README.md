@@ -32,6 +32,49 @@ per definition**, not a property of the product. One application legitimately
 runs a `:plain` survey beside a `:signed` consent, and the paid rungs live in
 packages a consumer never has to install.
 
+## The loop, end to end
+
+Four parties and one record. Every arrow is a function this library exports;
+nothing between them is a callback, a plugin or a process it starts.
+
+```mermaid
+flowchart TD
+    subgraph author["an author"]
+        A1["Authoring.create_definition/2<br/>a draft, editable"]
+        A2["Authoring.publish_definition/3<br/>frozen, and answerable forever"]
+        A1 --> A2
+    end
+
+    subgraph respondent["a respondent"]
+        F1["Fill.open/2<br/>a draft of answers, stored"]
+        F2["Fill.answer/4 · outcome/4 · sign/4<br/>one move at a time"]
+        F3["Fill.complete/2<br/>canonical bytes, digest, sealed"]
+        F1 --> F2 --> F3
+    end
+
+    subgraph verifier["anybody, later"]
+        V1["Submission.verify/1<br/>do the bytes still hash to the digest"]
+        V2["Results.submission/2 · answers/3 · tally/3"]
+        V3["Evidence.export/2<br/>the bytes, the digest, the projection"]
+    end
+
+    A2 -->|"the version a fill is pinned to"| F1
+    F3 --> V1
+    F3 --> V2
+    F3 --> V3
+
+    A2 -. "refused unless the level's promise is met" .-> GATE["signed needs a blocking signature<br/>timestamped needs a timestamp client"]
+    F2 -. "the graph decides what is asked next" .-> FLOW["flow-v1: guards, unknown, rerouting"]
+    F3 -. "from sealed up, never erased or edited" .-> SEAL["a correction is a new record<br/>that supersedes the old one"]
+```
+
+The three dotted arrows are where most of the design lives. A level is checked
+at **publication**, while somebody can still fix it, rather than at the counter.
+What is asked next is the graph's answer recomputed from the answers, so going
+back and changing a branching answer reroutes with nothing to invalidate. And a
+sealed record is never updated, deleted or backfilled — `docs/adr/0022` says
+what a host answers instead.
+
 ## The assurance ladder
 
 | Level | Adds | Proves | External service | Cost per document |

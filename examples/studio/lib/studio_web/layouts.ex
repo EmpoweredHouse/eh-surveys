@@ -97,6 +97,8 @@ defmodule StudioWeb.Layouts do
           svg { background: var(--card); border: 1px solid var(--line); border-radius: 8px; margin: 0.4rem 0.6rem 0.4rem 0; }
           code { font-size: 0.85rem; word-break: break-all; color: var(--muted); }
           a { color: var(--accent); }
+          p.actions { margin: 1.4rem 0 0; }
+          p.actions button { padding: 0.55rem 1.4rem; font-size: 1rem; }
         </style>
         <script defer src="/js/phoenix/phoenix.js"></script>
         <script defer src="/js/live_view/phoenix_live_view.js"></script>

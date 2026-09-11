@@ -94,7 +94,7 @@ defmodule StudioWeb.BuildLive do
       end
 
     socket
-    |> assign(live: live, next: next, sent: nil, posted: nil, read_back: nil)
+    |> assign(slug: slug, live: live, next: next, sent: nil, posted: nil, read_back: nil)
     |> assign_new(:published, fn -> nil end)
     |> assign_new(:warnings, fn -> [] end)
     |> then(fn socket ->
@@ -109,23 +109,51 @@ defmodule StudioWeb.BuildLive do
     <main>
       <h1>Studio</h1>
       <p class="hint">
-        Fifteen field types, authored over the JSON API and filled in a LiveView.
-      </p>
-
-      <p :if={@live} class="hint">
-        <code>{@live["slug"]}</code>
-        is published at version {@live["version"]}. A published definition is immutable,
-        so this builds version {@next}.
-      </p>
-      <p :if={is_nil(@live)} class="hint">
-        Nothing is published yet, so this builds version {@next}.
+        A form with every field type this library ships: fill one in, sign it, and check
+        the record afterwards.
       </p>
 
       <fieldset>
-        <legend>1. Post the definition</legend>
+        <legend>Fill in the form</legend>
+        <p :if={@live}>
+          <code>{@live["slug"]}</code>
+          is published at version {@live["version"]} and ready to answer.
+        </p>
+        <button phx-click="fill" disabled={is_nil(@live)}>Open a fill</button>
+        <p :if={is_nil(@live)} class="hint">
+          Nothing is published yet. Post and publish a definition below first.
+        </p>
+        <p :if={@live} class="hint">
+          Fifteen questions over four pages — text, dates, a scale, a grid, a ranking, a
+          file and a signature. At the end the record is sealed, and the next screen
+          re-hashes its stored bytes and redraws the signature at two sizes.
+        </p>
+      </fieldset>
+
+      <h2>Where the form comes from</h2>
+      <p class="hint">
+        <strong>This is not a form builder</strong> — there is nowhere here to add a
+        question or choose a type. The fifteen questions are written by hand in
+        <code>lib/studio/catalogue.ex</code>, one per field type the library ships, and
+        the three steps below send that file's contents through the JSON API. They are
+        here because a host builds forms over that API and nothing else in this
+        repository does.
+      </p>
+
+      <fieldset>
+        <legend>1. Post a definition</legend>
+        <p class="hint">
+          Sends the questions from <code>lib/studio/catalogue.ex</code> as JSON to
+          <code>POST /definitions</code>, which stores them as a <strong>draft</strong>.
+          A draft can be changed and cannot yet be answered.
+        </p>
+        <p :if={@live} class="hint">
+          It goes in as version {@next} rather than {@live["version"]}, because a
+          published version can never be edited — a change is always a new version.
+        </p>
         <button phx-click="create">Create version {@next}</button>
         <p :if={@posted} class="hint">
-          Created <code>{@posted["slug"]}</code> version {@posted["version"]},
+          Stored <code>{@posted["slug"]}</code> version {@posted["version"]} as a draft:
           {length(@posted["questions"] || [])} questions across
           {length(@posted["sections"] || [])} pages.
         </p>
@@ -133,32 +161,49 @@ defmodule StudioWeb.BuildLive do
 
       <fieldset>
         <legend>2. Read it back</legend>
+        <p class="hint">
+          Asks <code>GET /definitions/{@slug}/{@next}</code> for the definition just
+          posted and compares the two documents. <strong>It changes nothing</strong> —
+          it answers one question: does the API hand back exactly what it was given, or
+          did storing it lose or reshape something? A form builder needs the answer to
+          be yes, because it loads a definition, edits one question and posts it back.
+        </p>
         <button phx-click="read_back" disabled={is_nil(@posted)}>Read back</button>
-        <p :if={is_nil(@posted)} class="hint">Post it first.</p>
+        <p :if={is_nil(@posted)} class="hint">
+          Post something in step 1 first — there is nothing to compare against yet.
+          You do not need this to fill the form.
+        </p>
         <p :if={@read_back} class="hint">
-          What a <code>GET</code> returned
+          What came back
           <strong>{if same?(@sent, @read_back), do: "matches", else: "differs from"}</strong>
-          what the <code>POST</code> sent — questions and sections both.
+          what was sent, questions and sections both.
         </p>
       </fieldset>
 
       <fieldset>
-        <legend>3. Publish</legend>
+        <legend>3. Publish it</legend>
+        <p class="hint">
+          Turns the draft into <strong>the version people answer</strong>. Three things
+          happen: no fill can be opened against a draft, so until this runs the form
+          does not exist for a respondent; the version is frozen from here on; and the
+          library checks what the assurance level promises — this form is
+          <code>signed</code>, so it is refused unless it declares a signature nobody
+          can skip.
+        </p>
         <button phx-click="publish" disabled={is_nil(@posted)}>Publish</button>
+        <p :if={is_nil(@posted)} class="hint">Post something in step 1 first.</p>
         <p :if={@published} class="hint">
-          Published version {@published["version"]}.
+          Published version {@published["version"]}. It is now the one
+          <strong>Open a fill</strong> answers.
         </p>
         <p :for={warning <- @warnings} class="warn">
           {warning["message"]} {inspect(warning["params"])}
         </p>
-        <p :if={@published} class="hint">
-          These warned and did not block, which is what `:required` without `:blocking` means.
+        <p :if={@published && @warnings != []} class="hint">
+          Those are warnings, not refusals: the form published anyway. Each says a
+          question can be left unanswered on some route through the form — which is
+          allowed, and the record will say it happened.
         </p>
-      </fieldset>
-
-      <fieldset :if={@live || @published}>
-        <legend>4. Fill it in</legend>
-        <button phx-click="fill">Open a fill</button>
       </fieldset>
 
       <p :if={@refusal} class="error">{inspect(@refusal)}</p>

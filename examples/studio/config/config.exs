@@ -9,6 +9,11 @@ config :studio, ecto_repos: [Studio.Repo]
 
 config :studio, StudioWeb.Endpoint,
   url: [host: "127.0.0.1"],
+  # `Studio.Application` starts this; without the endpoint being told its name,
+  # anything that broadcasts through the endpoint raises — a LiveView **upload**
+  # is the first thing here that does, and it raises at the moment somebody
+  # chooses a file rather than at boot.
+  pubsub_server: Studio.PubSub,
   render_errors: [formats: [html: StudioWeb.ErrorHTML], layout: false],
   live_view: [signing_salt: "studio_example_salt"],
   secret_key_base: String.duplicate("studio_example_secret_key_base_", 3),

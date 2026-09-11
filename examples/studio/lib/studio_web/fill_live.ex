@@ -63,6 +63,31 @@ defmodule StudioWeb.FillLive do
 
   @doc false
   @impl Phoenix.LiveView
+  # One page, one submit. A section **is** a page (`EhSurveys.Section`), so the
+  # screen records every answer on it in the order the page asks them and then
+  # draws whatever the graph asks next.
+  #
+  # The library still records them one at a time — `EhSurveys.Fill.answer/4` is
+  # one move — and that is not a detail this screen hides: a blank field is
+  # left unanswered rather than answered with nothing, and the first refusal
+  # stops the page so the respondent sees which question was refused.
+  def handle_event("page", params, socket) do
+    given = Map.get(params, "answers", %{})
+
+    result =
+      socket.assigns.descriptor
+      |> asking()
+      |> Enum.reduce_while({:ok, socket.assigns.descriptor}, fn field, {:ok, _descriptor} ->
+        case record(socket, field, Map.get(given, field.key)) do
+          :skip -> {:cont, {:ok, socket.assigns.descriptor}}
+          {:ok, descriptor} -> {:cont, {:ok, descriptor}}
+          other -> {:halt, other}
+        end
+      end)
+
+    {:noreply, moved(socket, result)}
+  end
+
   def handle_event("answer", %{"question" => key} = params, socket) do
     {:noreply, moved(socket, answer(socket, key, Map.get(params, "value", "")))}
   end
@@ -88,23 +113,6 @@ defmodule StudioWeb.FillLive do
 
       {:error, errors} ->
         {:noreply, assign(socket, errors: Descriptor.keyed([{key, error(errors)}]))}
-    end
-  end
-
-  # The file goes to the host's own store and the **reference** becomes the
-  # answer. Nothing in `eh_surveys` opens, reads, moves or deletes it, and
-  # ADR 0035 is why there is no behaviour here to implement.
-  def handle_event("attach", %{"question" => key}, socket) do
-    stored =
-      consume_uploaded_entries(socket, :attachment, fn %{path: path}, entry ->
-        {:ok, bytes} = File.read(path)
-        {:ok, Studio.Attachments.put(bytes, entry.client_name)}
-      end)
-
-    case stored do
-      [{:ok, reference}] -> {:noreply, moved(socket, answer(socket, key, reference))}
-      [] -> {:noreply, assign(socket, errors: %{key => [{"choose a file first", []}]})}
-      [{:error, reason}] -> {:noreply, assign(socket, errors: %{key => [{inspect(reason), []}]})}
     end
   end
 
@@ -170,20 +178,25 @@ defmodule StudioWeb.FillLive do
         <p class="hint">{@descriptor.section.description}</p>
       </section>
 
-      <.field
-        :for={field <- asking(@descriptor)}
-        field={field}
-        errors={Map.get(@errors, field.key, [])}
-        uploads={@uploads}
-      />
+      <form id="page" phx-submit="page" phx-change="validate">
+        <.field
+          :for={field <- asking(@descriptor)}
+          field={field}
+          errors={Map.get(@errors, field.key, [])}
+          uploads={@uploads}
+        />
 
-      <p :for={{message, opts} <- Map.get(@errors, "_", [])} class="error">
-        {interpolate(message, opts)}
-      </p>
+        <p :for={{message, opts} <- Map.get(@errors, "_", [])} class="error">
+          {interpolate(message, opts)}
+        </p>
 
-      <button :if={Descriptor.permits?(@descriptor, %{action: :complete})} phx-click="complete">
-        Submit
-      </button>
+        <p class="actions">
+          <button :if={not complete?(@descriptor)} type="submit">Continue</button>
+          <button :if={complete?(@descriptor)} type="button" phx-click="complete">
+            Submit the form
+          </button>
+        </p>
+      </form>
     </main>
     """
   end
@@ -200,9 +213,10 @@ defmodule StudioWeb.FillLive do
       <p>{@field.label}</p>
       <p :if={@field.hint} class="hint">{@field.hint}</p>
       <.errors errors={@errors} />
-      <button phx-click="outcome" phx-value-question={@field.key} phx-value-outcome="presented">
-        I have read this
-      </button>
+      <p class="hint">
+        Continuing records that this was shown to you — it is a node on the path, not a
+        heading.
+      </p>
     </fieldset>
     """
   end
@@ -210,8 +224,12 @@ defmodule StudioWeb.FillLive do
   defp field(%{field: %{type: "text"}} = assigns) do
     ~H"""
     <.box field={@field} errors={@errors}>
-      <input type="text" name="value" value={@field.value} maxlength={@field.config["max_length"]} />
-      <button type="submit">Next</button>
+      <input
+        type="text"
+        name={"answers[#{@field.key}]"}
+        value={@field.value}
+        maxlength={@field.config["max_length"]}
+      />
     </.box>
     """
   end
@@ -219,8 +237,7 @@ defmodule StudioWeb.FillLive do
   defp field(%{field: %{type: "long_text"}} = assigns) do
     ~H"""
     <.box field={@field} errors={@errors}>
-      <textarea name="value" rows="4" maxlength={@field.config["max_length"]}>{@field.value}</textarea>
-      <button type="submit">Next</button>
+      <textarea name={"answers[#{@field.key}]"} rows="4" maxlength={@field.config["max_length"]}>{@field.value}</textarea>
     </.box>
     """
   end
@@ -230,12 +247,11 @@ defmodule StudioWeb.FillLive do
     <.box field={@field} errors={@errors}>
       <input
         type="number"
-        name="value"
+        name={"answers[#{@field.key}]"}
         value={@field.value}
         min={@field.config["min"]}
         max={@field.config["max"]}
       />
-      <button type="submit">Next</button>
     </.box>
     """
   end
@@ -245,12 +261,11 @@ defmodule StudioWeb.FillLive do
     <.box field={@field} errors={@errors}>
       <input
         type="date"
-        name="value"
+        name={"answers[#{@field.key}]"}
         value={@field.value}
         min={@field.config["min"]}
         max={@field.config["max"]}
       />
-      <button type="submit">Next</button>
     </.box>
     """
   end
@@ -258,8 +273,7 @@ defmodule StudioWeb.FillLive do
   defp field(%{field: %{type: "time"}} = assigns) do
     ~H"""
     <.box field={@field} errors={@errors}>
-      <input type="time" name="value" value={@field.value} />
-      <button type="submit">Next</button>
+      <input type="time" name={"answers[#{@field.key}]"} value={@field.value} />
     </.box>
     """
   end
@@ -270,8 +284,14 @@ defmodule StudioWeb.FillLive do
       <legend>{@field.label}</legend>
       <p :if={@field.hint} class="hint">{@field.hint}</p>
       <.errors errors={@errors} />
-      <button phx-click="answer" phx-value-question={@field.key} phx-value-value="true">Yes</button>
-      <button phx-click="answer" phx-value-question={@field.key} phx-value-value="false">No</button>
+      <label>
+        <input type="radio" name={"answers[#{@field.key}]"} value="true" checked={@field.value == true} />
+        Yes
+      </label>
+      <label>
+        <input type="radio" name={"answers[#{@field.key}]"} value="false" checked={@field.value == false} />
+        No
+      </label>
       <.decline field={@field} />
     </fieldset>
     """
@@ -281,10 +301,14 @@ defmodule StudioWeb.FillLive do
     ~H"""
     <.box field={@field} errors={@errors}>
       <label :for={option <- @field.options}>
-        <input type="radio" name="value" value={option.value} checked={@field.value == option.value} />
+        <input
+          type="radio"
+          name={"answers[#{@field.key}]"}
+          value={option.value}
+          checked={@field.value == option.value}
+        />
         {option.label}
       </label>
-      <button type="submit">Next</button>
     </.box>
     """
   end
@@ -295,7 +319,7 @@ defmodule StudioWeb.FillLive do
       <label :for={option <- @field.options}>
         <input
           type="checkbox"
-          name="value[]"
+          name={"answers[#{@field.key}][]"}
           value={option.value}
           checked={option.value in (@field.value || [])}
         />
@@ -304,7 +328,6 @@ defmodule StudioWeb.FillLive do
       <p :if={@field.config["min_selected"]} class="hint">
         At least {@field.config["min_selected"]}.
       </p>
-      <button type="submit">Next</button>
     </.box>
     """
   end
@@ -318,11 +341,15 @@ defmodule StudioWeb.FillLive do
     <.box field={@field} errors={@errors}>
       <span class="hint">{@field.config["min_label"]}</span>
       <label :for={point <- @points}>
-        <input type="radio" name="value" value={point} checked={@field.value == point} />
+        <input
+          type="radio"
+          name={"answers[#{@field.key}]"}
+          value={point}
+          checked={@field.value == point}
+        />
         {point}
       </label>
       <span class="hint">{@field.config["max_label"]}</span>
-      <button type="submit">Next</button>
     </.box>
     """
   end
@@ -346,7 +373,7 @@ defmodule StudioWeb.FillLive do
             <td :for={column <- @field.options}>
               <input
                 type="radio"
-                name={"value[#{row["value"]}]"}
+                name={"answers[#{@field.key}][#{row["value"]}]"}
                 value={column.value}
                 checked={get_in(@field.value || %{}, [row["value"]]) == column.value}
               />
@@ -354,7 +381,6 @@ defmodule StudioWeb.FillLive do
           </tr>
         </tbody>
       </table>
-      <button type="submit">Next</button>
     </.box>
     """
   end
@@ -373,13 +399,12 @@ defmodule StudioWeb.FillLive do
     <.box field={@field} errors={@errors}>
       <ol class="ranking">
         <li :for={place <- @places}>
-          <select name="value[]">
+          <select name={"answers[#{@field.key}][]"}>
             <option value="">—</option>
             <option :for={option <- @field.options} value={option.value}>{option.label}</option>
           </select>
         </li>
       </ol>
-      <button type="submit">Next</button>
     </.box>
     """
   end
@@ -390,11 +415,11 @@ defmodule StudioWeb.FillLive do
       <legend>{@field.label}</legend>
       <p :if={@field.hint} class="hint">{@field.hint}</p>
       <.errors errors={@errors} />
-      <form id={"attach-#{@field.key}"} phx-submit="attach" phx-change="validate">
-        <input type="hidden" name="question" value={@field.key} />
-        <.live_file_input upload={@uploads.attachment} />
-        <button type="submit">Attach</button>
-      </form>
+      <.live_file_input upload={@uploads.attachment} />
+      <p class="hint">
+        The file goes to this host's own store on Continue; the record keeps the
+        reference it hands back.
+      </p>
       <.decline field={@field} />
     </fieldset>
     """
@@ -422,16 +447,17 @@ defmodule StudioWeb.FillLive do
 
   # ── The shared chrome, which is markup and not contract ────────────────────
 
+  # No form and no button of its own: a field belongs to the page it is on, and
+  # the page has one submit at the bottom. `examples/kiosk` gives each question
+  # its own form because a kiosk asks one question at a time; a page of nine
+  # with nine "Next" buttons says something untrue about what they do.
   defp box(assigns) do
     ~H"""
     <fieldset>
       <legend>{@field.label}</legend>
       <p :if={@field.hint} class="hint">{@field.hint}</p>
       <.errors errors={@errors} />
-      <form id={"answer-#{@field.key}"} phx-submit="answer">
-        <input type="hidden" name="question" value={@field.key} />
-        {render_slot(@inner_block)}
-      </form>
+      {render_slot(@inner_block)}
       <.decline field={@field} />
     </fieldset>
     """
@@ -467,6 +493,40 @@ defmodule StudioWeb.FillLive do
     end)
   end
 
+  # A statement solicits nothing and is recorded as presented; everything else
+  # is answered if the respondent put something in, and left alone if they did
+  # not. `signature` and `attachment` have their own controls and are not part
+  # of the page's submit.
+  defp record(_socket, %{type: "signature"}, _given), do: :skip
+
+  # The file is the host's and the **reference** is the answer. Nothing in
+  # `eh_surveys` opens, reads, moves or deletes it — ADR 0035 — so this is the
+  # one field whose value the screen mints rather than reads.
+  defp record(socket, %{type: "attachment"} = field, _given) do
+    stored =
+      consume_uploaded_entries(socket, :attachment, fn %{path: path}, entry ->
+        {:ok, bytes} = File.read(path)
+        {:ok, Studio.Attachments.put(bytes, entry.client_name)}
+      end)
+
+    case stored do
+      [{:ok, reference}] -> answer(socket, field.key, reference)
+      [] -> :skip
+      [{:error, reason}] -> {:error, {:validation, [{field.key, {inspect(reason), []}}]}}
+    end
+  end
+
+  defp record(socket, %{type: "statement"} = field, _given) do
+    opts = Studio.Options.for(socket.assigns.context)
+    EhSurveys.Fill.outcome(socket.assigns.id, field.key, :presented, opts)
+  end
+
+  defp record(_socket, _field, nil), do: :skip
+  defp record(_socket, _field, ""), do: :skip
+  defp record(_socket, _field, []), do: :skip
+
+  defp record(socket, field, given), do: answer(socket, field.key, given)
+
   defp answer(socket, key, value) do
     EhSurveys.Fill.answer(
       socket.assigns.id,
@@ -495,4 +555,6 @@ defmodule StudioWeb.FillLive do
 
   defp moved(socket, {:error, reason}),
     do: assign(socket, errors: %{"_" => [{inspect(reason), []}]})
+
+  defp complete?(descriptor), do: Descriptor.permits?(descriptor, %{action: :complete})
 end

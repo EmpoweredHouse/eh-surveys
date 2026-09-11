@@ -44,8 +44,15 @@ defmodule StudioWeb.FillLiveTest do
     %{conn: build_conn(), id: id}
   end
 
+  # One page, one submit — the same event the Continue button sends. A page of
+  # nine questions is nine `Fill.answer/4` moves behind one click, which is the
+  # library's model presented the way a form is usually presented.
+  defp page(live, answers) do
+    render_submit(live, "page", %{"answers" => answers})
+  end
+
   defp answer(live, key, value) do
-    render_submit(live, "answer", %{"question" => key, "value" => value})
+    page(live, %{key => value})
   end
 
   # Walks to the page a question is on, so a test about one field does not
@@ -71,8 +78,7 @@ defmodule StudioWeb.FillLiveTest do
         {:halt, html}
 
       {"leaflet", :present}, _html ->
-        {:cont,
-         render_click(live, "outcome", %{"question" => "leaflet", "outcome" => "presented"})}
+        {:cont, page(live, %{})}
 
       {step, value}, _html ->
         {:cont, answer(live, step, value)}
@@ -96,7 +102,7 @@ defmodule StudioWeb.FillLiveTest do
     assert html =~ "Morning"
     assert html =~ "Evening"
     # And the columns, which are what `options` carries for a grid.
-    assert html =~ ~s(name="value[morning]")
+    assert html =~ ~s(name="answers[doses][morning]")
     assert html =~ ~s(value="yes")
   end
 
@@ -118,7 +124,7 @@ defmodule StudioWeb.FillLiveTest do
 
     # `top_n` is 2 over four options. A screen reading only `options` would
     # offer four places and collect an answer the library refuses every time.
-    places = html |> String.split(~s(name="value[]")) |> length() |> Kernel.-(1)
+    places = html |> String.split(~s(name="answers[priorities][]")) |> length() |> Kernel.-(1)
     assert places == 2
     assert html =~ "Being seen quickly"
   end
@@ -128,7 +134,18 @@ defmodule StudioWeb.FillLiveTest do
     html = walk_to(live, "first_visit")
 
     assert html =~ "Is this your first visit?"
-    refute html =~ "I would rather not say"
+
+    # Scoped to its own fieldset: the page it shares carries five questions
+    # that *may* be declined, so asserting over the whole page would pass for a
+    # screen that offered the button everywhere.
+    blocking =
+      html
+      |> String.split("Is this your first visit?")
+      |> List.last()
+      |> String.split("</fieldset>")
+      |> List.first()
+
+    refute blocking =~ "I would rather not say"
   end
 
   test "a reprompt writes nothing and asks again", ctx do
@@ -143,23 +160,52 @@ defmodule StudioWeb.FillLiveTest do
     assert html =~ "is not a number"
   end
 
+  # The upload is driven the way a browser drives it, so the reference in the
+  # record is one this host minted from bytes that actually arrived.
+  defp attach(live, contents) do
+    live
+    |> file_input("#page", :attachment, [
+      %{name: "referral.txt", content: contents, type: "text/plain"}
+    ])
+    |> render_upload("referral.txt")
+
+    page(live, %{})
+  end
+
   test "an attachment answer is the host's reference, and the file is the host's", ctx do
     {:ok, live, _html} = live(ctx.conn, "/fill/#{ctx.id}")
     walk_to(live, "referral")
 
-    {:ok, reference} = Studio.Attachments.put("a referral letter", "referral.txt")
-    html = answer(live, "referral", reference)
+    html = attach(live, "a referral letter")
 
     assert html =~ "Do you consent to us keeping this record?"
+
+    # The record keeps a reference this host minted; the bytes are the host's to
+    # resolve and only the host can. `EhSurveys` never opened the file.
+    reference = stored_reference(ctx.id)
+
+    assert is_binary(reference)
+    assert String.starts_with?(reference, "file://")
     assert {:ok, "a referral letter"} = Studio.Attachments.fetch(reference)
+  end
+
+  defp stored_reference(id) do
+    {:ok, descriptor} =
+      EhSurveys.Fill.descriptor(
+        id,
+        Studio.Options.for(Studio.Access.respondent("subject_from_the_host"))
+      )
+
+    Enum.find_value(descriptor.questions, fn field ->
+      if field.key == "referral", do: field.value
+    end)
   end
 
   test "the whole form, signed and sealed through the screen", ctx do
     {:ok, live, _html} = live(ctx.conn, "/fill/#{ctx.id}")
     walk_to(live, "referral")
 
-    {:ok, reference} = Studio.Attachments.put("a referral letter", "referral.txt")
-    answer(live, "referral", reference)
+    attach(live, "a referral letter")
     answer(live, "consent", "true")
 
     points = for step <- 0..40, do: [step / 40, 0.5 + :math.sin(step / 4) / 6]
@@ -172,9 +218,11 @@ defmodule StudioWeb.FillLiveTest do
         "h" => 200
       })
 
-    assert html =~ "Submit"
+    # The page's action changes once the graph has reached a terminal: it stops
+    # being "Continue" and becomes the completion.
+    assert html =~ "Submit the form"
 
-    html = live |> element("button", "Submit") |> render_click()
+    html = live |> element("button", "Submit the form") |> render_click()
 
     assert html =~ "Recorded"
     assert html =~ "sha256:"
