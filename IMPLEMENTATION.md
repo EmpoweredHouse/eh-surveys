@@ -48,7 +48,7 @@ id: `M35` is a phase-3 milestone and is listed among them.
 | `M35` | `Results` — reading answers back and counting, in Elixir and over HTTP | 3 | 4d | done | |
 | `M36` | `Section` — grouping questions into pages the graph can honour | 3 | 3d | done | |
 | `M39` | The descriptor carries `config`, because two field types cannot be drawn without it | 3 | 1d | done | |
-| `M40` | A definition can be read back, because two documents say it already can | 3 | 1d | done | |
+| `M40` | A definition can be read back, because two documents say it already can | 3 | 1d | done, **demonstration outstanding** | |
 | `M21` | The signed tier and the category gate | 4 | 3d | done | |
 | `M22` | Evidence bundle | 4 | 3d | done | |
 | ~~`M23`~~ | ~~HTML render from the record~~ — the projection is data, `M22`; the markup is an example, `M31` | — | — | **retired, ADR 0016** | |

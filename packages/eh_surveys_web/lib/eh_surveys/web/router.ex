@@ -55,6 +55,8 @@ defmodule EhSurveys.Web.Router do
   | `POST` | `/fills/:id/signatures` | `{:continue_draft, id}` | `200` the descriptor |
   | `POST` | `/fills/:id/complete` | `{:complete, id}` | `201` the record's identity |
   | `POST` | `/submissions/:id/corrections` | `{:correct, id}` | `201` the record's identity |
+  | `GET` | `/definitions/:slug/:version` | `{:edit_definition, slug}` | `200` the definition, at that version, draft or published |
+  | `GET` | `/definitions/:slug` | `{:edit_definition, slug}` | `200` the **published** definition; `404` when only drafts exist |
   | `GET` | `/definitions/:slug/submissions` | `{:read, slug}` | `200` one page of records |
   | `GET` | `/definitions/:slug/answers` | `{:read, slug}` | `200` one page of answers |
   | `GET` | `/definitions/:slug/tally` | `{:read, slug}` | `200` the counts |

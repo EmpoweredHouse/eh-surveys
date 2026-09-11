@@ -1,7 +1,7 @@
 # M40 — A definition can be read back, because two documents say it already can
 
-Phase: 3 · Estimate: 1d · Status: done · Depends on: M19, M36, and M37 for the
-reason it exists
+Phase: 3 · Estimate: 1d · Status: done, demonstration outstanding · Depends on:
+M19, M36, and M37 for the reason it exists
 
 > This file is a **reservation with its criteria**, written before any code,
 > and it is the second of its kind in a row — `M39` was the first. Both came
@@ -234,6 +234,21 @@ ADR 0037 records the route pair and the action they ask. `docs/traps.md` 107 and
   like a validation bug in a route that is working perfectly. There is a test
   that asks for all three.
 
+- **Criterion 7 was written wrong, and CodeRabbit caught it.** It asked for the
+  `Plug.Parsers` finding to be *"demonstrated rather than asserted"*, naming
+  `examples/studio`'s endpoint as the reference — which is **`M37`'s artifact**,
+  and `M37` is blocked on this milestone. Two of its three halves are met: trap
+  107 and the section in `EhSurveys.Web.Router`'s moduledoc. The demonstration
+  is not, and cannot be without a circular dependency.
+
+  So the status is qualified rather than clean — `done, demonstration
+  outstanding`, the shape `M34` uses for a publication nobody has run. What is
+  outstanding is a host that actually skips the parsers for the forwarded path,
+  and it lands with `M37`. The mistake was mine and is worth naming precisely:
+  **a criterion may not take its evidence from a milestone that depends on it.**
+  A reservation exists to stop criteria being softened later; it does nothing
+  about a criterion that was unmeetable when written.
+
 ### What the reviews changed
 
 `/code-review high` found three, all in code written in the same session and
@@ -253,3 +268,25 @@ none visible to a gate:
 - **That warning cited `examples/studio`**, which this commit does not contain:
   `M37` is paused and the directory is not in the tree. Trap 106 exactly, in a
   file no gate reads, a day after the trap was written.
+
+CodeRabbit, over the same range, found five and none of them repeated the local
+review — the fifth consecutive milestone at which that has held. Its best was
+about a **claim** rather than about code, which is the fifth consecutive
+milestone at which *that* has held: it read criterion 7 against what the commit
+actually contains and said the milestone was not done. The other four were
+tests and a table:
+
+- **The routes table in the router's moduledoc did not list the two new
+  routes.** The canonical list a host reads, and I added routes without adding
+  rows — the same defect as writing the parser warning where hexdocs cannot
+  reach it, one layer up.
+- **The published read was never tested against a newer draft.** The test
+  published version 1 and read it back, which also passes for a route that
+  simply answers the highest version there is. A version 2 in progress beside a
+  published version 1 is the case the route exists for, and it is now the test.
+- **No behavioural parity test for the two new reads**, only the vocabulary
+  list. `parity_test.exs` now compares both HTTP reads against the `Authoring`
+  functions, including that the unversioned read does not answer the draft.
+- **The host-type config was checked one key at a time.** A read returning only
+  the keys this library knows would have passed an `allow_other` assertion and
+  dropped everything else. Compared whole now.

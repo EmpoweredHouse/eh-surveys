@@ -183,6 +183,39 @@ defmodule EhSurveys.Web.ParityTest do
       %{mount: mount, opts: elixir_opts(mount)}
     end
 
+    test "answers with the same definition, by version and published", %{
+      mount: mount,
+      opts: opts
+    } do
+      # `through_http/1` published version 1. A version 2 in progress beside it
+      # is what makes the two reads different questions rather than two spellings
+      # of one.
+      {:ok, _draft} =
+        Authoring.create_definition(Map.put(definition_body(), "version", 2), opts)
+
+      {:ok, by_version} = Authoring.fetch_definition("intake", 1, opts)
+      %{status: 200, body: sent} = call(mount, :get, "/definitions/intake/1")
+
+      assert by_version.version == sent["version"]
+      assert Atom.to_string(by_version.status) == sent["status"]
+      assert EhSurveys.Web.Json.definition(by_version) == sent
+
+      {:ok, published} = Authoring.fetch_published_definition("intake", opts)
+      %{status: 200, body: sent_published} = call(mount, :get, "/definitions/intake")
+
+      assert published.version == 1
+      assert EhSurveys.Web.Json.definition(published) == sent_published
+
+      # Both surfaces agree about the draft too, including that it is not what
+      # the unversioned read answers.
+      {:ok, draft} = Authoring.fetch_definition("intake", 2, opts)
+      %{status: 200, body: sent_draft} = call(mount, :get, "/definitions/intake/2")
+
+      assert draft.status == :draft
+      assert EhSurveys.Web.Json.definition(draft) == sent_draft
+      assert sent_published["version"] != sent_draft["version"]
+    end
+
     test "answers with the same page of records", %{mount: mount, opts: opts} do
       {:ok, page} = Results.submissions("intake", [], opts)
       %{status: 200, body: body} = call(mount, :get, "/definitions/intake/submissions")

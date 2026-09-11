@@ -1383,13 +1383,28 @@ defmodule EhSurveys.Web.RouterTest do
       assert [%{"label" => "Do you agree?"}] = read_back["questions"]
     end
 
-    test "the unversioned route answers the published version", %{mount: mount} do
+    test "the unversioned route answers the published version, not a newer draft",
+         %{mount: mount} do
       %{status: 201} = request(mount, :post, "/definitions", definition_body())
       %{status: 200} = request(mount, :post, "/definitions/intake/1/publish", %{})
+
+      # The case that makes this route worth having: a version 2 in progress
+      # beside a version 1 people are answering. Without it the test passes for
+      # a route that simply answers the highest version there is.
+      %{status: 201, body: draft} =
+        request(mount, :post, "/definitions", definition_body(%{"version" => 2}))
+
+      assert draft["version"] == 2
+      assert draft["status"] == "draft"
 
       assert %{status: 200, body: published} = request(mount, :get, "/definitions/intake")
       assert published["version"] == 1
       assert published["status"] == "published"
+
+      # And the draft is still reachable by version, which is the pair of facts
+      # the two routes exist to keep apart.
+      assert %{status: 200, body: by_version} = request(mount, :get, "/definitions/intake/2")
+      assert by_version["status"] == "draft"
     end
 
     test "a slug with only a draft is 404 unversioned and reachable by version", %{mount: mount} do
@@ -1442,7 +1457,14 @@ defmodule EhSurveys.Web.RouterTest do
       %{status: 200, body: read_back} = request(mount, :get, "/definitions/hosted/1")
 
       assert [%{"config" => config, "type" => "conformance_choice"}] = read_back["questions"]
-      assert config["allow_other"] == true
+
+      # The whole config, compared whole: a read that returned only the keys
+      # this library happens to know would pass an `allow_other` assertion and
+      # still have dropped everything else a host declared.
+      assert config == %{
+               "options" => [%{"value" => "a", "label" => "A"}],
+               "allow_other" => true
+             }
     end
 
     test "a reader who may not edit may not read", %{mount: mount} do
