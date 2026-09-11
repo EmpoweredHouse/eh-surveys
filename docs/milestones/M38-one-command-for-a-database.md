@@ -1,6 +1,6 @@
 # M38 — One command for a database, and one for the app
 
-Phase: 8 · Estimate: 1d · Status: in-progress · Depends on: M31, and M37 for the
+Phase: 8 · Estimate: 1d · Status: done · Depends on: M31, and M37 for the
 studio entry
 
 > This file is a **reservation**, not a work order, written the way every one
@@ -249,4 +249,65 @@ claiming to check that path would be checking something else.
 
 ## Decisions taken
 
-None yet.
+**The fix reproduced the defect it was fixing, and `/code-review high` caught
+it.** Compose names the project after the directory it runs from. With
+`container_name` pinned, a second checkout — or a git worktree, which this
+repository is in fact developed in — resolved to a different project, tried to
+create `eh-surveys-postgres` a second time, and failed with *"container name is
+already in use"*. That is this milestone's own defect one noun along: a reader
+who started the database in one directory and followed a README in another
+would be told about a clash instead of being handed the container they already
+have. `name: eh-surveys` at the top of the file pins the project, and the
+second directory now answers `Running`. Reproduced against the daemon before
+the fix and after it.
+
+**`container_name` is kept rather than letting compose generate one.** Two
+documents already told readers to type `eh-surveys-postgres`, and
+`eh-surveys-postgres-1` would make `docker ps` a small puzzle for no gain. With
+the project name pinned, the two settings agree instead of fighting.
+
+**The teardown is `docker compose down -v`, and the `-v` is load-bearing.**
+Criterion 4 offered two ways to keep the database as disposable as
+`--detach --rm` made it, and the first — declare no volume — turned out not to
+be enough. The file declares none; the `postgres` image declares one itself, so
+the container gets an **anonymous** volume regardless, and a plain
+`docker compose down` leaves it dangling with the whole database in it.
+Measured: after `down` the volume was still listed, after `down -v` it was
+gone. So the criterion is met by the second route — what survives is stated in
+writing, in `CONTRIBUTING.md` where a reader meets it and in the compose file
+where somebody would otherwise "simplify" the flag away.
+
+**A command was lost and the gate stops it coming back.**
+`packages/eh_surveys_postgres/README.md` used to end with *"For PostgreSQL 18,
+use image `postgres:18` and a different container name/port"* and a block a
+reader could copy. The prohibition means no document may carry that block
+again, so the README now says what to do in prose and not how. That is a real
+cost and it is deliberate: CI covers 16 and 18, the compose service is the
+local one, and a second service in the file would be the second route to one
+state that settled constraint 2 exists to refuse. Recorded rather than
+softened, because the next person to want it will read this.
+
+**`.claude/launch.json` runs `sh -c "cd examples/<name> && mix phx.server"`.**
+The tidier spelling is `mix cmd --cd`, and it is unavailable: `mix cmd` has to
+run inside a Mix project and there is no `mix.exs` at the repository root. The
+entries are checked by nothing, so both were started through the tool that
+reads the file — `reused: false` each time — and both ports were seen to answer
+`200`.
+
+**The Scope widening is the one criterion 8 argued for and no more.** One check
+in `scripts/docs-check.py`, whose file list already excludes `docs/adr/` and
+`docs/milestones/` — which is what lets this file keep quoting the five blocks
+it removed. Adding a third kind of check made `CLAUDE.md` and `CONTRIBUTING.md`
+describe the gate incompletely, so both were corrected in the same commit; a
+gate that does more than its description is the drift this repository spends
+its documents on.
+
+**CodeRabbit found nothing**, over `6bd45ef..0ffdfe0`.
+
+## What the next milestone inherits
+
+Nothing blocking. The one thing worth knowing is that `scripts/examples.sh`
+starts the kiosk and studio endpoints on 4041 and 4042, so a server left
+running from `.claude/launch.json` makes it fail with `:eaddrinuse` — which
+happened once while closing this milestone, because the two entries had just
+been demonstrated. `docs/traps.md` 108 and 109 already carry the class.
