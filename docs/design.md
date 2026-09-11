@@ -788,8 +788,15 @@ What that rejects is a transport *behaviour*, not a router: the JSON API is
 endpoint, and the library still starts nothing (ADR 0019).
 
 `EhSurveys.Descriptor.for(draft, position)` is the frontend contract: current
-node or page, each field's type, label, hint, gate, options and value,
-validation errors keyed by field, a progress estimate, and what to submit next.
+node or page, each field's type, label, hint, gate, options, **the type's
+`config`** and value, validation errors keyed by field, a progress estimate, and
+what to submit next. The `config` is emphasised because this list was wrong
+without it until `M39`, and wrong in a way that cost nothing to state and
+everything to omit: a `grid`'s `options` are its **columns**, so its rows — what
+was asked — reached no renderer, and a `scale` kept its whole range there, so
+`1..5` and `0..10` described one field. It is the type's whole config, because a
+host type's config is opaque to this library and a subset would mean choosing,
+for a type nobody here has seen, which half is presentation. ADR 0036.
 Which nodes make a page is the definition's, through `EhSurveys.Section`, and
 not the renderer's: `flow-v1` §10.2 permits a page "of nodes whose presentation
 grouping matches" and says nothing about where the grouping comes from, so two

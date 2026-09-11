@@ -374,4 +374,126 @@ defmodule EhSurveys.DescriptorTest do
       assert Enum.find(fields, &(&1.key == "notes")).value == nil
     end
   end
+
+  # ── M39: the descriptor is sufficient to draw every type ───────────────────
+  #
+  # Each of the first three has an "other half", because a renderer that reads
+  # nothing passes the first half of all of them: assert what is drawn, then
+  # change the author's declaration and assert it changed.
+  describe "config reaches the renderer" do
+    defp grid(rows) do
+      {:ok, grid} =
+        FieldType.Grid.from_config(%{
+          "rows" => rows,
+          "columns" => [
+            %{"value" => "yes", "label" => "Yes"},
+            %{"value" => "no", "label" => "No"}
+          ]
+        })
+
+      grid
+    end
+
+    defp row_labels(field), do: Enum.map(field.config["rows"], & &1["label"])
+
+    test "a grid's rows are in the author's order, and reordering them reorders the field" do
+      morning = %{"value" => "morning", "label" => "Morning"}
+      evening = %{"value" => "evening", "label" => "Evening"}
+
+      asked = Field.for(question("doses", :required, grid([morning, evening])), nil, nil)
+      reordered = Field.for(question("doses", :required, grid([evening, morning])), nil, nil)
+
+      # The rows are what was asked; `options` is the choice set, which for a
+      # grid is the columns (`canon-v1` §6.5). Both are needed and they differ.
+      assert row_labels(asked) == ["Morning", "Evening"]
+      assert Enum.map(asked.options, & &1.value) == ["yes", "no"]
+
+      assert row_labels(reordered) == ["Evening", "Morning"]
+    end
+
+    test "a scale carries its own range and the names of its ends" do
+      {:ok, narrow} = FieldType.Scale.from_config(%{"min" => 1, "max" => 5})
+
+      {:ok, wide} =
+        FieldType.Scale.from_config(%{
+          "min" => 0,
+          "max" => 10,
+          "min_label" => "Not at all",
+          "max_label" => "Completely"
+        })
+
+      narrow = Field.for(question("mood", :required, narrow), nil, nil)
+      wide = Field.for(question("mood", :required, wide), nil, nil)
+
+      assert {narrow.config["min"], narrow.config["max"]} == {1, 5}
+      assert {wide.config["min"], wide.config["max"]} == {0, 10}
+      assert wide.config["min_label"] == "Not at all"
+      assert wide.config["max_label"] == "Completely"
+
+      # A scale has no options at all, so before `config` there was nothing on
+      # the field to tell these two apart.
+      assert narrow.options == nil
+    end
+
+    test "a ranking says how many entries cast/2 will accept" do
+      options =
+        Enum.map(~w(speed cost warmth hours), &%{"value" => &1, "label" => String.capitalize(&1)})
+
+      {:ok, ranking} = FieldType.Ranking.from_config(%{"options" => options, "top_n" => 2})
+      field = Field.for(question("priorities", :required, ranking), nil, nil)
+
+      assert field.config["top_n"] == 2
+      assert length(field.options) == 4
+
+      # The other half, and it is the defect: a renderer that knew only
+      # `options` would ask for all four, and every answer it collected would
+      # be refused.
+      assert {:ok, _value} = FieldType.cast(ranking, ["speed", "cost"])
+      assert {:error, _error} = FieldType.cast(ranking, ~w(speed cost warmth hours))
+    end
+
+    test "a host field type's config arrives whole, including keys the library cannot know" do
+      # Loaded the way a host's type is actually loaded — through `:loaders`,
+      # from a stored row — rather than by holding the struct. `allow_other` is
+      # a key this library has no concept of, and it is the one being read back.
+      {:ok, loaded} =
+        FieldType.Loader.load(
+          %{
+            "type" => "conformance_choice",
+            "config" => %{
+              "options" => [%{"value" => "a", "label" => "A"}],
+              "allow_other" => true
+            }
+          },
+          [EhSurveys.Store.Conformance.HostLoader]
+        )
+
+      field = Field.for(question("choice", :optional, loaded), nil, nil)
+
+      assert field.type == "conformance_choice"
+      assert field.config["allow_other"] == true
+      assert field.config["options"] == [%{"value" => "a", "label" => "A"}]
+    end
+
+    test "every built-in type answers with a map, so a renderer may always read it" do
+      for type <- FieldType.Loader.built_in() do
+        {:ok, loaded} = FieldType.Loader.load(%{"type" => type, "config" => config_for(type)})
+        field = Field.for(question("q", :optional, loaded), nil, nil)
+
+        assert is_map(field.config), "#{type} did not carry a config map"
+      end
+    end
+
+    # The configs the option-bearing types cannot be built without.
+    defp config_for(type) when type in ["select_one", "select_many", "ranking"],
+      do: %{"options" => [%{"value" => "a", "label" => "A"}]}
+
+    defp config_for("grid"),
+      do: %{
+        "rows" => [%{"value" => "r", "label" => "R"}],
+        "columns" => [%{"value" => "c", "label" => "C"}]
+      }
+
+    defp config_for(_type), do: %{}
+  end
 end

@@ -136,6 +136,11 @@ defmodule EhSurveys.Web.Json do
 
   @doc """
   One field of a descriptor, with its options in the author's order.
+
+  `"config"` is the same thing `question/1` emits and comes from the same
+  protocol function, because ADR 0019 means this surface may not carry less than
+  the Elixir one: a client drawing a `grid` needs its rows, and a `scale` its
+  range, and neither is in `"options"`. ADR 0036.
   """
   @spec field(Descriptor.Field.t()) :: body()
   def field(%Descriptor.Field{} = field) do
@@ -146,6 +151,7 @@ defmodule EhSurveys.Web.Json do
       "hint" => field.hint,
       "gate" => Atom.to_string(field.gate),
       "options" => options(field.options),
+      "config" => jsonable(field.config),
       "value" => jsonable(field.value),
       "outcome" => field.outcome && Atom.to_string(field.outcome)
     }

@@ -430,4 +430,94 @@ defmodule EhSurveys.Web.ParityTest do
       refute Enum.any?(asked, &(elem(&1, 0) == :erase))
     end
   end
+
+  describe "a descriptor field carries the same members on both surfaces" do
+    alias EhSurveys.Descriptor.Field
+    alias EhSurveys.FieldType
+    alias EhSurveys.Question
+    alias EhSurveys.Web.Json
+
+    defp field_for(type) do
+      {:ok, question} =
+        Question.new(%{key: "q", label: "A question", gate: :optional, type: type})
+
+      Field.for(question, nil, nil)
+    end
+
+    # Asserted against each other rather than separately: a `config` dropped
+    # from `Json.field/1`, or filtered in one place and not the other, fails
+    # here. Two separate assertions about two expected shapes would not.
+    test "config on the struct is config in the body, for every built-in type" do
+      for name <- FieldType.Loader.built_in() do
+        {:ok, type} = FieldType.Loader.load(%{"type" => name, "config" => config_for(name)})
+        field = field_for(type)
+
+        body = field |> Json.field() |> Map.get("config")
+
+        assert body == jsonified(field.config),
+               "#{name}: the body's config is not the struct's"
+      end
+    end
+
+    test "and for a host type the library has never heard of" do
+      {:ok, type} =
+        FieldType.Loader.load(
+          %{
+            "type" => "conformance_choice",
+            "config" => %{
+              "options" => [%{"value" => "a", "label" => "A"}],
+              "allow_other" => true
+            }
+          },
+          [EhSurveys.Store.Conformance.HostLoader]
+        )
+
+      field = field_for(type)
+      body = Json.field(field)
+
+      assert body["config"] == field.config
+      assert body["config"]["allow_other"] == true
+    end
+
+    # A grid is the case that could not be drawn at all before `config`: its
+    # `options` are the columns and its rows are only here.
+    test "a grid's rows reach a client, and are not its options" do
+      {:ok, grid} =
+        FieldType.Grid.from_config(%{
+          "rows" => [%{"value" => "morning", "label" => "Morning"}],
+          "columns" => [%{"value" => "yes", "label" => "Yes"}]
+        })
+
+      body = grid |> field_for() |> Json.field()
+
+      assert body["config"]["rows"] == [%{"value" => "morning", "label" => "Morning"}]
+      assert body["options"] == [%{"value" => "yes", "label" => "Yes"}]
+    end
+
+    defp config_for(name) when name in ["select_one", "select_many", "ranking"],
+      do: %{"options" => [%{"value" => "a", "label" => "A"}]}
+
+    defp config_for("grid"),
+      do: %{
+        "rows" => [%{"value" => "r", "label" => "R"}],
+        "columns" => [%{"value" => "c", "label" => "C"}]
+      }
+
+    # Bounds, not `%{}`, for every type that has them: `Config.pack/1` drops a
+    # nil bound, so a fixture of `%{}` makes this comparison `%{} == %{}` and
+    # the assertion stops being able to fail. A config emitted from only some
+    # of its keys would have passed.
+    defp config_for("number"), do: %{"min" => 0, "max" => 600}
+    defp config_for("date"), do: %{"min" => "2026-01-01", "max" => "2026-12-31"}
+    defp config_for("text"), do: %{"min_length" => 1, "max_length" => 40, "pattern" => "^[A-Z]"}
+    defp config_for("long_text"), do: %{"min_length" => 1, "max_length" => 400}
+    defp config_for("scale"), do: %{"min" => 0, "max" => 10, "min_label" => "Low"}
+
+    defp config_for(_name), do: %{}
+
+    # `Json` turns a `Date` or a `Time` in a config bound into the string a
+    # body carries, so the comparison goes through the same conversion rather
+    # than expecting the struct's own terms.
+    defp jsonified(config), do: config |> Jason.encode!() |> Jason.decode!()
+  end
 end

@@ -1,7 +1,7 @@
 # M39 — The descriptor carries `config`, because two field types cannot be drawn without it
 
-Phase: 3 · Estimate: 1d · Status: in-progress · Depends on: M09, M19, and M37
-for the reason it exists
+Phase: 3 · Estimate: 1d · Status: done · Depends on: M09, M19, and M37 for the
+reason it exists
 
 > This file is a **reservation with its criteria**, written before any code, and
 > it is unlike every reservation since `M21` in one way: the work is already
@@ -198,4 +198,50 @@ back to `in-progress` and whose criteria are untouched.
 
 ## Decisions taken
 
-None yet.
+ADR 0036 records the three that were settled before the code and two the work
+took. `docs/design.md` §4's enumeration is corrected there rather than here.
+
+- **The whole config travels, and `options` stays.** Both were reserved above
+  and neither moved. The argument that decided the first is that a host field
+  type's config is *opaque to this library*: there is no callback that says
+  which keys a renderer needs, so a filter would mean the library deciding that
+  for types it has never seen — failing exactly where extensibility is supposed
+  to hold.
+
+- **`config` defaults to `%{}`, and this was the review's finding.** The first
+  version added `:config` to `defstruct` with no default and did not add it to
+  `@enforce_keys`, so `%Field{key: …, type: …, label: …, gate: …}` — which is
+  legal, those four being the only enforced keys — produced `config: nil` while
+  the new `t/0` declared `config: map()`. A renderer indexing `field.config`
+  would then raise on `nil.Access`, and over HTTP `jsonable(nil)` emits
+  `"config": null`. Dialyzer could not see it because nothing inside the
+  packages builds a field by hand; only hosts and tests do, which is the
+  population the descriptor exists for. A type with no parameters has an empty
+  declaration rather than a missing one, so the default is the empty map and
+  the member is written with one while `options` is not — `canon-v1` §6.5.4
+  makes `options` null for a type that has none, and nothing says that about a
+  config.
+
+- **A criterion's evidence was weaker than the criterion.** The parity test
+  that is criterion 4's whole proof passed `%{}` as the config for every type
+  without options, and `Config.pack/1` drops a nil bound — so for `number`,
+  `text`, `long_text` and `date` the cross-surface assertion was `%{} == %{}`.
+  A `Json.field/1` emitting only some config keys would have passed it. The
+  fixture now carries real bounds for all five bounded types, which is the
+  whole fix and is worth recording because the criterion was written to prevent
+  exactly this and did not.
+
+- **The reservation's expected miss, and it was in the criteria rather than in
+  the design.** Every reservation since `M21` has missed one argument that
+  mattered. This file predicted the miss would be in the **claim** rather than
+  in the solution, and both findings above are that: one made the contract's
+  own typespec untrue, the other made a criterion unable to fail. Neither was
+  about what to build.
+
+### What the reviews changed
+
+`/code-review high` over the diff found two, both above, and both in code
+written in the same session. Neither was found by a gate: `mix gates` was green
+on all three packages, `examples.sh` green on four renderers, and the
+conformance corpus green with no vector edited, while a hand-built field
+carried a `nil` where the type said `map()`.
