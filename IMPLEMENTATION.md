@@ -49,7 +49,7 @@ id: `M35` is a phase-3 milestone and is listed among them.
 | `M36` | `Section` — grouping questions into pages the graph can honour | 3 | 3d | done | |
 | `M39` | The descriptor carries `config`, because two field types cannot be drawn without it | 3 | 1d | done | |
 | `M40` | A definition can be read back, because two documents say it already can | 3 | 1d | done, **demonstration outstanding** | |
-| `M41` | A respondent can go back, which `flow-v1` already assumes they can | 3 | 2d | **→ current** | |
+| `M41` | A respondent can go back, which `flow-v1` already assumes they can | 3 | 2d | done | |
 | `M42` | A definition says whether it needs a subject, or refuses one | 3 | ? | todo | |
 | `M21` | The signed tier and the category gate | 4 | 3d | done | |
 | `M22` | Evidence bundle | 4 | 3d | done | |
@@ -63,7 +63,7 @@ id: `M35` is a phase-3 milestone and is listed among them.
 | `M30` | TSA client, providers, long-term re-stamping | 7 | 5d | done | |
 | `M31` | The four examples, wired into CI — incl. the kiosk session and the LiveView reference | 8 | 5d | done | |
 | `M37` | A fifth example: the studio, where a definition is built and then filled | 8 | 5d | done | |
-| `M38` | One command for a database, and one for the app | 8 | 1d | todo | |
+| `M38` | One command for a database, and one for the app | 8 | 1d | **→ current** | |
 | `M32` | The guide ladder | 8 | 2d | done | |
 | `M33` | README, `LEGAL.md`, ADR set, `CONTRIBUTING.md` | 8 | 2d | done | |
 | `M34` | Hex publish and the adoption test | 8 | 1d | done, **publication outstanding** | |
@@ -86,18 +86,20 @@ is visible rather than assumed.
 **`M39`, `M40` and `M41` are `M37` finding things in the library**,
 which is what ADR 0035 accepted the fifth example to do and sooner than that
 record expected. The frontend contract could not draw two of the fifteen field
-types; the JSON API cannot read a definition back, which two documents say it
-can. `M37` is paused rather than working round either, and the pointer is on
+types; the JSON API could not read a definition back, which two documents said
+it could. `M37` is paused rather than working round either, and the pointer is on
 the library milestone each time because ADR 0032 says an example does not
 change packages. Neither of `M37`'s criteria moved to fit what was found, and
 that is the whole reason they were committed on their own first.
 
 `M41` is the third and came after `M37` closed: `flow-v1` §6.4.1 retains a
 draft's abandoned answers *"so that a respondent who changes a gating answer and
-returns does not lose work"*, and no host can take them back. Three of these
+returns does not lose work"*, and no host could take them back. Three of these
 have now been a member, a route and an operation that a document assumed and no
 gate could miss, because a gate reads what is there rather than what is
-promised.
+promised. All three are closed, and the third took its reserved decision in
+`docs/adr/0038`: going back is a read, because a draft whose position moved
+backwards completes into a record missing answers nobody withdrew.
 
 ## The gate milestones
 

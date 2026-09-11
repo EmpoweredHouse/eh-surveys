@@ -1,6 +1,6 @@
 # M41 — A respondent can go back, which `flow-v1` already assumes they can
 
-Phase: 3 · Estimate: 2d · Status: in-progress · Depends on: M19, M36, and M37
+Phase: 3 · Estimate: 2d · Status: done · Depends on: M19, M36, and M37
 for the reason it exists
 
 > This file is a **reservation with its criteria**, written before any code, and
@@ -210,4 +210,79 @@ waiting since `M37` closed.
 
 ## Decisions taken
 
-None yet.
+**Going back is a view, and the ADR prices the setter.** `docs/adr/0038`, which
+is the decision this file reserved. A position setter is one field and no new
+read, and it is wrong in a way that surfaces as a bad record rather than as a
+bug: the steps after the new position are either dropped — taking §6.4.1's
+retained answers with them, which is the loss of work the `MAY` exists to
+prevent — or kept, and then `complete/2` prunes to the path and the record is
+missing answers the respondent gave and never took back. The cost of the view
+is that a host names the node it wants and remembers what it is showing.
+
+**A function of its own, not `at:` on `descriptor/2`** — the file's second open
+question. The two reads do not have the same contract: `descriptor/2` cannot
+fail on which page it is asked for, and this one refuses a node off the path.
+As an option, which errors a caller must handle would depend on a keyword list
+several lines up. The route follows: `GET /fills/:id/pages/:question` names the
+page in the path, where a query parameter would change what `GET /fills/:id`
+means and when it can answer `422`.
+
+**Two nodes are refused that a reader might expect to be allowed**, and the
+second is the one worth recording. The node being asked *now* has no step yet
+and `descriptor/2` already draws that page. And a node a **reroute has
+abandoned** is off the route: its answer is still in the draft (§6.4.1) and
+`complete/2` will prune it (§6.4.2), but there is no prefix of the current path
+to compute its page from, so there is no honest answer. Answer the gating
+question back the way it was and its page is drawable again with the retained
+value on it — which is §6.4.1 working rather than a gap, and is criterion 1's
+second half.
+
+**Criterion 6 is asserted by comparison rather than twice.** `parity_test.exs`
+renders the Elixir descriptor through `Json.descriptor/1` and compares it with
+the route's whole body, refuses the same node on both, and checks that neither
+moved the fill. Criterion 5 is the recorded run that already existed: the new
+route is called inside it, and the asked-action list is unchanged at nine
+distinct actions out of the closed set of ten.
+
+**`scripts/examples.sh`'s studio floor moved 19 → 22.** Three demo checks, and
+the floor is in the gate rather than the example for the reason the file
+already gives.
+
+### The reviews
+
+`/code-review high` found two, and the first is a real dead end.
+
+- **Submitting a back page unchanged stranded the respondent on it.** A page
+  whose fields are all left alone records nothing, so the reduce returns
+  `{:ok, carried}` where `carried` is still the **back view** — and `moved/2`
+  assigns that descriptor together with `viewing: nil`. The screen then drew
+  the earlier page while claiming to be the live one: the notice saying where
+  they were disappeared, and since the only way forward is an accepted move,
+  there was nothing left that would take them back to the fill. Driven
+  headlessly to confirm it before fixing.
+
+  The return is now an unconditional read of `descriptor/2` after any accepted
+  submit from a back view, because the result cannot distinguish "nothing was
+  recorded" from "the page moved". A refusal keeps them where they are, so the
+  question that was refused is the one in front of them.
+
+- **A demo label claimed more than its check made.** "a node the respondent has
+  not passed is refused" was asserted with a key that is not a question of the
+  definition at all, so what ran was the unknown-key path. `mix demo`'s output
+  is what a reader sees and `examples.sh` counts, so the label now says what it
+  checks; the real-but-unreached node is refused in `fill_test.exs`.
+
+CodeRabbit, over the same range, found one — and it is the first finding's own
+failure branch.
+
+- **The reload that returns the respondent could fail and strand them anyway.**
+  `returned/3` re-reads `descriptor/2` after an accepted submit from a back
+  view, and `moved/2` has already cleared `viewing` by then. So a read that
+  answered `{:error, _}` — an expired draft, a refusal — left the screen in
+  precisely the state the `/code-review` finding described: an earlier page
+  that no longer says it is one. The error branch now restores `viewing`, so
+  the notice stays and the next submit tries the return again.
+
+  Worth recording rather than just fixing: the fix for a defect reintroduced it
+  on the path where the fix itself fails, and the local review did not look
+  there because it had just been satisfied by the happy path.

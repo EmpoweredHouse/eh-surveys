@@ -695,10 +695,17 @@ defmodule StudioWeb.FillLive do
   # where they always were rather than a correction.
   defp returned(socket, nil, _result), do: socket
 
-  defp returned(socket, _viewing, {:ok, _descriptor}) do
+  defp returned(socket, viewing, {:ok, _descriptor}) do
     case EhSurveys.Fill.descriptor(socket.assigns.id, Studio.Options.for(socket.assigns.context)) do
-      {:ok, descriptor} -> assign(socket, descriptor: descriptor, viewing: nil)
-      {:error, reason} -> assign(socket, errors: %{"_" => [{inspect(reason), []}]})
+      {:ok, descriptor} ->
+        assign(socket, descriptor: descriptor, viewing: nil)
+
+      # `moved/2` has already cleared `viewing`, so a read that fails here
+      # would leave the screen exactly where the defect above put it: an
+      # earlier page that no longer admits it is one. Put it back with the
+      # error, and the next submit tries the return again.
+      {:error, reason} ->
+        assign(socket, errors: %{"_" => [{inspect(reason), []}]}, viewing: viewing)
     end
   end
 
