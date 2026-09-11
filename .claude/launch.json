@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "kiosk",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "cd examples/kiosk && mix phx.server"],
+      "port": 4041
+    },
+    {
+      "name": "studio",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "cd examples/studio && mix phx.server"],
+      "port": 4042
+    }
+  ]
+}

@@ -271,6 +271,40 @@ def check_counts(files: list[Path]) -> list[str]:
     return problems
 
 
+# One database, and exactly one way to start it. `M38` replaced five `docker
+# run` blocks that described a single service under two container names on one
+# port — so they could not both run, and a reader following two documents in
+# sequence was told the port was allocated at the moment they were least
+# equipped to read that.
+#
+# A prohibition rather than a count, and that is the whole argument: the
+# failure is a sixth block appearing, and a sixth place to keep five copies
+# consistent is the defect rather than the fix. `docker-compose.yml` is the one
+# way, so adding another has to be a deliberate edit to this line.
+CONTAINER_BY_HAND = re.compile(r"\bdocker\s+run\b")
+
+
+def check_containers(files: list[Path]) -> list[str]:
+    """No document starts a container by hand.
+
+    `docs/adr/` and `docs/milestones/` are already out of `tracked_markdown`,
+    which is what lets `M38`'s own file keep quoting the five blocks it
+    removed: a closed record keeps its text, and a plan names what was there.
+    """
+    problems: list[str] = []
+
+    for path in files:
+        relative = path.relative_to(ROOT)
+        for number, line in enumerate(path.read_text().splitlines(), start=1):
+            if CONTAINER_BY_HAND.search(line):
+                problems.append(
+                    f"{relative}:{number}: starts a container by hand; "
+                    "`docker compose up -d` is the one way, and M38 says why"
+                )
+
+    return problems
+
+
 def main() -> int:
     files = tracked_markdown()
 
@@ -278,7 +312,7 @@ def main() -> int:
         print("DOCS: no Markdown was found, so nothing was checked", file=sys.stderr)
         return 1
 
-    problems = check_paths(files) + check_counts(files)
+    problems = check_paths(files) + check_counts(files) + check_containers(files)
 
     for problem in problems:
         print(f"DOCS: {problem}")
@@ -287,7 +321,10 @@ def main() -> int:
         print(f"DOCS: {len(problems)} problem(s) across {len(files)} documents.")
         return 1
 
-    print(f"DOCS: {len(files)} documents; every path resolves and every counted claim holds.")
+    print(
+        f"DOCS: {len(files)} documents; every path resolves, every counted claim holds, "
+        "and no document starts a container by hand."
+    )
     return 0
 
 

@@ -1,0 +1,55 @@
+# One database for the whole repository: the packages' test suites, the three
+# examples that need one, and anything you run by hand.
+#
+# There was no compose file until M38 and there were five `docker run` blocks,
+# under two container names on one port — so they described one database that
+# could not be started twice, and a reader following two documents in sequence
+# was told the port was allocated. The blocks are gone rather than joined by a
+# sixth: `scripts/docs-check.py` refuses `docker run` in tracked Markdown.
+#
+# The port and the password are not free to change. Twelve occurrences of
+# 55436 across nine files already name them, including two packages' test
+# defaults and three examples' runtime configuration.
+
+# Pinned, and not cosmetic. Compose otherwise names the project after the
+# directory it is run from, so a second checkout — or a git worktree, which this
+# repository is developed in — resolves to a different project, tries to create
+# `eh-surveys-postgres` a second time, and fails with "container name is already
+# in use". That is the defect this file exists to remove, wearing a different
+# noun: a reader who started the database in one directory and followed an
+# example README in another would be told about a clash instead of being handed
+# the container they already have. One name here means `up -d` is idempotent
+# from anywhere in the tree.
+name: eh-surveys
+
+services:
+  postgres:
+    image: postgres:16
+    # Named, because two documents already told readers to type this name and a
+    # generated `eh-surveys-postgres-1` would make `docker ps` a puzzle.
+    container_name: eh-surveys-postgres
+    environment:
+      # A disposable test fixture, not a deployed credential. It is in the
+      # repository because every URL in the tree already carries it.
+      POSTGRES_PASSWORD: local_test_only
+    ports:
+      # Loopback only. A test database on 0.0.0.0 is one an office network can
+      # reach, and this one accepts a password everybody can read.
+      - "127.0.0.1:55436:5432"
+    # **No volume, deliberately.** Every block this file replaces was
+    # `--detach --rm`, so stopping the container took the data with it, and
+    # `scripts/postgres.sh` asks for "a disposable PostgreSQL test database".
+    # A named volume would hand the second run the first run's schema, and a
+    # suite that assumed a clean database would fail for a reason invisible in
+    # the diff.
+    #
+    # Declaring none is not the same as there being none: the `postgres` image
+    # declares one, so the container gets an *anonymous* volume either way and
+    # a plain `docker compose down` leaves it dangling with the database still
+    # in it. Tearing down is `docker compose down -v`, and CONTRIBUTING.md says
+    # so where a reader will meet it.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      timeout: 5s
+      retries: 15

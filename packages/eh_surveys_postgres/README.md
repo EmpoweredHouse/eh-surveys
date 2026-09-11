@@ -270,14 +270,17 @@ contract suite plus this adapter's own cases: malformed rows written with
 direct SQL, a transaction that fails part-way through, racing writers, prefix
 isolation, and the non-owner application role.
 
-For an isolated local database matching the default test URL:
+For an isolated local database matching the default test URL, from the
+repository root:
 
 ```sh
-docker run --detach --rm --name eh-surveys-postgres \
-  -e POSTGRES_PASSWORD=local_test_only -p 127.0.0.1:55436:5432 postgres:16
+docker compose up -d --wait
 EH_SURVEYS_DATABASE_URL=ecto://postgres:local_test_only@127.0.0.1:55436/postgres ./scripts/postgres.sh
-docker stop eh-surveys-postgres
+docker compose down -v
 ```
 
-The password above is a disposable test fixture, not a deployed credential.
-For PostgreSQL 18, use image `postgres:18` and a different container name/port.
+The password in `docker-compose.yml` is a disposable test fixture, not a
+deployed credential. For PostgreSQL 18, run a second container of your own on
+another port and point `EH_SURVEYS_DATABASE_URL` at it — the compose service is
+the one CI's matrix does not cover, and giving it a second service would be a
+second way to reach one state.

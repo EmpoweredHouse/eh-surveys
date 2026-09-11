@@ -36,7 +36,7 @@ mix gates                   # in each of packages/*: format, compile, credo, cov
 ./scripts/postgres.sh       # against a real database; needs EH_SURVEYS_DATABASE_URL
 ./scripts/examples.sh       # the five examples, run the way a reader runs them
 ./scripts/guides.sh         # every elixir block in every guide, executed
-./scripts/docs.sh           # every path a document names, and every counted claim
+./scripts/docs.sh           # paths, counted claims, and no container started by hand
 ./scripts/adopt.sh          # builds the four tarballs and builds against them; publishes nothing
 ./scripts/neutrality.sh     # a repository-wide content gate
 python3 scripts/vector-coverage.py --check
@@ -46,10 +46,29 @@ python3 scripts/adr-index.py --check
 PostgreSQL for the two that need it:
 
 ```bash
-docker run --detach --rm --name eh-surveys-postgres \
-  -e POSTGRES_PASSWORD=local_test_only \
-  -p 127.0.0.1:55436:5432 postgres:16
+docker compose up -d
 ```
+
+One service on `127.0.0.1:55436`, and the same one every package README and
+every example README asks for — start it once and nothing else in this
+repository needs a container. `docker compose up -d --wait` blocks until it is
+accepting connections, which is what a script wants. To be rid of it:
+
+```bash
+docker compose down -v
+```
+
+**The `-v` is not decoration.** The file declares no volume, but the `postgres`
+image declares one itself, so the container always gets an anonymous volume and
+a plain `down` leaves it behind as a dangling volume holding the whole database.
+`-v` removes it, which is what the `--detach --rm` containers this replaced did
+on stop. A `docker compose stop` keeps everything, and `up -d` afterwards hands
+you the same database rather than a fresh one.
+
+Two of the examples start a web server, and `.claude/launch.json` has an entry
+for each — `kiosk` on 4041 and `studio` on 4042 — so Claude Code can run them
+without being told how. Nothing checks that file and no gate runs it; this
+sentence is the whole of how you find out it is there.
 
 `neutrality.sh` checks two things: the engagement's identifier schemes, which
 are shapes and live in the script, and a list of names, which cannot — a public
@@ -80,6 +99,10 @@ fresh one — once because a PLT directory happened to exist, once because
 - **A path or a count a document gets wrong.** `docs.sh` — every repository
   path, and a **fixed set** of counts. A number outside that set is checked by
   nobody, and adding one is a line in `scripts/docs-check.py`.
+- **A document that starts a database by hand.** `docker compose up -d` is the
+  one way, and `docs.sh` refuses the alternative. There were five such blocks
+  under two container names until `M38`, describing one service that could not
+  run twice.
 - **An example or a guide that does not run.** `examples.sh` runs the literal
   command each example's README tells a reader to type; `guides.sh` executes
   every `elixir` block in `guides/`.

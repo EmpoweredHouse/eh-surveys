@@ -81,6 +81,11 @@ every number in the prose: a count nobody added to that set is a count nobody
 checks, and adding one is a line in `scripts/docs-check.py`. `docs/adr/` and `docs/milestones/`
 are exempt for a reason rather than a convenience: **a closed record keeps its
 text** and names what was rejected, and a plan names what has not been built.
+It also refuses one thing outright: a document that starts a container by hand.
+`docker-compose.yml` is the one way to get a database, and the failure this
+catches is a **sixth** copy of a command that already existed five times under
+two names — so it is a prohibition rather than a count, because a sixth place
+to keep five copies consistent is the defect and not the fix (`M38`).
 What no script checks is whether a sentence is *true*, so `README.md`,
 `LEGAL.md` and `CONTRIBUTING.md` each end by naming what holds them up.
 
@@ -144,7 +149,7 @@ Localised text is content and belongs in example data or locale files.
     ./scripts/tsa.sh                           # the RFC 3161 package carries no hex dependency
     ./scripts/examples.sh                      # the five examples, run the way a reader runs them
     ./scripts/guides.sh                        # every elixir block in every guide, executed
-    ./scripts/docs.sh                          # every path a document names, and every counted claim
+    ./scripts/docs.sh                          # paths, counted claims, and no container started by hand
     ./scripts/adopt.sh                         # what a consumer gets: the tarballs, built and built against
     python3 scripts/vector-coverage.py         # regenerate spec/vectors/coverage.md
     python3 scripts/vector-coverage.py --check  # fail if it is stale, or a citation is unresolvable

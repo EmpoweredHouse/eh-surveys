@@ -14,10 +14,12 @@ You need PostgreSQL. It reads `EH_SURVEYS_DATABASE_URL` and otherwise expects
 optional package's own test default:
 
 ```bash
-docker run --detach --rm --name eh-surveys-example-postgres \
-  -e POSTGRES_PASSWORD=local_test_only \
-  -p 127.0.0.1:55436:5432 postgres:16
+docker compose up -d
 ```
+
+That is the repository's one database, from the repository root. If you started
+it for `CONTRIBUTING.md` or for another example, it is already running and this
+does nothing.
 
 The example installs its schema into `eh_surveys_example`, dropping it first, so
 running it twice is the same as running it once. A host does not do that: a

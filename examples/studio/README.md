@@ -12,10 +12,11 @@ You need PostgreSQL, as `examples/headless` and `examples/kiosk` do, and the
 same `EH_SURVEYS_DATABASE_URL`:
 
 ```bash
-docker run --detach --rm --name eh-surveys-example-postgres \
-  -e POSTGRES_PASSWORD=local_test_only \
-  -p 127.0.0.1:55436:5432 postgres:16
+docker compose up -d
 ```
+
+From the repository root, and it is the same one service the other examples
+use: already running is already enough.
 
 To click through it yourself, `mix phx.server` and open
 `http://127.0.0.1:4042` — the builder. It links to a fill, and the fill links to
