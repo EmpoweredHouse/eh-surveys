@@ -127,6 +127,45 @@ done
 say "every optional package requires the core by a version the core satisfies ($version)."
 
 # ---------------------------------------------------------------------------
+# 2b. The zero-dependency claim, read out of the tarball.
+#
+# `core-only.sh` asserts it over the **source** dependency list, which is the
+# right place to catch a leak while somebody is writing one. This is the other
+# end: what a consumer is handed, and the first form of the claim that somebody
+# who does not trust us can check for themselves with `mix hex.info`. A package
+# whose README says "zero runtime dependencies at every assurance level" and
+# whose tarball says otherwise is the failure this repository would least like
+# to ship.
+#
+# `eh_surveys_tsa` makes the same claim with one exception it states — the core
+# — so it is allowed exactly that and nothing else.
+# ---------------------------------------------------------------------------
+# `|| true` because a package with **no** dependencies is the answer this is
+# looking for, and `grep` exits 1 on no match — which under `set -e` ended the
+# script at the assignment, silently, right before the check it was gathering
+# input for. A gate that stops early looks exactly like a gate that passed.
+dependencies_of() {
+  sed -n '/^  Dependencies:/,/^  [A-Z]/p' "$work/$1.build" |
+    grep -E '^    [a-z_]+ ' | sed -E 's/^ +([a-z_]+) .*/\1/' || true
+}
+
+core_dependencies=$(dependencies_of eh_surveys)
+if [ -n "$core_dependencies" ]; then
+  say "the core's tarball declares runtime dependencies, and it claims none:"
+  printf '%s\n' "$core_dependencies"
+  exit 1
+fi
+say "eh_surveys declares no runtime dependency, in the tarball and not only in a README."
+
+tsa_dependencies=$(dependencies_of eh_surveys_tsa)
+if [ "$tsa_dependencies" != "eh_surveys" ]; then
+  say "eh_surveys_tsa's tarball declares more than the core, and it claims not to:"
+  printf '%s\n' "$tsa_dependencies"
+  exit 1
+fi
+say "eh_surveys_tsa declares the core and nothing else."
+
+# ---------------------------------------------------------------------------
 # 3. Unpack, and check the licence travelled.
 #
 # A hex tarball holds `contents.tar.gz` beside its metadata, so unpacking is two
@@ -143,6 +182,16 @@ for package in eh_surveys $optional; do
   for required in LICENSE README.md mix.exs lib; do
     if [ ! -e "$unpacked/$required" ]; then
       say "$package: its tarball carries no $required."
+      exit 1
+    fi
+  done
+
+  # And nothing that is build output. `mix hex.build` packages what is on disk
+  # and does not read `.gitignore`, so `files: ~w(... priv ...)` shipped seven
+  # megabytes of dialyzer PLTs until somebody read the file list.
+  for rubbish in priv/plts _build deps cover doc; do
+    if [ -e "$unpacked/$rubbish" ]; then
+      say "$package: its tarball carries $rubbish, which is build output."
       exit 1
     fi
   done

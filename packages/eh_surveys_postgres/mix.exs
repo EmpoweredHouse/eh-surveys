@@ -26,7 +26,11 @@ defmodule EhSurveysPostgres.MixProject do
           "GitHub" => "https://github.com/eh-surveys/eh-surveys",
           "Changelog" => "https://github.com/eh-surveys/eh-surveys/blob/main/CHANGELOG.md"
         },
-        files: ~w(lib priv mix.exs README.md LICENSE)
+        # `priv/sql` and not `priv`. Dialyzer keeps its PLTs in
+        # `priv/plts` — seven megabytes of machine-specific build output that
+        # `mix hex.build` packaged happily, because it packages what is on disk
+        # and `.gitignore` is not its business.
+        files: ~w(lib priv/sql mix.exs README.md LICENSE)
       ]
     ]
   end
