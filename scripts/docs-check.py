@@ -158,7 +158,11 @@ def counted() -> dict[str, int]:
         "flow vectors": flow,
         "vectors": canon + flow,
         "examples": len([p for p in (ROOT / "examples").iterdir() if p.is_dir()]),
-        "guides": len(list((ROOT / "guides").glob("*.md"))),
+        # `README.md` is not a guide, here or in `docs/adr`: an index added to
+        # the directory would otherwise make the gate demand that every document
+        # say "five guides", and the obvious fix would be to write something
+        # false.
+        "guides": len([p for p in (ROOT / "guides").glob("*.md") if p.name != "README.md"]),
         "optional packages": len([p for p in (ROOT / "packages").iterdir() if p.is_dir()]) - 1,
         "assurance levels": len(re.findall(r":[a-z_]+", levels.group(1))) if levels else 0,
         "field types": len(types),

@@ -118,9 +118,12 @@ defmodule Kiosk.Form do
   `EhSurveys.Erasure.erase/2` refuses an erasure against — **with a date**,
   because a host needs that in writing.
 
-  Both are `{unit, count}` and the units are the library's own: a validity is
-  in days and a retention is `:statutory`. They are not the same vocabulary
-  because they are not the same kind of obligation.
+  The two units are **not** the same, which is the sort of thing to read twice:
+  a validity is `{:days, n}` and a retention is `{:statutory, years}`. They are
+  different vocabularies because they are different obligations — one is a
+  clinical judgement about how long an answer stays current, the other is a
+  statute — and `{:statutory, 2920}` is a retention lapsing in the year 4946
+  rather than the eight years somebody meant.
   """
   @spec draft() :: Definition.t()
   def draft do
@@ -131,7 +134,7 @@ defmodule Kiosk.Form do
         assurance: :signed,
         signature_required: :handwritten,
         validity: {:days, 180},
-        retention: {:statutory, 2920}
+        retention: {:statutory, 8}
       )
 
     %{definition | questions: questions(), entry: "leaflet", edges: edges()}

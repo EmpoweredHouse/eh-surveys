@@ -13,7 +13,7 @@ about `identity_method`, deliberately.
 This index is **generated** by `scripts/adr-index.py` from the records' own
 headers, and `--check` fails when it is stale. Edit a record, not this file.
 
-| # | Decision | Date | Status | Touches |
+| # | Decision | Date | Status | What else the header says |
 |---|---|---|---|---|
 | [0001](0001-monorepo-not-umbrella.md) | A monorepo of sibling mix projects, not a mix umbrella | 2026-09-07 | accepted | — |
 | [0002](0002-package-names.md) | Package names, and their availability | 2026-09-07 | accepted | — |

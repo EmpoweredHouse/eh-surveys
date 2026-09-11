@@ -98,7 +98,13 @@ def records() -> list[tuple[str, str, str, str, str, Path]]:
 
 
 def render() -> str:
-    rows = ["| # | Decision | Date | Status | Touches |", "|---|---|---|---|---|"]
+    # "What else the header says" and not "Touches": the column is everything
+    # after the status, and a record is free to put something there that is not
+    # a touch — `docs/adr/0030` explains its own ratification in it.
+    rows = [
+        "| # | Decision | Date | Status | What else the header says |",
+        "|---|---|---|---|---|",
+    ]
 
     for number, title, date, status, rest, path in records():
         link = f"[{number}]({path.name})"
