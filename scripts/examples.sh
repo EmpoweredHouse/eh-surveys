@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# The examples gate.
+#
+# An example is run, not read. `examples/README.md` has claimed since the day it
+# was written that all four are "executed in CI", and an example nobody runs is
+# documentation that has already drifted — so this script runs the literal
+# command that file tells a reader to type, and a green build means a stranger
+# typing it gets what the document promised.
+#
+# It also holds the one invariant in CLAUDE.md that no other gate reads:
+# **nothing in `packages/` may depend on `examples/`.** That is the invariant
+# M31 is most likely to break, and it was settled by argument alone until this
+# script.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+fail=0
+
+# Each example, and the number of checks its demo must make. The floors live
+# here rather than in the example for the reason M29's trap 57 and M30's trap 79
+# both cost a day: an assertion that quietly stopped comparing anything looks
+# exactly like a passing one unless something counts. Lowering one is then a
+# diff in a gate whose only job is to be unfoolable, not a quiet edit in a demo.
+EXAMPLES="plain:13"
+
+# Which examples need a database. The first two need nothing at all, which is
+# the zero-dependency claim made physical and is why they are first.
+NEEDS_DATABASE="headless kiosk"
+
+say() { printf 'EXAMPLES: %s\n' "$1"; }
+
+# ---------------------------------------------------------------------------
+# 1. The invariant.
+#
+# A path dependency is the only door: a package cannot call an example's code
+# without declaring one, because each package is built from its own directory
+# with only its own declared dependencies — which core-only.sh, web.sh,
+# postgres.sh and tsa.sh each already prove for one package. So the check is on
+# the declaration, plus a grep for the namespaces in case somebody finds a door
+# nobody has thought of yet.
+# ---------------------------------------------------------------------------
+for mixfile in packages/*/mix.exs; do
+  # Every `path:` dependency must resolve inside packages/. Anything else — an
+  # example, a spike, a directory outside the repository — is a layering defect
+  # whatever it points at.
+  while IFS= read -r target; do
+    [ -n "$target" ] || continue
+    resolved=$(cd "$(dirname "$mixfile")" && cd "$target" 2>/dev/null && pwd || echo "MISSING:$target")
+    case "$resolved" in
+      "$(pwd)"/packages/*) ;;
+      *)
+        say "$mixfile declares a path dependency outside packages/: $target"
+        fail=1
+        ;;
+    esac
+  done < <(grep -oE 'path: *"[^"]+"' "$mixfile" | sed -E 's/path: *"([^"]+)"/\1/')
+done
+
+# The examples' module namespaces, which no package may name. `Plain.`,
+# `Branching.`, `Kiosk.` and `Headless.` are deliberately distinctive at the top
+# level so that this grep is unambiguous.
+namespaces='(^|[^A-Za-z0-9_.])(Plain|Branching|Kiosk|Headless)\.[A-Z]'
+hits=$(git ls-files -z 'packages/*.ex' 'packages/*.exs' 'packages/*/mix.exs' 2>/dev/null |
+  xargs -0 grep -nE "$namespaces" 2>/dev/null) || true
+if [ -n "$hits" ]; then
+  say "a package names an example's module:"
+  printf '%s\n' "$hits"
+  fail=1
+fi
+
+# Nothing under examples/ is published. Hex requires a `package:` key, so its
+# absence is the check, and it is checked rather than trusted because adding one
+# is how an example acquires the compatibility promise ADR 0016 refused to ship.
+for mixfile in examples/*/mix.exs; do
+  [ -e "$mixfile" ] || continue
+  if grep -qE '^\s*package:' "$mixfile"; then
+    say "$mixfile declares a hex package; nothing under examples/ is published"
+    fail=1
+  fi
+done
+
+if [ "$fail" -ne 0 ]; then
+  say "the layering invariant is broken; not running anything."
+  exit 1
+fi
+
+# ---------------------------------------------------------------------------
+# 2. Each example, run the way a reader runs it.
+# ---------------------------------------------------------------------------
+for entry in $EXAMPLES; do
+  name=${entry%%:*}
+  floor=${entry##*:}
+  directory="examples/$name"
+
+  if [ ! -d "$directory" ]; then
+    say "$name is named here and is not in examples/"
+    exit 1
+  fi
+
+  case " $NEEDS_DATABASE " in
+    *" $name "*)
+      : "${EH_SURVEYS_DATABASE_URL:?examples/$name needs a disposable PostgreSQL database}"
+      ;;
+  esac
+
+  say "$name"
+  (
+    cd "$directory"
+    mix deps.get >/dev/null
+    mix format --check-formatted
+    MIX_ENV=test mix compile --warnings-as-errors >/dev/null
+    mix compile --warnings-as-errors >/dev/null
+  )
+
+  # `mix demo` is the string examples/README.md prints, run as printed. Its
+  # output is searched rather than tailed, because `mix run` writes
+  # "Compiling N files (.ex)" to stdout on any cold checkout and CI is always a
+  # cold checkout.
+  # `MIX_ENV` is unset for this one call. The workflow sets it to `test` for
+  # every job, and a reader typing `mix demo` has it set to nothing — so running
+  # it any other way would make the gate exercise a build the reader never gets.
+  output=$(cd "$directory" && env -u MIX_ENV mix demo)
+  marker=$(printf '%s\n' "$output" | grep -E '^ok - [0-9]+ checks$' || true)
+
+  if [ -z "$marker" ]; then
+    say "$name: mix demo printed no 'ok - <n> checks' line"
+    printf '%s\n' "$output"
+    exit 1
+  fi
+
+  made=$(printf '%s\n' "$marker" | grep -oE '[0-9]+')
+  if [ "$made" -lt "$floor" ]; then
+    say "$name: the demo made $made checks and this gate requires $floor"
+    exit 1
+  fi
+  say "$name: $made checks, floor $floor"
+
+  (cd "$directory" && mix test)
+done
+
+say "all green."
