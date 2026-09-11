@@ -58,8 +58,8 @@ id: `M35` is a phase-3 milestone and is listed among them.
 | `M29` | **GATE** RFC 3161 spike, with an explicit go/no-go | 7 | 2d | done | |
 | `M30` | TSA client, providers, long-term re-stamping | 7 | 5d | done | |
 | `M31` | The four examples, wired into CI — incl. the kiosk session and the LiveView reference | 8 | 5d | done | |
-| `M32` | The guide ladder | 8 | 2d | **→ current** | |
-| `M33` | README, `LEGAL.md`, ADR set, `CONTRIBUTING.md` | 8 | 2d | todo | |
+| `M32` | The guide ladder | 8 | 2d | done | |
+| `M33` | README, `LEGAL.md`, ADR set, `CONTRIBUTING.md` | 8 | 2d | **→ current** | |
 | `M34` | Hex publish and the adoption test | 8 | 1d | todo | |
 
 ## The gate milestones

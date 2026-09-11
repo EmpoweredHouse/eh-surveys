@@ -1,6 +1,6 @@
 # M32 — The guide ladder
 
-Phase: 8 · Estimate: 2d · Status: in-progress · Depends on: M31
+Phase: 8 · Estimate: 2d · Status: done · Depends on: M31
 
 > This file is a **reservation**, not a work order, and it is written the way
 > `M21`'s, `M22`'s, `M26`'s, `M29`'s, `M30`'s and `M31`'s were: the constraints
@@ -294,3 +294,158 @@ already shows, less precisely, with nothing checking it.
 9. **`M32` is marked done, `→ current` moves to `M33`**, whose file is written
    as a reservation, and `IMPLEMENTATION.md` agrees.
 
+
+## Decisions taken
+
+### The three the reservation reserved
+
+**A guide's code is executed, and that is what makes the milestone worth
+doing.** `scripts/guides.sh` extracts every ```` ```elixir ```` fence from a
+guide, in order, into one script whose **line numbers are the guide's** — every
+line outside a fence becomes a blank one — and runs it. A failure at
+`getting-started.md.exs:43` is at `guides/getting-started.md:43`, and a reader
+does not have to count.
+
+The assertions are pattern matches inside the fence, in the text a reader
+copies. There is no expectation file and no separate fixture, because a guide
+whose truth lives somewhere else is a guide that can be edited into a lie. The
+two rejected answers are rejected in writing: carrying no code and pointing at
+`examples/` makes a getting-started guide that does not get anybody started, and
+carrying code and checking nothing is the answer nobody chooses and everybody
+ends up with — it is what `examples/README.md` was for four milestones.
+
+The gate counts **both** ways, because one number is satisfiable by cheating.
+A ceiling on unexecuted blocks alone is met by deleting the code; a floor on
+executed ones alone is met by moving it. Two guides sit exactly at their
+ceiling, which is the discipline working rather than a coincidence. And it fails
+on a compiler warning, because a `defmodule` a guide hands a reader compiles
+without running its bodies, so an undefined call inside one is a *warning* and a
+warning in a guide is a guide that does not work. All four checks were confirmed
+to bite.
+
+**Four rungs, each answering a promise the repository already made.**
+`getting-started`, `choosing-a-level`, `running-verification` and
+`producing-a-document`. No guide was written because a topic exists; the test
+was whether some sentence in `docs/design.md` or ADR 0016 already told a reader
+a guide covered it. `docs/design.md` §1.3's "that belongs in the
+getting-started guide, not a footnote" now points at a section.
+
+**"What a level does not prove" lives in three places, and three is the
+ceiling.** `README.md`'s table is the shortest form and its audience is somebody
+deciding whether to keep reading; `docs/design.md` §1.1 is design intent and is
+the source; `guides/choosing-a-level.md` restates neither and answers what to do
+about them. The guide carries the sentence `M33`'s `LEGAL.md` is meant to
+inherit — *a legal document that needs to say any of this should point at this
+section rather than restate it* — so `M33` inherits the decision instead of
+taking it again.
+
+### The criterion that moved
+
+**The guides are `ex_doc` extras and are deliberately *not* in the core's
+`package` files.** The work order said both. Hex packages only what lives under
+a project root, and `guides/` is at the repository root — moving it inside
+`packages/eh_surveys/` would make four repository-level documents one package's,
+which is the wrong shape for documents that talk about the optional packages and
+the examples. `ex_doc` reads extras from outside the project, so `mix docs`
+renders them and `mix hex.publish docs` uploads them. Confirmed by building the
+documentation and finding all four pages with their titles.
+
+### What the work found
+
+**The getting-started form draws a publication warning, and the guide reads it
+out.** `waited` is `:required` and sits behind a guard, so a terminal is
+reachable without it ever being asked. The first draft of the guide asserted
+`[] = warnings` and failed; the alternative was to choose a form that avoids the
+warning, which would have been a guide teaching a shape chosen to keep a guide
+quiet. It teaches the warning instead.
+
+**`publish/2` returns several errors that can share a key**, so
+`guides/choosing-a-level.md` filters by key — `for {:assurance, error} <- errors`
+— rather than reaching for `Keyword.get/2`, which answers with the first and
+hides the rest. That is a trap this project has paid for before and the guide is
+where a reader meets it.
+
+**`CHANGELOG.md` is in the core's `package` files and does not exist**, and
+neither does `LICENSE` at that path — the licence is at the repository root.
+This reservation missed it while treating the same list as its own subject. It
+is left for `M34`, which is the milestone that runs `mix hex.build`, and it is
+recorded here so that it is inherited rather than rediscovered. Both options are
+open: add the files, or narrow the list.
+
+### What `/code-review high` and CodeRabbit changed
+
+**`/code-review high` found three, and the first was a hole in the gate's
+central claim.** The guides ran at `MIX_ENV=test`, which is the one environment
+where the core's `elixirc_paths` also compiles `test/support` — so a guide could
+have used `EhSurveys.MemoryStore` or `EhSurveys.TestDefinition`, modules that are
+`@moduledoc false` and ship to nobody, and gone green while every reader got
+"module is not available". Confirmed by writing that line into a guide and
+watching the two environments disagree. They run in dev now, which is what a
+reader's build is. The other two: the first instruction in the first guide told
+a reader to add `{:eh_surveys, "~> 0.1"}` when nothing is published, and the
+report literal in the verification guide did not say that `sweep/1` hands you
+one and it is not something you would write.
+
+**CodeRabbit found two, and one of them was a name this milestone had just
+added.** The dependency example named a GitHub organisation that appears nowhere
+else in the tree, while the core's own `@source_url` says something different —
+a reader would have been sent to two different places by two documents. The
+other is sharper than it looks: `CLAUDE.md`'s closing checklist names the
+scripts a milestone must run and carries the sentence *"named rather than
+counted, because the count was wrong the first time a script was added"*. It was
+wrong again, twice — `examples.sh` from `M31` and `guides.sh` from `M32` were
+both missing — so the line now says that adding a script means editing it in the
+same commit. A list whose own comment records that it goes stale needs the
+instruction beside it, not the observation.
+
+### And what CI found, for the second milestone running
+
+Neither review catches it, because both read a diff and only the repository
+knows what a fresh clone looks like.
+
+`mix run` compiles the project **and its dependencies** before evaluating a
+script, and one of the core's dev dependencies emits a compiler warning while
+building. The gate's `warning:` check read it as the guide's. Locally it never
+appeared, because everything was already compiled.
+
+`M31`'s gate passed locally and failed on the runner because `priv/plts`
+happened to exist. This one passed locally and failed on the runner because
+`_build` happened to be warm. Same trap, two milestones running, both times in a
+gate whose whole job is to be unfoolable. The build is warmed once before
+anything is captured and each guide runs with `--no-compile`, so the only
+diagnostics in the capture are the script's own — confirmed by deleting
+`_build/dev`, and both checks confirmed to still bite afterwards.
+
+## Verification
+
+Local, on `af75805`:
+
+- **four guides, 25 executed `elixir` blocks and 6 left unexecuted**, every one
+  of the 25 run in order against the core alone in the environment a reader
+  has. `getting-started` 9 of a floor of 6; `choosing-a-level` 6 of 6;
+  `running-verification` 6 of 4; `producing-a-document` 4 of 4. Unexecuted: 2, 0,
+  2 and 2, against ceilings of 2, 2, 3 and 2 — two guides exactly at theirs.
+- **the gate bites five ways**, each confirmed by breaking it: a block that
+  stops being true, an extra unexecuted fence, a floor raised above what a guide
+  has, a compiler warning, and a guide using a module that exists only in
+  `:test`. It was also run with `_build/dev` deleted, which is what a fresh
+  clone looks like and is what CI caught it on.
+- `mix docs` renders all four guides from outside the project, with their
+  titles, grouped.
+- core: 321 doctests, 4 properties, 1484 tests, Dialyzer clean, credo clean,
+  zero runtime dependencies. `eh_surveys_web`: 8 doctests and 98 tests.
+  `eh_surveys_postgres`: 3 doctests and 177 tests on PostgreSQL 16 **and** 18.
+  `eh_surveys_tsa`: 182 tests, offline, no hex dependency.
+- the four examples: 88 checks and 62 tests, green on 16 and 18.
+- `core-only.sh`, `conformance.sh`, `tsa.sh`, `web.sh`, `postgres.sh`,
+  `examples.sh`, `guides.sh`, `vector-coverage.py --check` and scheme-only
+  `neutrality.sh`: green.
+- no `TODO` or `FIXME`; every public function documented.
+
+In CI: **twelve of thirteen jobs green, and `neutrality` red.** Red for the
+reason it has been red since the job was written and for nothing in this tree:
+the `NEUTRALITY_DENYLIST` secret is empty, and the gate fails rather than
+passing on the identifier-scheme check alone — `CLAUDE.md`'s "a gate protecting a
+public repository does not pass by default". The fix is
+`gh secret set NEUTRALITY_DENYLIST`. Recorded rather than omitted, because `M29`
+was closed reporting every gate green while `main` was red on four jobs.
