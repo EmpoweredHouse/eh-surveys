@@ -80,7 +80,8 @@ defmodule KioskWeb.FillLiveTest do
     html = live |> element("button[phx-value-value=true]") |> render_click()
 
     assert html =~ "Please sign here."
-    assert html =~ "No pressure, no timing, no speed." or html =~ "no pressure"
+    assert html =~ "Nothing but the shape is recorded"
+    assert html =~ "no timing, no speed."
 
     html = render_click(live, "sign", signature())
 

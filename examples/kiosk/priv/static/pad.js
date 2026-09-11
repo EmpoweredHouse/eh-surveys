@@ -35,9 +35,18 @@ const SignaturePad = {
       context.lineCap = "round";
     };
 
+    // Clamped, because `setPointerCapture` keeps delivering pointermove after
+    // the finger leaves the canvas: a point at -0.04 is outside 0..1, the
+    // server refuses the WHOLE capture (canon-v1 §6.7.1), and the respondent
+    // is told their signature is invalid because they signed off the edge.
+    const unit = (value) => Math.min(1, Math.max(0, value));
+
     const at = (event) => {
       const box = canvas.getBoundingClientRect();
-      return [(event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height];
+      return [
+        unit((event.clientX - box.left) / box.width),
+        unit((event.clientY - box.top) / box.height),
+      ];
     };
 
     const draw = ([x, y], first) => {
@@ -81,6 +90,14 @@ const SignaturePad = {
 
     size();
     window.addEventListener("resize", size);
+    this.onResize = size;
+  },
+
+  // A LiveView hook is torn down on navigation, and a listener on `window`
+  // outlives the element it was registered for. Without this, moving between
+  // screens on a device that is never reloaded leaks one listener per visit.
+  destroyed() {
+    window.removeEventListener("resize", this.onResize);
   },
 };
 

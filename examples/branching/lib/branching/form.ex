@@ -35,7 +35,7 @@ defmodule Branching.Form do
 
   ## Version 2
 
-  `version_two/0` republishes with two edits, chosen so that
+  `version_two/1` republishes with two edits, chosen so that
   `EhSurveys.Delta.between/2` has to answer differently about each:
 
     * `room_type` gains an option. Its §6.5 snapshot moves, so an answer to it

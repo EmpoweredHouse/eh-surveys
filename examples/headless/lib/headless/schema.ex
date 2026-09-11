@@ -39,9 +39,24 @@ defmodule Headless.Schema do
   """
   @spec install(String.t()) :: String.t()
   def install(prefix \\ @prefix) do
+    prefix = identifier!(prefix)
     Ecto.Adapters.SQL.query!(Headless.Repo, ~s(DROP SCHEMA IF EXISTS "#{prefix}" CASCADE), [])
     Ecto.Adapters.SQL.query!(Headless.Repo, ~s(CREATE SCHEMA "#{prefix}"), [])
     :ok = Ecto.Migrator.up(Headless.Repo, 1, Install, prefix: prefix, log: false)
     prefix
+  end
+
+  # A schema name cannot be a bound parameter, so it is interpolated — and
+  # anything interpolated into SQL is checked first. `EhSurveys.Migration`
+  # applies the same rule to the `:prefix` it is given, and an example that
+  # skipped it would be teaching the habit rather than the rule.
+  defp identifier!(prefix) do
+    if is_binary(prefix) and byte_size(prefix) in 1..63 and
+         Regex.match?(~r/\A[a-z_][a-z0-9_]*\z/, prefix) do
+      prefix
+    else
+      raise ArgumentError,
+            "prefix must be a PostgreSQL schema identifier, got: #{inspect(prefix)}"
+    end
   end
 end

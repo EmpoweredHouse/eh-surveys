@@ -18,9 +18,9 @@ defmodule Branching do
      is no cursor to fix. The abandoned answer stays in the draft, costs the
      respondent nothing, and is pruned out of the record at completion.
   4. **A year later, against version 2.** `EhSurveys.Delta.between/2` carries
-     one answer, refuses another because the question's text moved, and refuses
-     a third because the question's *configuration* moved — two independent
-     gates, for the reason ADR 0029 gives.
+     two answers untouched, refuses one because the question's text moved, and
+     refuses another because the question's *configuration* moved — two
+     independent gates, for the reason ADR 0029 gives.
   """
 
   alias EhSurveys.Delta

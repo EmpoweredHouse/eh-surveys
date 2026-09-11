@@ -1,7 +1,6 @@
 defmodule KioskWeb.Router do
   @moduledoc """
-  Two routes: the kiosk screen, and a health check for whoever mounted the
-  device on the wall.
+  One route: the kiosk screen.
 
   `eh_surveys_web` is not here at all. A kiosk does not need a JSON API — its
   loop is a LiveView calling `Kiosk.Session`, which calls `EhSurveys.Fill`.
