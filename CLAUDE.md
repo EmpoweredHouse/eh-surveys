@@ -187,11 +187,36 @@ In this order, and the review is not optional:
    catches: a function documented to return an error tuple that raises
    instead, an attribute nobody validated, a message that names the wrong
    cause.
-3. Fill in "Decisions taken" in the milestone file. Anything contradicting
+3. **Then CodeRabbit, over the same range** — `coderabbit review --committed
+   --base-commit <the sha before the milestone> --agent -c CLAUDE.md`, and it is
+   the second of the two reviews step 1 says cannot catch a red CI. A reader
+   with a different bias is worth the minute: between `M17` and `M34` the two
+   of them found more than eighty distinct defects and repeated none, and four
+   milestones running CodeRabbit's best findings were about **claims rather
+   than code** — a sentence that is false in a way no gate can read. Its
+   findings are answered on the same terms as the local review's: fixed, or
+   argued with in writing.
+4. Fill in "Decisions taken" in the milestone file. Anything contradicting
    `docs/design.md` gets an ADR **and** a correction to that document, never a
    note in the milestone file alone.
-4. Flip the status in the milestone file and in `IMPLEMENTATION.md`, and move
+5. Flip the status in the milestone file and in `IMPLEMENTATION.md`, and move
    the `→ current` pointer to the next milestone, setting its file to
    `in-progress`.
-5. Commit, with a message that says what was decided and why — not what was
+6. Commit, with a message that says what was decided and why — not what was
    added.
+
+## Handing the work on
+
+A session ends when its context does, not when the work does, so most of this
+tree was built across several. What the next one gets is pointers, plus numbers
+**read from the tree at the moment of writing** — never carried over from the
+prompt that started this session. `docs/adr/0033` is the argument: what a prompt
+says about a repository can be wrong, and what the repository says about itself
+is gated.
+
+So a handoff names what to read first and why, says which gates were run and
+where each was checked — the CI half by job rather than by a run's status, for
+the reason in step 1 — and states what is left and whose it is, including
+anything that is deliberately not the assistant's. What this repository already
+carries is cited rather than restated: a copy is a second source of truth that
+no script reads, which is how the trap list ended up in `docs/traps.md`.
