@@ -428,9 +428,10 @@ python3 scripts/adr-index.py --check   # the ADR index is generated, never writt
 Two of those exist because prose drifts and code does not. `examples.sh` runs
 the literal command each example's README prints; `guides.sh` executes every
 `elixir` block in the four guides; `docs.sh` resolves every repository path a
-document names and compares every counted claim to the tree. **What none of them
-checks is whether a sentence is true**, so each document says which of the two
-holds it up.
+document names and compares a fixed set of counted claims to the tree. **What
+none of them checks is whether a sentence is true**, and the set of counts is
+fixed rather than exhaustive — so each document says which of the two holds it
+up.
 
 A red gate means not done, whatever a checklist says. **Green locally is not
 green in CI**: two milestones running shipped a gate that passed on a warm
@@ -439,9 +440,12 @@ exist and once because `_build` happened to be warm.
 
 ## What keeps this file honest
 
-`scripts/docs.sh` checks that every repository path named above exists and that
-every counted claim in it matches the tree. **Nothing checks whether the
-sentences are true** — that is what review is for, and it is why every claim
+`scripts/docs.sh` checks that every repository path named above exists, and that
+the counts in its fixed set — the vector totals, the examples, the guides, the
+optional packages, the assurance levels, the field types — match the tree. A
+number outside that set, like `canon-v1`'s 111 clauses, is checked by nobody;
+that one is safe because a published specification is frozen. **And nothing
+checks whether the sentences are true** — that is what review is for, and it is why every claim
 here points at the specification, an ADR or a guide that argues it rather than
 carrying the argument twice. A claim in here that the code does not support is a
 defect in this file.

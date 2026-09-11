@@ -71,7 +71,9 @@ fresh one — once because a PLT directory happened to exist, once because
 - **A permissive authorisation default.** With no `Access` implementation
   configured, every action is refused. Adapters refuse by allow-list, so an
   action added later is refused on the day it is added.
-- **A path or a count a document gets wrong.** `docs.sh`.
+- **A path or a count a document gets wrong.** `docs.sh` — every repository
+  path, and a **fixed set** of counts. A number outside that set is checked by
+  nobody, and adding one is a line in `scripts/docs-check.py`.
 - **An example or a guide that does not run.** `examples.sh` runs the literal
   command each example's README tells a reader to type; `guides.sh` executes
   every `elixir` block in `guides/`.
@@ -115,8 +117,9 @@ Localised text is content.
 
 ## What keeps this document honest
 
-`scripts/docs.sh` checks that every path named here exists. **Nothing checks
-that the commands above still do what this says they do** — if one of them
+`scripts/docs.sh` checks that every path named here exists, including the
+scripts in the block above. **Nothing checks that those commands still do what
+this says they do** — if one of them
 surprises you, that is a defect in this file.
 
 Apache-2.0. By contributing you agree your contribution is licensed under it.

@@ -119,7 +119,11 @@ def check_paths(files: list[Path]) -> list[str]:
         relative = path.relative_to(ROOT)
         for number, line in enumerate(path.read_text().splitlines(), start=1):
             for match in PATH.finditer(line):
-                token = match.group(0)
+                # `./scripts/docs.sh` is how every command block in this
+                # repository writes a script, and without stripping the prefix
+                # not one of them was being checked — the most-referenced paths
+                # in the tree, invisible to the gate written to check them.
+                token = match.group(0).removeprefix("./")
                 if not (token.startswith(ROOTS) or token in TOP_LEVEL):
                     continue
 

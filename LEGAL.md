@@ -171,8 +171,10 @@ the evidence.
 
 ## What keeps this document honest
 
-`scripts/docs.sh` checks that every path named here exists and that every
-counted claim matches the repository. **Nothing checks whether the sentences
+`scripts/docs.sh` checks that every path named here exists, and that the counts
+in its fixed set match the repository — which does **not** include every number
+above: `canon-v1`'s 111 clauses are checked by nobody, and are safe only because
+a published specification is frozen. **Nothing checks whether the sentences
 above are true** — that is what review is for, and it is why this document
 points at `docs/adr/` for every argument rather than restating one. If you find
 a claim here that the code does not support, that is a defect in this file and

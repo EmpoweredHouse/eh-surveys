@@ -58,9 +58,11 @@ pinned to the version it was made against, so a historical answer never changes
 meaning.
 
 **A document's paths and counts are checked.** `docs.sh` resolves every
-repository path any Markdown file names and compares every counted claim — the
-vector totals, the examples, the guides, the optional packages, the assurance
-levels, the field types — against the tree. `docs/adr/` and `docs/milestones/`
+repository path any Markdown file names, and compares a **fixed set** of counted
+claims — the vector totals, the examples, the guides, the optional packages, the
+assurance levels, the field types — against the tree. Fixed, and therefore not
+every number in the prose: a count nobody added to that set is a count nobody
+checks, and adding one is a line in `scripts/docs-check.py`. `docs/adr/` and `docs/milestones/`
 are exempt for a reason rather than a convenience: **a closed record keeps its
 text** and names what was rejected, and a plan names what has not been built.
 What no script checks is whether a sentence is *true*, so `README.md`,
