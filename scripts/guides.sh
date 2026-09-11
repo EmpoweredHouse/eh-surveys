@@ -20,6 +20,22 @@ root=$(pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
+# Warm the build before anything is captured, and discard what that prints.
+#
+# `mix run` compiles the project **and its dependencies** first, and a cold
+# checkout is where that happens — on CI, always. One of the core's dev
+# dependencies emits a compiler warning of its own while building, which the
+# `warning:` check below then read as the guide's. Locally it never appeared,
+# because everything was already compiled. That is trap 66 a second time: green
+# here, red there, in a gate.
+#
+# So the build is warmed here and every guide is then run with `--no-compile`,
+# which means the only diagnostics the capture can contain are the script's.
+# `core-only.sh` warms for a neighbouring reason: `mix run` writes "Compiling N
+# files (.ex)" to stdout, and a capture that reads it as an answer is an
+# invented failure on any fresh clone.
+(cd "$root/packages/eh_surveys" && mix deps.get && MIX_ENV=dev mix compile) >/dev/null 2>&1
+
 # guide : the fewest executed ```elixir fences it may have : the most
 # ```elixir fences it may leave unexecuted.
 #
@@ -86,7 +102,7 @@ for entry in $GUIDES; do
   # stderr is kept, because a `defmodule` a guide hands a reader compiles
   # without running its bodies — an undefined call inside one is a *warning*,
   # and a warning in a guide is a guide that does not work.
-  output=$(cd "$root/packages/eh_surveys" && MIX_ENV=dev mix run "$script" 2>&1) || {
+  output=$(cd "$root/packages/eh_surveys" && MIX_ENV=dev mix run --no-compile "$script" 2>&1) || {
     say "$name: the guide's own code failed. Line numbers are the guide's."
     printf '%s\n' "$output"
     exit 1
