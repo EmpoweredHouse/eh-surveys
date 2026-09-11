@@ -57,6 +57,13 @@ record that supersedes the old one.
 pinned to the version it was made against, so a historical answer never changes
 meaning.
 
+**Nothing in `packages/` may depend on `examples/`.** An example is a host
+written small: it may cost whatever a host costs — Phoenix, LiveView, Ecto, a
+database — because none of it reaches a package. It is published nowhere, it is
+copied rather than depended on, and it is allowed to be deleted. `examples.sh`
+reads all three; ADR 0032 says why. An example is **run**, not read: the gate
+executes the literal command each README tells a reader to type.
+
 **`jsonb` is permitted in exactly five places** — a field type's `config`, a flow
 edge's `guard`, an answer's `value`, ink `strokes`, and a draft's in-flight
 `state`. Everything else is columns and rows. Reject a new `jsonb` column that is
@@ -98,6 +105,7 @@ Localised text is content and belongs in example data or locale files.
     ./scripts/core-only.sh                     # the core builds with no runtime deps
     ./scripts/conformance.sh                   # both canon and flow corpora must be green
     ./scripts/tsa.sh                           # the RFC 3161 package carries no hex dependency
+    ./scripts/examples.sh                      # the four examples, run the way a reader runs them
     python3 scripts/vector-coverage.py         # regenerate spec/vectors/coverage.md
     python3 scripts/vector-coverage.py --check  # fail if it is stale, or a citation is unresolvable
 

@@ -238,8 +238,11 @@ There is no builder UI and there are no response charts. This is the engine such
 a product is built on: everyone using it builds their own frontend, so the
 contract is a serialisable render descriptor plus a JSON API — no markup, no
 components, no renderer and no PDF. A LiveView reference implementation lives in
-`examples/`, to be copied rather than depended on, and it carries no
-compatibility promise (`docs/adr/0016`).
+`examples/kiosk`, to be copied rather than depended on, and it carries no
+compatibility promise (`docs/adr/0016`, `docs/adr/0032`). So does the HTML
+renderer for a finished record, which is twenty-four lines in
+`examples/plain` — a record carries the text its respondent saw, so drawing one
+needs no definition and no code of ours.
 
 No biometric or dynamic signature capture — geometry, not pressure or timings.
 No IP address and no user agent. No file storage. No message delivery:
@@ -265,8 +268,8 @@ spec/                normative and frozen: canon-v1, flow-v1, and the vectors
 docs/design.md       design intent — revisable, with a decision record
 docs/adr/            why things are as they are, including what was rejected
 docs/milestones/     work orders, written at the start of the phase they belong to
-packages/            the core library and its two optional packages
-examples/            four runnable examples, executed in CI
+packages/            the core library and its three optional packages
+examples/            four runnable examples, executed in CI — copied, never depended on
 spikes/              spikes with a recorded verdict; outside the gates, never published
 scripts/             the gates that are not `mix`
 ```
@@ -377,6 +380,7 @@ cd packages/eh_surveys && mix gates    # format, compile, credo, coverage, dialy
 ./scripts/postgres.sh                  # the PostgreSQL package, against a real database
 ./scripts/web.sh                       # the HTTP package; no database, no server
 ./scripts/tsa.sh                       # the RFC 3161 package, and its zero-dependency claim
+./scripts/examples.sh                  # the four examples, run the way a reader runs them
 ```
 
 A red gate means not done, whatever a checklist says.

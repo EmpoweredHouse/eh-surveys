@@ -968,9 +968,11 @@ reviewer filing it as a defect.
 - **No qualified seals in v1** — seam only.
 - **No authentication or identity model.** §3.
 - **No component library, and no components at all.** The contract is data. A
-  LiveView reference implementation lives in `examples/`, where it carries no
-  version matrix and no compatibility promise; it is copied, not depended on.
-  ADR 0016.
+  LiveView reference implementation lives in `examples/kiosk`, where it carries
+  no version matrix and no compatibility promise; it is copied, not depended on.
+  ADR 0016, and ADR 0032 for what `examples/` therefore is: a host written
+  small, published nowhere, depended on by nothing in `packages/` — a gate reads
+  that rather than trusting it — and allowed to be deleted.
 - **No form-builder UI. No message delivery** — invitations are minted here and
   never sent. **No scheduling. No content management. No arithmetic in guards. No
   repeating groups in v1. No scoring** beyond a trivial sum behaviour; when it
