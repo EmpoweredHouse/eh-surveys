@@ -299,6 +299,8 @@ defmodule EhSurveys.Web.ParityTest do
                delete_definition
                descriptor
                export
+               fetch_definition
+               fetch_published_definition
                open
                outcome
                publish_definition

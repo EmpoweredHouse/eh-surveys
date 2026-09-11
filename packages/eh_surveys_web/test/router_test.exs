@@ -1346,4 +1346,117 @@ defmodule EhSurveys.Web.RouterTest do
       assert params == %{"options" => ~w(plain sealed signed timestamped qualified)}
     end
   end
+
+  describe "reading a definition back" do
+    test "what a POST sent is what a GET returns", %{mount: mount} do
+      %{status: 201, body: posted} = request(mount, :post, "/definitions", definition_body())
+
+      assert %{status: 200, body: read_back} =
+               request(mount, :get, "/definitions/intake/1")
+
+      # The claim `Web.Json.question/1` has carried since the definition
+      # surface existed, and until M40 there was no route to test it with.
+      assert read_back == posted
+    end
+
+    test "and an amended definition reads back amended", %{mount: mount} do
+      %{status: 201} = request(mount, :post, "/definitions", definition_body())
+
+      %{status: 200} =
+        request(mount, :patch, "/definitions/intake/1", %{
+          "questions" => [
+            %{
+              "key" => "consent",
+              "label" => "Do you agree?",
+              "gate" => "blocking",
+              "type" => "consent"
+            }
+          ],
+          "entry" => "consent",
+          "edges" => %{"consent" => [%{"target" => %{"terminal" => "done"}}]}
+        })
+
+      %{status: 200, body: read_back} = request(mount, :get, "/definitions/intake/1")
+
+      # The other half: without it the first test passes for a route that
+      # echoes whatever it was handed a moment ago.
+      assert [%{"label" => "Do you agree?"}] = read_back["questions"]
+    end
+
+    test "the unversioned route answers the published version", %{mount: mount} do
+      %{status: 201} = request(mount, :post, "/definitions", definition_body())
+      %{status: 200} = request(mount, :post, "/definitions/intake/1/publish", %{})
+
+      assert %{status: 200, body: published} = request(mount, :get, "/definitions/intake")
+      assert published["version"] == 1
+      assert published["status"] == "published"
+    end
+
+    test "a slug with only a draft is 404 unversioned and reachable by version", %{mount: mount} do
+      %{status: 201} = request(mount, :post, "/definitions", definition_body())
+
+      # "not published yet" and "does not exist" are different facts, and a
+      # caller about to show a form to somebody must not be handed a draft.
+      assert %{status: 404} = request(mount, :get, "/definitions/intake")
+      assert %{status: 200} = request(mount, :get, "/definitions/intake/1")
+    end
+
+    test "a version that is not a number is refused rather than looked up", %{mount: mount} do
+      assert %{status: 422} = request(mount, :get, "/definitions/intake/one")
+    end
+
+    test "the read does not shadow submissions, answers or tally", %{mount: mount} do
+      %{status: 201} = request(mount, :post, "/definitions", definition_body())
+      %{status: 200} = request(mount, :post, "/definitions/intake/1/publish", %{})
+
+      # `Plug.Router` matches in declaration order, so a `:version` route
+      # declared above these would answer them with a 422 about "tally" not
+      # being a positive integer.
+      assert %{status: 200} = request(mount, :get, "/definitions/intake/submissions")
+      assert %{status: 200} = request(mount, :get, "/definitions/intake/answers")
+      assert %{status: 200} = request(mount, :get, "/definitions/intake/tally")
+    end
+
+    test "a host field type reads back with its config whole", %{mount: mount} do
+      body =
+        definition_body(%{
+          "slug" => "hosted",
+          "entry" => "choice",
+          "questions" => [
+            %{
+              "key" => "choice",
+              "label" => "Pick one",
+              "gate" => "optional",
+              "type" => "conformance_choice",
+              "config" => %{
+                "options" => [%{"value" => "a", "label" => "A"}],
+                "allow_other" => true
+              }
+            }
+          ],
+          "edges" => %{"choice" => [%{"target" => %{"terminal" => "done"}}]}
+        })
+
+      %{status: 201} = request(mount, :post, "/definitions", body)
+
+      %{status: 200, body: read_back} = request(mount, :get, "/definitions/hosted/1")
+
+      assert [%{"config" => config, "type" => "conformance_choice"}] = read_back["questions"]
+      assert config["allow_other"] == true
+    end
+
+    test "a reader who may not edit may not read", %{mount: mount} do
+      %{status: 201} = request(mount, :post, "/definitions", definition_body())
+
+      # The authority is "may change this form", which `delete_definition/3`
+      # already asks for the same reason. A respondent has no business here.
+      #
+      # `403`, not `404`: the scope answer — "it exists, but not for you"
+      # discloses that it exists — is about a **record** outside a grant's
+      # scope. This is an actor who may not perform the action at all, which
+      # every other authoring route also answers `403` to.
+      assert %{status: 403} =
+               request(mount, :get, "/definitions/intake/1", nil, [{"x-actor", "respondent"}])
+    end
+  end
 end

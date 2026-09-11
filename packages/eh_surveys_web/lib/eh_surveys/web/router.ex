@@ -161,6 +161,21 @@ defmodule EhSurveys.Web.Router do
   `"error"`, because they are the same HTTP situation and two different
   application ones: a reprompt means ask the respondent again, and a validation
   error means fix the request.
+
+  ## A host must keep body parsers off this router's path
+
+  Every route with a body reads it **raw**, with `Plug.Conn.read_body/2`, and a
+  body can be read once. `Plug.Parsers` consumes it, so a host that runs parsers
+  in front of this router hands it an empty body — and the answer is a `422`
+  naming every required member of a request that carried all of them, which
+  sends you looking at your JSON rather than at your pipeline.
+
+  A bare `Plug.Router` host meets this never, because it has no parsers. A
+  **Phoenix** host meets it immediately, because a generated endpoint runs
+  `Plug.Parsers` above its router: skip them for the forwarded path, or give
+  that path an endpoint of its own. `docs/traps.md` carries it as a trap,
+  because the symptom names the wrong cause.
+
   """
 
   use Plug.Router
@@ -344,6 +359,30 @@ defmodule EhSurveys.Web.Router do
     with_filters(conn, fn conn, filters ->
       answer(conn, 200, Results.tally(slug, filters, call_opts(conn)), &Json.tally/1)
     end)
+  end
+
+  # These two are **after** `submissions`, `answers` and `tally` on purpose.
+  # `Plug.Router` matches in declaration order, so `/definitions/:slug/:version`
+  # declared above them would swallow `/definitions/x/tally` with a version of
+  # "tally" and answer `422`.
+  get "/definitions/:slug/:version" do
+    with_version(conn, version, fn conn, version ->
+      answer(
+        conn,
+        200,
+        Authoring.fetch_definition(slug, version, call_opts(conn)),
+        &Json.definition/1
+      )
+    end)
+  end
+
+  get "/definitions/:slug" do
+    answer(
+      conn,
+      200,
+      Authoring.fetch_published_definition(slug, call_opts(conn)),
+      &Json.definition/1
+    )
   end
 
   get "/submissions/:id" do

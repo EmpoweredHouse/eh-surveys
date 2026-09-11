@@ -1,7 +1,7 @@
 # M40 — A definition can be read back, because two documents say it already can
 
-Phase: 3 · Estimate: 1d · Status: in-progress · Depends on: M19, M36, and M37
-for the reason it exists
+Phase: 3 · Estimate: 1d · Status: done · Depends on: M19, M36, and M37 for the
+reason it exists
 
 > This file is a **reservation with its criteria**, written before any code,
 > and it is the second of its kind in a row — `M39` was the first. Both came
@@ -209,4 +209,47 @@ back to `in-progress` and whose criteria are untouched.
 
 ## Decisions taken
 
-None yet.
+ADR 0037 records the route pair and the action they ask. `docs/traps.md` 107 and
+`EhSurveys.Web.Router`'s own documentation carry the second finding.
+
+- **The reserved decision went to `{:edit_definition, slug}`, and the evidence
+  was two functions above the new ones.** `Authoring.delete_definition/3`
+  already asks it: removing a draft is spelled "may change this form", and a
+  read is strictly less than a removal. An eleventh action would have moved a
+  counted claim and, because authorization fails closed, made **every** host
+  refuse definition reads on the day they upgraded until they wrote a clause.
+  ADR 0023 paid that price once, deliberately, for erasure.
+
+- **The cheap authorisation is safe because of `M39`.** A client that only
+  renders a form does not need these routes: it opens a fill and reads the
+  descriptor, which carries each field type's `config` only since last
+  milestone. Before that, granting edit rights to render would have been the
+  only way, and the decision would have had to go the other way. The two
+  records are joined and ADR 0037 says so.
+
+- **Declaration order is part of the decision.** `Plug.Router` matches in
+  order, so `/definitions/:slug/:version` sits **after** `submissions`,
+  `answers` and `tally`. Above them it answers `/definitions/x/tally` with a
+  `422` about `"tally"` not being a positive integer — a failure that looks
+  like a validation bug in a route that is working perfectly. There is a test
+  that asks for all three.
+
+### What the reviews changed
+
+`/code-review high` found three, all in code written in the same session and
+none visible to a gate:
+
+- **A documented error tuple that does not exist.**
+  `fetch_published_definition/2` said a draft-only slug answers
+  `{:not_found, :definition}`. The store answers the bare atom `:not_found` and
+  `unwrap/2` passes it through, so a host matching the documented shape would
+  have written a clause that never fires. This is the defect class `CLAUDE.md`
+  names in its review step, found in the first function written after reading
+  that sentence.
+- **The parser warning was a `#` comment**, between `init/1` and `call/2`,
+  which is stripped from the compiled module and never reaches hexdocs — where
+  a host mounting the router actually reads. Criterion 7 asked for the router's
+  *documentation*; it is now a section of the moduledoc.
+- **That warning cited `examples/studio`**, which this commit does not contain:
+  `M37` is paused and the directory is not in the tree. Trap 106 exactly, in a
+  file no gate reads, a day after the trap was written.

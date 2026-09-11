@@ -48,7 +48,7 @@ id: `M35` is a phase-3 milestone and is listed among them.
 | `M35` | `Results` — reading answers back and counting, in Elixir and over HTTP | 3 | 4d | done | |
 | `M36` | `Section` — grouping questions into pages the graph can honour | 3 | 3d | done | |
 | `M39` | The descriptor carries `config`, because two field types cannot be drawn without it | 3 | 1d | done | |
-| `M40` | A definition can be read back, because two documents say it already can | 3 | 1d | **→ current** | |
+| `M40` | A definition can be read back, because two documents say it already can | 3 | 1d | done | |
 | `M21` | The signed tier and the category gate | 4 | 3d | done | |
 | `M22` | Evidence bundle | 4 | 3d | done | |
 | ~~`M23`~~ | ~~HTML render from the record~~ — the projection is data, `M22`; the markup is an example, `M31` | — | — | **retired, ADR 0016** | |
@@ -60,7 +60,7 @@ id: `M35` is a phase-3 milestone and is listed among them.
 | `M29` | **GATE** RFC 3161 spike, with an explicit go/no-go | 7 | 2d | done | |
 | `M30` | TSA client, providers, long-term re-stamping | 7 | 5d | done | |
 | `M31` | The four examples, wired into CI — incl. the kiosk session and the LiveView reference | 8 | 5d | done | |
-| `M37` | A fifth example: the studio, where a definition is built and then filled | 8 | 5d | **in-progress, paused on `M40`** | |
+| `M37` | A fifth example: the studio, where a definition is built and then filled | 8 | 5d | **→ current** | |
 | `M38` | One command for a database, and one for the app | 8 | 1d | todo | |
 | `M32` | The guide ladder | 8 | 2d | done | |
 | `M33` | README, `LEGAL.md`, ADR set, `CONTRIBUTING.md` | 8 | 2d | done | |

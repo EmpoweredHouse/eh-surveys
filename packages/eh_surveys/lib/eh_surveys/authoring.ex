@@ -202,6 +202,55 @@ defmodule EhSurveys.Authoring do
     end
   end
 
+  @doc """
+  Reads one version of a definition back, published or still a draft.
+
+  Asks `{:edit_definition, slug}`, and the reason it is not an eleventh action
+  is `delete_definition/3` two functions above: removing a draft asks the same
+  thing, and a read is strictly less than a removal. The `/definitions` family
+  is the **authoring** surface, and its authority is "may change this form".
+
+  A client that only renders a form needs none of this. It opens a fill and
+  reads `EhSurveys.Descriptor`, which since `M39` carries each field type's
+  own `config` — so the cheap authorisation here is safe precisely because a
+  renderer has somewhere else to go.
+
+  ## Examples
+
+      iex> EhSurveys.Authoring.fetch_definition("nothing", 1, store: EhSurveys.MemoryStore)
+      {:error, {:unauthorized, {:denied, :no_access_implementation_is_configured}}}
+
+  """
+  @spec fetch_definition(String.t(), pos_integer(), keyword()) ::
+          {:ok, Definition.t()} | {:error, error()}
+  def fetch_definition(slug, version, opts) do
+    with {:ok, store} <- fetch_store(opts),
+         {:ok, _grant} <- authorize({:edit_definition, slug}, opts) do
+      unwrap(store.fetch_definition(slug, version, opts), store)
+    end
+  end
+
+  @doc """
+  Reads the **published** version of a definition back.
+
+  A slug whose only versions are drafts is `{:error, :not_found}` here and still
+  reachable by `fetch_definition/3`: "not published yet" and "does not exist"
+  are different facts, and a caller about to show a form to somebody must not be
+  handed a draft by accident. The refusal is the bare atom `t:error/0` already
+  lists, not a tagged tuple — a host matching on one it read in a sentence would
+  have written a clause that never fires.
+
+  Asks `{:edit_definition, slug}`, for the reason `fetch_definition/3` gives.
+  """
+  @spec fetch_published_definition(String.t(), keyword()) ::
+          {:ok, Definition.t()} | {:error, error()}
+  def fetch_published_definition(slug, opts) do
+    with {:ok, store} <- fetch_store(opts),
+         {:ok, _grant} <- authorize({:edit_definition, slug}, opts) do
+      unwrap(store.fetch_published_definition(slug, opts), store)
+    end
+  end
+
   # --- the pieces ---------------------------------------------------------------
 
   defp read(attrs, opts), do: wrap(Params.definition(attrs, opts))

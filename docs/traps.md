@@ -1,7 +1,7 @@
 # Traps
 
 Things that have already cost somebody a day in this repository. This file
-has 106 traps. Not rules — `CLAUDE.md` has those — and not decisions — `docs/adr/`
+has 107 traps. Not rules — `CLAUDE.md` has those — and not decisions — `docs/adr/`
 has those. Each entry is a place where the obvious thing is wrong and the
 wrongness is quiet: a function that returns something other than its name
 suggests, a gate that passes because it stopped looking, a library that raises
@@ -382,6 +382,16 @@ it is a test.
 
 **89. A Plug route added after `get "/submissions/:id"` does not collide** — but
 add it next to that one, not at the end of the file.
+
+**107. `EhSurveys.Web.Router` reads the raw body, so a Phoenix host must keep
+`Plug.Parsers` off its path.** Every route with a body calls
+`Plug.Conn.read_body/2`, and a body can be read once — so a generated Phoenix
+endpoint, which runs parsers above its router, forwards a conn whose body is
+gone. The answer is `422` listing every required member as missing, about a
+request that carried all of them, which sends you looking at your JSON rather
+than at your pipeline. `examples/headless` never meets it: a bare `Plug.Router`
+has no parsers. ADR 0019's "writes the same `forward` and nothing else changes"
+is true of the forward and not of the endpoint around it.
 
 ## The examples
 
