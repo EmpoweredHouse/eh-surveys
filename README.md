@@ -5,11 +5,13 @@ answers read back with counts, delta-fill for returning respondents — and an
 **optional** tier of evidentiary guarantees for the forms that have to be
 provable.
 
-> **Status: pre-alpha. Nothing here is usable yet, and no release exists.**
-> The two specifications and the conformance corpus are written and frozen;
-> phases 1–2 are complete, and phase 3 has storage, authorisation and the
-> orchestration layer with its JSON API. What exists today is near the bottom
-> of this file, and `IMPLEMENTATION.md` is the tracker.
+> **Status: pre-alpha. Nothing is published to hex yet, and no release
+> exists.** The two specifications and their corpus are written and frozen, and
+> the library itself is complete through the free assurance levels, the
+> PostgreSQL and HTTP packages, RFC 3161 timestamping, four runnable examples
+> and four guides. What remains is publication. `IMPLEMENTATION.md` is the
+> tracker and is the single source of truth for status; "What exists today",
+> near the bottom of this file, is the same thing said as a list of modules.
 
 ## Why this exists
 
@@ -387,6 +389,16 @@ proves otherwise.
   router the host mounts, whose every route is one call to the same three
   modules an Elixir caller uses. The parity suite runs one fill and one read
   through both surfaces and compares what came out
+- [`examples/`](examples/README.md) — four of them, each starting in one
+  command and **executed in CI**: the same command a reader is told to type is
+  the one the gate runs, and each demo checks its own claims and exits non-zero
+  when one does not hold. They are copied rather than depended on, nothing in
+  `packages/` may depend on one, and an example is allowed to be deleted
+  (`docs/adr/0032`). The LiveView reference implementation and the signature pad
+  live here for exactly that reason
+- [`guides/`](guides/getting-started.md) — four, and every `elixir` block in
+  them is extracted and executed against the core alone, so a block that stops
+  being true is a red build
 - The optional [timestamping package](packages/eh_surveys_tsa/README.md) —
   RFC 3161, with **zero hex dependencies** like the core. Getting a token is a
   69-byte `POST` the host's own client makes through one behaviour; verifying
@@ -420,7 +432,19 @@ document names and compares every counted claim to the tree. **What none of them
 checks is whether a sentence is true**, so each document says which of the two
 holds it up.
 
-A red gate means not done, whatever a checklist says.
+A red gate means not done, whatever a checklist says. **Green locally is not
+green in CI**: two milestones running shipped a gate that passed on a warm
+checkout and failed on a fresh one, once because a PLT directory happened to
+exist and once because `_build` happened to be warm.
+
+## What keeps this file honest
+
+`scripts/docs.sh` checks that every repository path named above exists and that
+every counted claim in it matches the tree. **Nothing checks whether the
+sentences are true** — that is what review is for, and it is why every claim
+here points at the specification, an ADR or a guide that argues it rather than
+carrying the argument twice. A claim in here that the code does not support is a
+defect in this file.
 
 ## Licence
 
