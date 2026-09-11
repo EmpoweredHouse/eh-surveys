@@ -1,6 +1,6 @@
 # M43 — The kiosk looks finished, and the two examples still share no code
 
-Phase: 8 · Estimate: 1d · Status: in-progress · Depends on: M31 for the kiosk, M37 for
+Phase: 8 · Estimate: 1d · Status: done · Depends on: M31 for the kiosk, M37 for
 the design it borrows from
 
 > This file is a **reservation**: a goal, the settled constraints, and no
@@ -186,4 +186,66 @@ to say what was looked at — the record is the only artifact.
 
 ## Decisions taken
 
-None yet.
+**The milestone found a defect it was not looking for, and fixing it was not
+optional.** Criterion 1 asked for a person to open the page, because nothing
+here renders one. Opening it showed that **every `boolean`, `consent` and
+`select_one` question in this example was unanswerable in a browser**, and had
+been since `M31`.
+
+LiveView's `extractMeta` collects every `phx-value-*` attribute into the
+payload and then does `meta.value = el.value` for any element whose `value`
+property is defined — and a `<button>` with no `value` attribute has
+`value === ""`. So the screen sent an empty string where the markup said
+`true`, and `Kiosk.Channel` answered *"needs to be yes or no, and this screen
+sent \"\""*. The value now travels in the button's own `value` attribute.
+
+This is outside the Scope this file settled, which named a stylesheet and a
+README sentence. It is not a widening of choice: **criterion 1 could not be
+completed without it.** The screens this milestone had to look at — the text
+box, the signature pad — are behind the consent question, and the consent
+question could not be answered. Polishing the CSS of a form nobody can fill in
+would have been the worse call.
+
+**Why twenty-eight green tests sat on top of it.** `Phoenix.LiveViewTest` does
+not reproduce the browser here: `element(...) |> render_click()` reads the
+`phx-value-*` attributes and sends them, so the test clicking that exact button
+passed while the screen was unusable. Three tests selected
+`button[phx-value-value=...]` and now select `button[value=...]`; a new test
+asserts the **markup**, which is the only part of this a test can hold, and it
+fails against the old attribute. `docs/adr/0016` declined a browser in CI and
+this is the bill for that decision — recorded rather than used as an argument
+to reopen it, because the alternative is a browser in every build forever.
+
+**`examples/kiosk/README.md` said "Everything else is executed".** It does not
+now. That sentence is how the defect stayed invisible: it was true of the
+events and false of the screen, and no gate can read the difference. Traps 110
+and 111 carry the two halves — the shadowing together with the test blindness,
+and a LiveView on `127.0.0.1` refusing a socket opened from `localhost`, which
+cost half an hour of this milestone before the server log explained it.
+
+**On the design itself, which is what the milestone was for.** The studio's
+tokens and dark-mode block are pasted, not shared — settled constraint 1, and
+`scripts/examples.sh` still reads all five examples independently. Twelve
+selectors are styled and no more, so the studio's tables, rankings, selects,
+textareas, `svg` and links are absent: dead CSS in the one file that exists to
+show a host writing its own look would invert the lesson.
+
+What stays different is now **stated** in `KioskWeb.Layouts`' moduledoc, which
+was the root cause rather than the symptom: an unstated choice and an
+unfinished job look identical from outside, and nothing said the kiosk was
+plain on purpose because it was not.
+
+**`/code-review high` found two claims in my own comments** and both were
+wrong in the same way — arithmetic and attribution asserted rather than
+checked. `rem` resolves against the root element, so `2.75rem` is 44px and not
+the 49.5px a comment claimed; the 48px measured comes from content and padding,
+and the `min-height` is a floor rather than the thing producing it. And "one
+question per screen" is `Kiosk.Form` declaring no sections, not the screen
+enforcing anything: `asking/1` draws whatever the page holds.
+
+**CodeRabbit found nothing**, over `f891e8f..4669bcf`.
+
+**The successor is `M44`**, reserved in the closing commit: the studio offers a
+choice of assurance level, including `:qualified`, which this library cannot
+publish and where the refusal is the demonstration. Not `M42` — criterion 11
+said not without its shape agreed first, and it has not been.
