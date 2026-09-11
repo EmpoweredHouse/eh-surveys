@@ -52,7 +52,8 @@ defmodule StudioWeb.FillLive do
         done: nil,
         ink: %{},
         record_id: nil,
-        unavailable: nil
+        unavailable: nil,
+        viewing: nil
       )
       |> allow_upload(:attachment, accept: :any, max_entries: 1, auto_upload: false)
 
@@ -75,6 +76,7 @@ defmodule StudioWeb.FillLive do
   def handle_event("page", params, socket) do
     given = Map.get(params, "answers", %{})
     before = asking(socket.assigns.descriptor)
+    viewing = socket.assigns.viewing
 
     result =
       socket.assigns.descriptor
@@ -96,7 +98,7 @@ defmodule StudioWeb.FillLive do
         end
       end)
 
-    {:noreply, socket |> moved(result) |> nudge(before)}
+    {:noreply, socket |> moved(result) |> returned(viewing, result) |> nudge(before)}
   end
 
   def handle_event("answer", %{"question" => key} = params, socket) do
@@ -136,6 +138,28 @@ defmodule StudioWeb.FillLive do
   end
 
   def handle_event("validate", _params, socket), do: {:noreply, socket}
+
+  # Back is a **read**. `EhSurveys.Fill.page_at/3` recomputes which questions
+  # the earlier page holds and writes nothing, so the fill is exactly where it
+  # was — which is why this screen has to remember what it is showing rather
+  # than ask the library where the respondent is. `docs/adr/0038`.
+  def handle_event("back", _params, socket) do
+    case previous(socket.assigns.descriptor) do
+      nil ->
+        {:noreply, socket}
+
+      key ->
+        opts = Studio.Options.for(socket.assigns.context)
+
+        case EhSurveys.Fill.page_at(socket.assigns.id, key, opts) do
+          {:ok, descriptor} ->
+            {:noreply, assign(socket, descriptor: descriptor, viewing: key, errors: %{})}
+
+          {:error, reason} ->
+            {:noreply, assign(socket, errors: %{"_" => [{inspect(reason), []}]})}
+        end
+    end
+  end
 
   def handle_event("complete", _params, socket) do
     # The record's identifier is its own and is **not** the draft's: the draft
@@ -197,6 +221,11 @@ defmodule StudioWeb.FillLive do
         <p class="hint">{@descriptor.section.description}</p>
       </section>
 
+      <p :if={@viewing} class="hint">
+        You are looking at a page you have already answered. Changing something
+        here takes you back to where you had got to.
+      </p>
+
       <form id="page" phx-submit="page" phx-change="validate">
         <.field
           :for={field <- asking(@descriptor)}
@@ -215,6 +244,7 @@ defmodule StudioWeb.FillLive do
           submit — reaching the end of a form is not consent to seal it.
         </p>
         <p class="actions">
+          <button :if={previous(@descriptor)} type="button" phx-click="back">Back</button>
           <button :if={not complete?(@descriptor)} type="submit">Continue</button>
           <button :if={complete?(@descriptor)} type="button" phx-click="complete">
             Submit the form
@@ -619,7 +649,29 @@ defmodule StudioWeb.FillLive do
   # retained answers for.
   defp asking(descriptor), do: descriptor.questions
 
-  defp moved(socket, {:ok, descriptor}), do: assign(socket, descriptor: descriptor, errors: %{})
+  # The node to go back to: the last step recorded **before** the page on the
+  # screen. `path` is in traversal order and a page's own members are
+  # contiguous in it, so everything up to the first member of this page is what
+  # came earlier, and its last step is the page before.
+  #
+  # It is computed from the descriptor rather than tracked, which is what makes
+  # it work the same on a back view as on the live page: a back view carries
+  # the fill's real path and the earlier page's questions, so the same
+  # `take_while` walks one page further back each time.
+  defp previous(descriptor) do
+    on_page = MapSet.new(descriptor.questions, & &1.key)
+
+    descriptor.path
+    |> Enum.take_while(&(not MapSet.member?(on_page, &1.question)))
+    |> List.last()
+    |> then(fn
+      nil -> nil
+      step -> step.question
+    end)
+  end
+
+  defp moved(socket, {:ok, descriptor}),
+    do: assign(socket, descriptor: descriptor, errors: %{}, viewing: nil)
 
   # A refused page redraws from what the accepted fields produced, and the
   # error is then shown against the page the store actually holds.
@@ -631,6 +683,28 @@ defmodule StudioWeb.FillLive do
 
   defp moved(socket, {:error, reason}),
     do: assign(socket, errors: %{"_" => [{inspect(reason), []}]})
+
+  # Submitting an earlier page takes the respondent back to where the fill is —
+  # and the read is unconditional, because a page whose every field was left
+  # blank records nothing and the reduce then carries the **back view** out as
+  # its result. Trusting that descriptor would leave them on the earlier page
+  # with `viewing` already cleared: no notice saying where they are, and no
+  # move left that would take them forward.
+  #
+  # The draft never went anywhere while they were looking, so this is a read of
+  # where they always were rather than a correction.
+  defp returned(socket, nil, _result), do: socket
+
+  defp returned(socket, _viewing, {:ok, _descriptor}) do
+    case EhSurveys.Fill.descriptor(socket.assigns.id, Studio.Options.for(socket.assigns.context)) do
+      {:ok, descriptor} -> assign(socket, descriptor: descriptor, viewing: nil)
+      {:error, reason} -> assign(socket, errors: %{"_" => [{inspect(reason), []}]})
+    end
+  end
+
+  # A refusal keeps them where they are, still looking at the earlier page, so
+  # that the question that was refused is the one in front of them.
+  defp returned(socket, viewing, _refused), do: assign(socket, viewing: viewing)
 
   defp complete?(descriptor), do: Descriptor.permits?(descriptor, %{action: :complete})
 end

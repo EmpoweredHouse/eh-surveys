@@ -437,8 +437,38 @@ defmodule EhSurveys.Runner do
   transition.
   """
   @spec descriptor(t()) :: Descriptor.t()
-  def descriptor(%__MODULE__{} = state) do
-    Descriptor.for(state.draft, state.position,
+  def descriptor(%__MODULE__{} = state), do: describe(state, state.position)
+
+  @doc """
+  The descriptor for a page the fill has already passed, and **nothing moves**.
+
+  This is `descriptor/1`'s question asked about an earlier page:
+  `EhSurveys.Flow.page_at/3` recomputes which questions that page holds and
+  everything else about the fill is the state's — the same draft, the same
+  path, the same progress. Call `descriptor/1` again afterwards and it answers
+  exactly what it answered before, because there is no cursor to move
+  (`docs/design.md` §4).
+
+  It is what a Back button is written against. `flow-v1` §6.4.1 keeps a draft's
+  answers for a respondent who "changes a gating answer and returns", and the
+  returning is this. Changing one of those answers needs nothing new:
+  `answer/4` already accepts a key on the path and reroutes from it.
+
+  `{:error, errors}` names a `key` that is not on the path — see
+  `EhSurveys.Flow.page_at/3` for the two nodes that deliberately are not.
+  """
+  @spec page_at(t(), String.t()) :: {:ok, Descriptor.t()} | {:error, [Flow.error()]}
+  def page_at(%__MODULE__{} = state, key) when is_binary(key) do
+    with {:ok, position} <- Flow.page_at(state.graph, state.position, key) do
+      {:ok, describe(state, position)}
+    end
+  end
+
+  # The errors travel with the state rather than with the page, because they
+  # describe the last input and not a place: they are keyed by question, so a
+  # page that does not hold that question renders none of them.
+  defp describe(state, position) do
+    Descriptor.for(state.draft, position,
       channel: state.channel,
       errors: state.errors,
       sections: state.definition.sections

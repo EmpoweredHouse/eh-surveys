@@ -757,6 +757,17 @@ anything having to be invalidated, and a node the new route no longer reaches
 simply has no step. Its answer stays in the draft (§6.4.1 of `flow-v1`) and
 completion prunes to the path.
 
+**Going back is therefore a read, not a move.** §6.4.1 retains those answers
+for "a respondent who changes a gating answer and returns", and returning asks
+only which page to draw: `EhSurveys.Fill.page_at/3` recomputes the page for a
+node already on the path and leaves the draft exactly where it was, so
+`descriptor/2` afterwards answers what it answered before. Changing an answer
+from there needs nothing new, because the paragraph above is already true. A
+draft whose position was written *backwards* would either drop the retained
+answers or claim a position it has answers beyond — and completion prunes to
+the path, so the obvious implementation is the one that puts a record wrong.
+ADR 0038.
+
 `EhSurveys.Fill` is the same loop with the state in a store, addressed by the
 draft's identifier: it is what a web request and a redelivered message use, and
 it is what `eh_surveys_web`'s routes call.
@@ -805,7 +816,9 @@ nowhere. A section's title is presentation text and travels here with the
 labels; it is not in the record, and text that must be provable is a `statement`
 node (ADR 0026).
 It takes the position as well as the draft because a draft does not know the
-graph, and which question is being asked is the graph's answer (ADR 0020). **No markup, no CSS classes, no framework assumptions.** Its versioning
+graph, and which question is being asked is the graph's answer (ADR 0020) —
+and because a position is then the only thing that differs when the same draft
+is described at an **earlier** page instead of the current one. **No markup, no CSS classes, no framework assumptions.** Its versioning
 differs from the payload's and the difference matters: the descriptor is
 presentation data under ordinary semver, the submitted payload is frozen forever.
 

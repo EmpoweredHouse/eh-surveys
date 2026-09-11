@@ -118,6 +118,43 @@ defmodule EhSurveys.Fill do
   end
 
   @doc """
+  The descriptor for a page the fill has already passed, without moving it.
+
+  This is what a **Back button** calls. `spec/flow-v1.md` §6.4.1 lets a draft
+  keep answers to nodes off the final path "so that a respondent who changes a
+  gating answer and returns does not lose work" — and returning is a read:
+  `key` names a question on the path, and what comes back is the page that
+  question is on, each of its questions carrying the value the draft holds.
+
+  **Nothing is written.** No position is stored, no step is added and no answer
+  is touched; `descriptor/2` immediately afterwards answers exactly what it
+  answered immediately before. Going back is a way of *looking*, not a way of
+  moving, and `docs/adr/0038` records why the alternative — a draft whose
+  position is written backwards — would put a record wrong.
+
+  Changing an answer from there needs nothing new. `answer/4` accepts a key
+  already on the path and the graph reroutes from it, which is the ordinary
+  write path and was always correct.
+
+  Asks `{:continue_draft, id}`, for `descriptor/2`'s reason: a host that will
+  not let this actor continue will not let it look either.
+
+  A `key` that is not on the path is `{:error, {:validation, errors}}` — not
+  the current page returned silently. The node being asked now is not on the
+  path (`descriptor/2` is that page), and neither is one a reroute has
+  abandoned; `EhSurveys.Flow.page_at/3` says why each is refused.
+  """
+  @spec page_at(String.t(), String.t(), keyword()) :: {:ok, Descriptor.t()} | {:error, error()}
+  def page_at(id, key, opts) when is_binary(key) do
+    with {:ok, state} <- resume(id, opts) do
+      case Runner.page_at(state, key) do
+        {:ok, descriptor} -> {:ok, descriptor}
+        {:error, errors} -> {:error, {:validation, errors}}
+      end
+    end
+  end
+
+  @doc """
   Records an answer and stores the draft.
 
   A value the channel or the field type refuses is `{:error, {:reprompt,

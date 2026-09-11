@@ -50,6 +50,7 @@ defmodule EhSurveys.Web.Router do
   | `DELETE` | `/definitions/:slug/:version` | `{:edit_definition, slug}` | `204` |
   | `POST` | `/definitions/:slug/fills` | `{:open_draft, slug}` | `201` the descriptor |
   | `GET` | `/fills/:id` | `{:continue_draft, id}` | `200` the descriptor |
+  | `GET` | `/fills/:id/pages/:question` | `{:continue_draft, id}` | `200` the descriptor for a page already passed |
   | `POST` | `/fills/:id/answers` | `{:continue_draft, id}` | `200` the descriptor |
   | `POST` | `/fills/:id/outcomes` | `{:continue_draft, id}` | `200` the descriptor |
   | `POST` | `/fills/:id/signatures` | `{:continue_draft, id}` | `200` the descriptor |
@@ -264,6 +265,14 @@ defmodule EhSurveys.Web.Router do
 
   get "/fills/:id" do
     answer(conn, 200, Fill.descriptor(id, call_opts(conn)), &Json.descriptor/1)
+  end
+
+  # Going back is a read of a page, so it is a `GET` at a path that names the
+  # page rather than a parameter that changes what `/fills/:id` means. It asks
+  # `{:continue_draft, id}` like every other route on a fill, and it writes
+  # nothing: the draft is where it was before the request and after it.
+  get "/fills/:id/pages/:question" do
+    answer(conn, 200, Fill.page_at(id, question, call_opts(conn)), &Json.descriptor/1)
   end
 
   post "/fills/:id/answers" do

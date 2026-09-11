@@ -47,6 +47,13 @@ A fourth thing turned up on the way: the frontend contract could not draw a
 `grid` or a `scale` at all, because `EhSurveys.Descriptor.Field` carried no
 `config`. `M39` and `docs/adr/0036`.
 
+A fifth: nothing could draw a page the respondent had already passed, so a Back
+button could not be written against this library at all — although
+`spec/flow-v1.md` §6.4.1 keeps a draft's answers precisely for a respondent who
+"changes a gating answer and **returns**". `M41` added the read and
+`docs/adr/0038` says why it is a read: a draft whose position moved backwards
+completes into a record missing answers nobody took back.
+
 ## What it shows
 
 **Fifteen render clauses and no fallback.** `examples/kiosk` has four clauses
@@ -56,6 +63,14 @@ a type this screen does not know **raises**. `test/coverage_test.exs` reads
 `packages/eh_surveys/lib/eh_surveys/field_type/` and compares it with the
 clauses, so a sixteenth type turns this example red without anybody
 remembering.
+
+**A Back button, and the fill does not move behind it.** The screen asks
+`EhSurveys.Fill.page_at/3` for a page already answered and remembers what it is
+showing; the draft is untouched, so `descriptor/2` still answers where the
+respondent had got to. Changing an answer there reroutes through the ordinary
+write path and puts them back where they were. Which page "back" is comes from
+the descriptor's own path rather than from anything this screen tracks, which
+is why it keeps working a second and third time.
 
 **Three fields are drawn from the type's own declaration.** A `grid`'s
 `options` are its **columns**; its rows are what was asked and live in

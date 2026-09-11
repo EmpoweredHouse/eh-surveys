@@ -164,6 +164,35 @@ defmodule Studio do
       :ok = EhSurveys.Fill.answer(id, Atom.to_string(key), value, opts) |> ok()
     end)
 
+    # `M41`: going back is a **read**. The page a respondent has already
+    # answered comes back with what the draft holds, and the fill is left
+    # exactly where it was — which is asserted after rather than assumed,
+    # because the whole decision in `docs/adr/0038` is that nothing moves.
+    {:ok, standing} = EhSurveys.Fill.descriptor(id, opts)
+    {:ok, back} = EhSurveys.Fill.page_at(id, "name", opts)
+    {:ok, still_standing} = EhSurveys.Fill.descriptor(id, opts)
+
+    say("  looked back at: #{Enum.map_join(back.questions, ", ", & &1.key)}")
+
+    checks =
+      checks
+      |> check(
+        "a page already answered draws again, carrying what was answered",
+        Enum.find_value(back.questions, &if(&1.key == "name", do: &1.value)),
+        "Alex"
+      )
+      |> check(
+        "and looking at it moved the fill nowhere",
+        still_standing.path == standing.path and
+          still_standing.progress == standing.progress,
+        true
+      )
+      |> check(
+        "a key the fill has no step for is refused rather than guessed at",
+        match?({:error, {:validation, _}}, EhSurveys.Fill.page_at(id, "leaflet2", opts)),
+        true
+      )
+
     {:ok, ink} = Studio.Pad.capture(strokes())
     {:ok, _descriptor} = EhSurveys.Fill.sign(id, "signature", ink, opts)
 

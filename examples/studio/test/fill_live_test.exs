@@ -202,6 +202,91 @@ defmodule StudioWeb.FillLiveTest do
     end)
   end
 
+  # `M41`. The Back button is the demonstration the milestone asks for rather
+  # than an extra: the operation is usable only if a screen a reader clicks can
+  # reach it.
+  test "a respondent can go back a page, and what they answered is still there", ctx do
+    {:ok, live, _html} = live(ctx.conn, "/fill/#{ctx.id}")
+    walk_to(live, "symptoms")
+
+    html = render_click(live, "back")
+
+    # The page before the one the fill is on, and the screen says so.
+    assert html =~ "Where you were seen"
+    assert html =~ "You are looking at a page you have already answered"
+
+    # Back again is one page further, not the same page twice: `previous/1` is
+    # computed from the path against the page on the screen, so a back view
+    # walks backwards the same way the live page does.
+    html = render_click(live, "back")
+
+    assert html =~ "About you"
+    assert html =~ ~s(value="Alex")
+
+    # And the first page has nothing before it, so the button is gone.
+    refute html =~ ~s(phx-click="back")
+  end
+
+  test "the fill does not move while the respondent looks at an earlier page", ctx do
+    {:ok, live, _html} = live(ctx.conn, "/fill/#{ctx.id}")
+    walk_to(live, "symptoms")
+
+    {:ok, before} = EhSurveys.Fill.descriptor(ctx.id, respondent())
+    render_click(live, "back")
+    render_click(live, "back")
+    {:ok, after_looking} = EhSurveys.Fill.descriptor(ctx.id, respondent())
+
+    assert after_looking.path == before.path
+    assert after_looking.progress == before.progress
+    assert Enum.map(after_looking.questions, & &1.key) == Enum.map(before.questions, & &1.key)
+  end
+
+  test "changing an answer from a back view records it and returns to the fill", ctx do
+    {:ok, live, _html} = live(ctx.conn, "/fill/#{ctx.id}")
+    walk_to(live, "symptoms")
+
+    render_click(live, "back")
+    render_click(live, "back")
+
+    html = page(live, %{"name" => "Bo"})
+
+    # Back where the fill is, because the draft never went anywhere while they
+    # were looking — a screen that stayed put would be the one lying about it.
+    assert html =~ "What brought you in?"
+
+    # And the change is recorded, read back through the operation this
+    # milestone added.
+    assert page_value(ctx.id, "name") == "Bo"
+  end
+
+  # A page whose fields are all left alone records nothing, so the submit
+  # carries the back view straight back out. Trusting it would leave the
+  # respondent on the earlier page with nothing left that moves them forward.
+  test "submitting an earlier page unchanged still returns to where the fill is", ctx do
+    {:ok, live, _html} = live(ctx.conn, "/fill/#{ctx.id}")
+    walk_to(live, "symptoms")
+
+    back = render_click(live, "back")
+    assert back =~ "Where you were seen"
+    assert back =~ "You are looking at a page you have already answered"
+
+    # Nothing filled in: every field is skipped and no move is made.
+    html = page(live, %{})
+
+    assert html =~ "What brought you in?"
+    refute html =~ "You are looking at a page you have already answered"
+  end
+
+  defp respondent, do: Studio.Options.for(Studio.Access.respondent("subject_from_the_host"))
+
+  defp page_value(id, key) do
+    {:ok, descriptor} = EhSurveys.Fill.page_at(id, key, respondent())
+
+    Enum.find_value(descriptor.questions, fn field ->
+      if field.key == key, do: field.value
+    end)
+  end
+
   # The upload is driven the way a browser drives it, so the reference in the
   # record is one this host minted from bytes that actually arrived.
   defp attach(live, contents) do

@@ -308,6 +308,61 @@ defmodule EhSurveys.Web.ParityTest do
     end
   end
 
+  describe "going back, through both surfaces" do
+    # `M41` criterion 6. Compared against each other rather than asserted
+    # separately, for ADR 0019's reason: two surfaces over one domain drift
+    # where nothing puts them side by side.
+    setup %{mount: mount} do
+      mount = fresh(mount)
+      opts = elixir_opts(mount)
+
+      {:ok, _draft} = Authoring.create_definition(definition_body(), opts)
+      {:ok, _published, _warnings} = Authoring.publish_definition("intake", 1, opts)
+
+      {:ok, _descriptor} =
+        Fill.open("intake", Keyword.merge(opts, id: "b_draft", ttl: {:hours, 2}))
+
+      {:ok, _d} = Fill.answer("b_draft", "consent", true, opts)
+      {:ok, _d} = Fill.outcome("b_draft", "terms", :presented, opts)
+
+      %{mount: mount, opts: opts}
+    end
+
+    test "the same page already passed", %{mount: mount, opts: opts} do
+      {:ok, elixir} = Fill.page_at("b_draft", "consent", opts)
+      %{status: 200, body: http} = call(mount, :get, "/fills/b_draft/pages/consent")
+
+      # The whole rendering, not a member of it.
+      assert EhSurveys.Web.Json.descriptor(elixir) == http
+
+      # And it is the page passed rather than the page the fill is on, which is
+      # what would make two identical wrong answers look right.
+      assert Enum.map(elixir.questions, & &1.key) == ["consent"]
+      assert {:ok, %{questions: [%{key: "colour"}]}} = Fill.descriptor("b_draft", opts)
+    end
+
+    test "and refuse the same node, with the same status", %{mount: mount, opts: opts} do
+      assert {:error, {:validation, [question: {_message, [node: "sign"]}]}} =
+               Fill.page_at("b_draft", "sign", opts)
+
+      assert %{status: 422, body: %{"error" => "validation"}} =
+               call(mount, :get, "/fills/b_draft/pages/sign")
+    end
+
+    test "and neither of them moves the fill", %{mount: mount, opts: opts} do
+      {:ok, before} = Fill.descriptor("b_draft", opts)
+
+      {:ok, _elixir} = Fill.page_at("b_draft", "consent", opts)
+      %{status: 200} = call(mount, :get, "/fills/b_draft/pages/consent")
+
+      {:ok, after_both} = Fill.descriptor("b_draft", opts)
+
+      assert after_both.path == before.path
+      assert after_both.progress == before.progress
+      assert Enum.map(after_both.questions, & &1.key) == Enum.map(before.questions, & &1.key)
+    end
+  end
+
   describe "the router adds no capability the Elixir API lacks" do
     test "every route is one call to Authoring, Fill, Results or Evidence" do
       # Read from the router's own source: a route that reached past the two
@@ -336,6 +391,7 @@ defmodule EhSurveys.Web.ParityTest do
                fetch_published_definition
                open
                outcome
+               page_at
                publish_definition
                sign
                submission
@@ -391,6 +447,10 @@ defmodule EhSurveys.Web.ParityTest do
 
       %{status: 200} =
         call(mount, :post, "/fills/h_draft/answers", %{"question" => "consent", "value" => false})
+
+      # `M41`'s read, in the run that records what every route asks: it adds a
+      # route and no action, which is the claim rather than a preference.
+      %{status: 200} = call(mount, :get, "/fills/h_draft/pages/consent")
 
       %{status: 201} = call(mount, :post, "/fills/h_draft/complete", %{})
 

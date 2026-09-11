@@ -185,6 +185,142 @@ defmodule EhSurveys.FillTest do
     end
   end
 
+  # `M41`. `flow-v1` §6.4.1 keeps a draft's answers for "a respondent who
+  # changes a gating answer and returns", and returning is a read: the page is
+  # recomputed, the fill is not moved.
+  describe "going back" do
+    test "draws a page already passed, with the values the draft holds" do
+      %{opts: opts} = fresh()
+      _descriptor = open(opts)
+      _at = drive("draft-1", opts, "agree")
+
+      {:ok, back} = Fill.page_at("draft-1", "full_name", opts)
+
+      # The questions of the section that node is on, not that node alone.
+      assert Enum.map(back.questions, & &1.key) == ["full_name", "notes"]
+
+      assert back.section == %{
+               position: 0,
+               title: "About you",
+               description: "Your name and anything you would like to add."
+             }
+
+      # Each carrying what the respondent gave, which is the whole point.
+      assert Enum.map(back.questions, & &1.value) == [
+               "Ada Lovelace",
+               "a note long enough to pass the minimum"
+             ]
+    end
+
+    test "the draft does not move, and the descriptor after says so" do
+      %{opts: opts} = fresh()
+      _descriptor = open(opts)
+      _at = drive("draft-1", opts, "agree")
+
+      {:ok, before} = Fill.descriptor("draft-1", opts)
+      {:ok, _back} = Fill.page_at("draft-1", "full_name", opts)
+      {:ok, after_back} = Fill.descriptor("draft-1", opts)
+
+      # Asserted after rather than assumed: same page, same path, same
+      # progress. There is no cursor to move and nothing wrote one.
+      assert Descriptor.asking(after_back).key == Descriptor.asking(before).key
+      assert Enum.map(after_back.questions, & &1.key) == Enum.map(before.questions, & &1.key)
+      assert after_back.path == before.path
+      assert after_back.progress == before.progress
+    end
+
+    test "a node the respondent has not passed is refused, and is named" do
+      %{opts: opts} = fresh()
+      _descriptor = open(opts)
+      _at = drive("draft-1", opts, "agree")
+
+      # Ahead of the fill: reached by nobody, so there is no page to draw.
+      assert {:error, {:validation, [question: {message, opts_}]}} =
+               Fill.page_at("draft-1", "colour", opts)
+
+      assert message =~ "not on the path"
+      assert opts_[:node] == "colour"
+
+      # And the node being asked *now* is not on the path either — it has no
+      # step yet, and `descriptor/2` is already that page.
+      assert {:error, {:validation, _}} = Fill.page_at("draft-1", "agree", opts)
+    end
+
+    test "a key no question uses is refused rather than raising" do
+      %{opts: opts} = fresh()
+      _descriptor = open(opts)
+      _at = drive("draft-1", opts, "agree")
+
+      assert {:error, {:validation, [question: {_message, [node: "nonsense"]}]}} =
+               Fill.page_at("draft-1", "nonsense", opts)
+    end
+
+    test "changing a gating answer from a back view reroutes, and the record follows" do
+      %{opts: opts} = fresh()
+      _descriptor = open(opts)
+      _at = drive("draft-1", opts, "agree")
+
+      # Back to the gate, and answer it the other way. Nothing new is needed to
+      # write: `answer/4` takes a key already on the path and the graph
+      # reroutes from it.
+      {:ok, back} = Fill.page_at("draft-1", "consent", opts)
+      assert Enum.map(back.questions, & &1.key) == ["consent"]
+
+      {:ok, rerouted} = Fill.answer("draft-1", "consent", false, opts)
+      assert rerouted.status == :complete
+      assert rerouted.terminal == "declined"
+
+      # Read before completing, because completing takes the draft away: the
+      # answers of the branch nobody is on any more are still in it.
+      {:ok, draft} = Fill.draft("draft-1", opts)
+      assert draft.answers["full_name"] == "Ada Lovelace"
+
+      {:ok, record} =
+        Fill.complete("draft-1", Keyword.merge(opts, id: "record-1", signer_role: "subject"))
+
+      # The path is the new branch and nothing else.
+      assert Enum.map(Submission.path(record), & &1.question) == ["consent"]
+
+      # And the abandoned branch's answers are absent from the record (§6.4.2)
+      # although the draft was holding them a line ago (§6.4.1) — which is the
+      # pair the retention exists for, and the reason both halves are one test.
+      assert Map.keys(Submission.answers(record)) == ["consent"]
+    end
+
+    test "a node a reroute abandoned is refused, and its answer is still kept" do
+      %{opts: opts} = fresh()
+      _descriptor = open(opts)
+      _at = drive("draft-1", opts, "agree")
+
+      {:ok, _rerouted} = Fill.answer("draft-1", "consent", false, opts)
+
+      # Off the path now, so there is no prefix to compute its page from.
+      assert {:error, {:validation, _}} = Fill.page_at("draft-1", "full_name", opts)
+
+      # The draft kept the answer all the same, so answering the gate back the
+      # way it was does not cost the respondent the work — and the page is
+      # drawable again, with the value still on it.
+      {:ok, _back_again} = Fill.answer("draft-1", "consent", true, opts)
+      {:ok, back} = Fill.page_at("draft-1", "full_name", opts)
+
+      assert Enum.map(back.questions, & &1.value) == [
+               "Ada Lovelace",
+               "a note long enough to pass the minimum"
+             ]
+    end
+
+    test "it asks to continue the draft, and a refusal is a refusal" do
+      %{opts: opts} = fresh()
+      _descriptor = open(opts)
+      _at = drive("draft-1", opts, "agree")
+
+      denied = Keyword.put(opts, :context, :nobody)
+
+      assert {:error, {:unauthorized, {:denied, {:refused, :continue_draft}}}} =
+               Fill.page_at("draft-1", "full_name", denied)
+    end
+  end
+
   describe "concurrency" do
     test "the second of two writers on one read is stale, and neither is guessed at" do
       %{opts: opts} = fresh()

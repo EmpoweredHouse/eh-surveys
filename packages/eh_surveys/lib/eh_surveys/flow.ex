@@ -220,6 +220,65 @@ defmodule EhSurveys.Flow do
     walk_from_entry(graph, answers, outcomes, :incremental)
   end
 
+  @doc """
+  The position an **earlier page** would be described from, without walking
+  anywhere and without moving anything.
+
+  `advance/3` answers where a fill *is*. This answers what a page it has
+  already passed *was*, which is the read a Back button needs: `flow-v1` §6.4.1
+  retains a draft's answers "so that a respondent who changes a gating answer
+  and returns does not lose work", and until now nothing here could take them
+  back.
+
+  The position returned is the one given with `page` and `section` recomputed
+  for `key`; `steps` and `answers` are untouched. So a descriptor built from it
+  draws the earlier page's questions against the fill's **real** path and the
+  draft's real progress — the fill is exactly where it was, and a caller
+  comparing `advance/3` before and after sees nothing move.
+
+  `key` must name a question on the path — one of `position.steps`. Two nodes
+  are deliberately not on it. The node being asked *now* has no step yet, and
+  `advance/3`'s own position already is that page. And a node a reroute has
+  **abandoned** is no longer on this route: the draft still keeps its answer
+  (§6.4.1) and `EhSurveys.Fill.complete/2` will prune it (§6.4.2), but its page
+  has no prefix on the current path to be computed from, so there is no
+  honest answer to give. Both are `{:error, errors}`.
+
+  ## Examples
+
+      iex> alias EhSurveys.Flow
+      iex> {:ok, graph} = Flow.compile(%{entry: "a", nodes: %{
+      ...>   "a" => %{section: 0, edges: [%{target: {:node, "b"}}]},
+      ...>   "b" => %{section: 1, edges: [%{target: {:terminal, "done"}}]}}})
+      iex> {:ok, position} = Flow.advance(graph, %{"a" => 1}, %{"a" => :answered})
+      iex> position.page
+      ["b"]
+      iex> {:ok, back} = Flow.page_at(graph, position, "a")
+      iex> {back.page, back.section, Enum.map(back.steps, & &1.question)}
+      {["a"], 0, ["a"]}
+      iex> Flow.page_at(graph, position, "b")
+      {:error, [question: {"%{node} is not on the path", [node: "b"]}]}
+
+  """
+  @spec page_at(Graph.t(), Position.t(), String.t()) ::
+          {:ok, Position.t()} | {:error, [error()]}
+  def page_at(%Graph{} = graph, %Position{} = position, key) when is_binary(key) do
+    # `steps` is in traversal order, so everything before the step that records
+    # `key` is exactly the path the walk held when it reached it — which is the
+    # only thing `page/3` needs besides the node, and the reason this is a seam
+    # rather than a second traversal. It is reversed because a path under
+    # construction is held most-recent-first.
+    case Enum.split_while(position.steps, &(&1.question != key)) do
+      {_whole_path, []} ->
+        {:error, [question: {"%{node} is not on the path", [node: key]}]}
+
+      {behind, _from_key_on} ->
+        {page, section} = page(graph, Enum.reverse(behind), {:question, key})
+
+        {:ok, %Position{position | next: {:question, key}, page: page, section: section}}
+    end
+  end
+
   defp walk_from_entry(graph, answers, outcomes, mode) do
     with :ok <- known_keys(graph, answers, outcomes),
          :ok <- known_outcomes(outcomes) do
