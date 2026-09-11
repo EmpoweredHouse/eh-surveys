@@ -1,7 +1,7 @@
 # Traps
 
 Things that have already cost somebody a day in this repository. This file
-has 104 traps. Not rules — `CLAUDE.md` has those — and not decisions — `docs/adr/`
+has 105 traps. Not rules — `CLAUDE.md` has those — and not decisions — `docs/adr/`
 has those. Each entry is a place where the obvious thing is wrong and the
 wrongness is quiet: a function that returns something other than its name
 suggests, a gate that passes because it stopped looking, a library that raises
@@ -70,8 +70,11 @@ runs it.
 its output has to take `tail -n 1` and check the shape of what it got. See 93.
 
 **11. `restore-keys` on a cache holding a PLT defeats the hash.** Fixed in
-`04c6c30`: the PLT has its own cache with no `restore-keys`, while `deps` and
-`_build` keep the prefix.
+`04c6c30` for the three packages that reach the core through `path:`: the PLT
+has its own cache with no `restore-keys`, while `deps` and `_build` keep the
+prefix. The core's own `dialyzer` job keeps the prefix on its PLT as well, and
+that is the difference rather than an oversight — it has no `path:` dependency,
+so the `mix.lock` its key hashes describes everything the PLT holds.
 
 **12. The `neutrality` job needs a secret, not a patch.** `scripts/neutrality.sh`
 is right and the data is missing: the denylist lives outside this repository on
@@ -235,7 +238,7 @@ satisfaction survey at `:plain` publishes clean.
 **53. `identity_method` is required at every level**, not from `:signed`
 upwards. `docs/adr/0021` and `docs/adr/0027` carry sentences that are no longer
 true about this, deliberately: a closed record keeps its text and
-`docs/design.md` §1.1 carries the correction. Do not "fix" them — and see 97,
+`docs/design.md` §1.1 carries the correction. Do not "fix" them — and see 98,
 because the path and count checker skips those directories for the same reason.
 
 **54. A refusal is wrapped.** `Authoring.authorize/2` returns
@@ -426,6 +429,15 @@ the package exist. A plan names what has not been built yet.
 `docs/adr/0030` writes its status in bold and runs its header over four lines.
 Widen the parser; editing a closed record to suit a tool is the tool deciding
 what the decision said.
+
+**105. A trap number cited from code does not survive this file being
+renumbered.** Four comments in `scripts/examples.sh` and `scripts/guides.sh`
+cited the list a handoff prompt carried before `docs/adr/0033`, and that
+numbering has no successor. Two of them landed on unrelated entries here rather
+than on nothing, which is the worse half: a citation that resolves is not read
+twice. A comment naming a trap is a claim about this file, so changing a number
+means grepping for it. `docs/milestones/` is the exception and keeps its
+`M29`'s trap 57 — a closed record keeps its text (98).
 
 ## Publishing
 

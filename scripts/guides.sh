@@ -26,8 +26,8 @@ trap 'rm -rf "$work"' EXIT
 # checkout is where that happens — on CI, always. One of the core's dev
 # dependencies emits a compiler warning of its own while building, which the
 # `warning:` check below then read as the guide's. Locally it never appeared,
-# because everything was already compiled. That is trap 66 a second time: green
-# here, red there, in a gate.
+# because everything was already compiled. That is traps 1 and 4 a second
+# time: green here, red there, in a gate.
 #
 # So the build is warmed here and every guide is then run with `--no-compile`,
 # which means the only diagnostics the capture can contain are the script's.
@@ -41,8 +41,8 @@ trap 'rm -rf "$work"' EXIT
 #
 # Both numbers, not one. A ceiling on unexecuted blocks alone is satisfied by
 # deleting the code; a floor on executed ones alone is satisfied by moving it.
-# This is M29's trap 57 and M31's marker line a third time: prose can relabel a
-# fence and nothing notices unless something counts.
+# This is traps 5 and 8 a third time, after `examples.sh`'s marker line:
+# prose can relabel a fence and nothing notices unless something counts.
 GUIDES="getting-started:6:2 choosing-a-level:6:2 running-verification:4:3 producing-a-document:4:2"
 
 say() { printf 'GUIDES: %s\n' "$1"; }

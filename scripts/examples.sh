@@ -17,9 +17,9 @@ cd "$(dirname "$0")/.."
 fail=0
 
 # Each example, and the number of checks its demo must make. The floors live
-# here rather than in the example for the reason M29's trap 57 and M30's trap 79
-# both cost a day: an assertion that quietly stopped comparing anything looks
-# exactly like a passing one unless something counts. Lowering one is then a
+# here rather than in the example for the reason traps 5 and 8 both cost a day:
+# an assertion that quietly stopped comparing anything looks exactly like a
+# passing one unless something counts. Lowering one is then a
 # diff in a gate whose only job is to be unfoolable, not a quiet edit in a demo.
 EXAMPLES="plain:13 branching:23 headless:26 kiosk:26"
 
@@ -51,7 +51,7 @@ for mixfile in packages/*/mix.exs; do
   # dialyzer's PLT directory. And resolving with `cd` made a path that does not
   # exist indistinguishable from one outside the tree — `priv/plts` exists the
   # moment dialyzer has run once and does not exist on a fresh clone, so the
-  # same script passed here and failed there. Trap 66, in a gate.
+  # same script passed here and failed there. Traps 3 and 4, in a gate.
   while IFS= read -r target; do
     [ -n "$target" ] || continue
     case "$target" in
