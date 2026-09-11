@@ -1,0 +1,141 @@
+defmodule KioskWeb.FillLiveTest do
+  @moduledoc """
+  The reference LiveView, driven headlessly.
+
+  `Phoenix.LiveViewTest` runs the view server-side: it mounts it, sends the
+  events a browser would send and reads the rendered HTML back. **No browser,
+  no bundler, no asset pipeline and nothing downloaded** — which is what keeps
+  this example inside the rule ADR 0016 retired the PDF milestone with, that a
+  build must not acquire a runtime outside the BEAM.
+
+  What that leaves unexecuted is exactly one file: `priv/static/pad.js`, the
+  canvas that turns a finger on glass into normalised coordinates. Its server
+  half, `Kiosk.Pad`, is tested; the canvas is not, and this example's README
+  says so rather than letting it look tested.
+  """
+  use ExUnit.Case, async: false
+
+  import Phoenix.ConnTest
+  import Phoenix.LiveViewTest
+
+  @endpoint KioskWeb.Endpoint
+
+  setup_all do
+    Kiosk.Schema.install()
+    {_definition, _warnings} = Kiosk.Form.publish(opts())
+    :ok
+  end
+
+  setup do
+    device = "device_#{System.unique_integer([:positive])}"
+    on_exit(fn -> Kiosk.Sessions.detach(device) end)
+    %{conn: build_conn(), device: device}
+  end
+
+  test "draws the first question from the descriptor and from nothing else", ctx do
+    {:ok, _live, html} = live(ctx.conn, "/devices/#{ctx.device}")
+
+    assert html =~ "Please read the information leaflet before you continue."
+    assert html =~ "A copy is on the counter"
+    # The statement solicits nothing, so the screen offers no yes and no no.
+    refute html =~ ">Yes<"
+  end
+
+  test "a blocking question offers no way to decline, because the gate says so", ctx do
+    {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
+
+    html = live |> element("button", "I have read this") |> render_click()
+
+    assert html =~ "Have you had the chance to ask questions?"
+    refute html =~ "I would rather not say"
+  end
+
+  test "answering routes the fill, and the screen follows the graph", ctx do
+    {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
+
+    live |> element("button", "I have read this") |> render_click()
+    html = live |> element("button[phx-value-value=false]") |> render_click()
+
+    assert html =~ "What would you still like to ask?"
+    # `concerns` is `:required` and not `:blocking`, so this one may be declined
+    # and the record will say it was.
+    assert html =~ "I would rather not say"
+  end
+
+  test "a reply the medium cannot read redraws the same question with the reason", ctx do
+    {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
+
+    live |> element("button", "I have read this") |> render_click()
+    html = render_click(live, "answer", %{"question" => "understood", "value" => "perhaps"})
+
+    assert html =~ "Have you had the chance to ask questions?"
+    assert html =~ "needs to be yes or no"
+  end
+
+  test "signing takes the strokes a pad would send and reaches the end", ctx do
+    {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
+
+    live |> element("button", "I have read this") |> render_click()
+    live |> element("button[phx-value-value=true]") |> render_click()
+    html = live |> element("button[phx-value-value=true]") |> render_click()
+
+    assert html =~ "Please sign here."
+    assert html =~ "No pressure, no timing, no speed." or html =~ "no pressure"
+
+    html = render_click(live, "sign", signature())
+
+    assert html =~ "Submit"
+
+    html = live |> element("button", "Submit") |> render_click()
+
+    assert html =~ "Thank you"
+    assert html =~ "sha256:"
+  end
+
+  test "a capture in pixels is refused on the screen rather than in the encoder", ctx do
+    {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
+
+    live |> element("button", "I have read this") |> render_click()
+    live |> element("button[phx-value-value=true]") |> render_click()
+    live |> element("button[phx-value-value=true]") |> render_click()
+
+    html =
+      render_click(live, "sign", %{
+        "question" => "signature",
+        "strokes" => [[[0, 0], [10, 10]]],
+        "w" => 640,
+        "h" => 200
+      })
+
+    assert html =~ "Please sign here."
+    assert html =~ "has a coordinate outside"
+  end
+
+  test "the screen carries no markup from the library", _ctx do
+    # Everything drawn comes from `EhSurveys.Descriptor`, which is data: field
+    # keys, types, labels, hints, gates, options and values. The library ships
+    # no component, no class and no template, so the only place any of this
+    # markup can have come from is this example.
+    source = File.read!("lib/kiosk_web/fill_live.ex")
+
+    refute source =~ "EhSurveys.Web"
+    refute source =~ "EhSurveys.Components"
+    assert source =~ "EhSurveys.Descriptor"
+  end
+
+  defp signature do
+    strokes = [for(step <- 0..120, do: [step / 120, 0.5 + 0.2 * :math.sin(step / 12)])]
+    %{"question" => "signature", "strokes" => strokes, "w" => 640, "h" => 200}
+  end
+
+  defp opts do
+    [
+      store: EhSurveys.Postgres.Store,
+      draft_store: EhSurveys.Postgres.Store,
+      channel: Kiosk.Channel,
+      context: %{operator: "counter_staff", subject: "patient_ref_from_the_host"},
+      repo: Kiosk.Repo,
+      prefix: Kiosk.Schema.prefix()
+    ]
+  end
+end
