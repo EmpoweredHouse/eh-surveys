@@ -250,6 +250,102 @@ retired — it keeps its row, keeps its id, and points at the decision that
 retired it — and the six unrendered types become a `docs/traps.md` entry or a
 paragraph in a guide instead.
 
+## What the milestone must show
+
+Eleven, and they are written before any of this example's code exists. ADR 0035
+accepted the milestone and narrowed its purpose — *execute claims this
+repository makes and nothing runs, rather than display the type set* — so these
+are that purpose made falsifiable. Where a criterion would be satisfied by code
+that checks nothing, it carries the other half; `M29`'s fourth criterion is the
+precedent and the reason is the same.
+
+**1. The round trip, with a comparison that is capable of failing.** A
+definition posted to `POST /definitions`, read back, and posted again stores
+something byte-identical to the first. Alone that is also true of a system that
+faithfully preserves nonsense, so two more: a body with one member changed
+stores a **different** definition, and a misspelt member — `signature_requird` —
+is refused naming the member rather than accepted with a default. And the pair
+`EhSurveys.Authoring.Params`' moduledoc singles out survives both directions:
+`sections` as an ordered list, and each question's `section` ordinal, which is
+the one shape JSON has no term for.
+
+**2. Fifteen branches, counted against the tree rather than against a number.**
+The studio's suite reads
+`packages/eh_surveys/lib/eh_surveys/field_type/` and asserts one render clause
+per type, excluding `config.ex`, `loader.ex` and `option.ex`. Not a literal
+fifteen: a hardcoded count is a count somebody has to remember to update, and
+the point of the criterion is that a sixteenth type makes this red without
+anybody remembering anything.
+
+**3. There is no catch-all render clause.** A type the studio does not know
+raises rather than drawing a text box. This is the criterion with a named
+failing case: `KioskWeb.FillLive` sends everything it does not recognise to
+`<input type="text">`, which is how six field types stayed unexercised across
+four examples that all appeared to render them.
+
+**4. Every type is filled, sealed, verified and read back — not merely
+rendered.** One definition carrying all fifteen, one fill answering every one,
+sealed; `EhSurveys.Submission.verify/1` returns `:ok`; and `EhSurveys.Results`
+reads back the values that were entered. The other half: mutating one stored
+byte makes `verify/1` fail. Without it, `:ok` proves that a function returned an
+atom.
+
+**5. `attachment` crosses the seam ADR 0035 describes, and the record holds no
+file.** The studio stores the file, the answer is the reference string, and the
+sealed payload carries that string and no bytes. The other half is a count: the
+`jsonb` locations are still five. This is the criterion that would have caught
+`AttachmentStore`, which is the whole reason the fifth example was accepted, so
+it is the one to write first.
+
+**6. A host posts a TSQ, and the offline branch checks a refusal rather than
+skipping.** With `EH_SURVEYS_TSA_URL` set, a sealed record is stamped over real
+HTTP, the token verifies at its own `genTime`, and — the half that makes the
+first half mean anything — **fails** under a wall clock, which is `M30`'s own
+proof shape. With it unset, `EhSurveys.Definition.publish/2` refuses a
+`:timestamped` definition and the reason names the missing client. Neither is a
+skip: no `:skip` tag and no `exclude:` in the studio's `test_helper.exs`, and
+the `EXAMPLES` floor is met with the variable **unset**, because that is what CI
+runs.
+
+**7. Publication's refusals are caused, not described.** Three, each reachable
+from the builder screen: a `:signed` definition declaring no `:blocking`
+`signature` question is refused; an edge guard naming a question that does not
+exist is refused; and a warning that does **not** block — a terminal reachable
+with a `:required` question unanswered — comes back and the definition publishes
+anyway. The third is the one to get right. A builder that swallowed that warning
+would teach the opposite of what `Kiosk.Form` documents, which is that a form
+unable to express a refusal either loses it or lies about it.
+
+**8. The signature is reduced on the way in and never on the way out.** The
+stored strokes are the reduced ones; the verification panel redraws them at two
+sizes, neither of which is the size they were captured at; and re-reducing a
+stored signature is shown to change the digest, which is why it happens once
+(`spec/canon-v1.md` §6.7.6).
+
+**9. Nothing new is spent, and both halves are commands.** `ls priv/static/*.js`
+is one file and `diff` against `examples/kiosk/priv/static/pad.js` is clean; and
+the studio declares no dependency that `examples/kiosk` and `examples/headless`
+do not already declare between them. Stated as commands because every other
+phrasing of "keep it small" has no failing case — and if the work needs the pad
+to differ, that is a criterion that moved and is named under "Decisions taken"
+rather than relaxed.
+
+**10. A respondent cannot reach the builder, and an author cannot read a record
+back.** The studio is the first example holding both roles in one application,
+so it is the first place the split has to be enforced by a screen rather than by
+which token a script sends. `Studio.Access`'s last clause refuses, and both
+refusals are exercised — the second is the one `examples/headless` records as
+the surprising half: the respondent who made the record does not have
+`{:read, id}`.
+
+**11. The gate reads the studio, demonstrated rather than asserted.**
+`scripts/examples.sh` carries `studio` with its own check floor, `studio` in
+`NEEDS_DATABASE`, and `Studio` in the forbidden-namespace alternation — and the
+third is shown by making the gate **red** with a package file naming
+`Studio.Form`, then reverting. Trap 2 records that same gate reporting "all
+green" over a package that called `Kiosk.Form`. A regex nobody has made fail is
+a regex nobody has checked.
+
 ## Scope
 
 In: one Mix project at `examples/studio`, starting in one command, with a
@@ -268,14 +364,62 @@ reader to type.
 
 ## Definition of done
 
-To be written when the work starts, and committed **on its own, before any of
-this example's code exists** — because a criterion chosen to fit fifteen
-branches that already render is not a criterion, and a milestone about showing a
-reader how to check things cannot be the one that asserts its own results.
+**1. The criteria were written first, and it is provable rather than asserted.**
+This section and the eleven above are committed in a commit that touches one
+file, at a revision where `examples/studio` does not exist — because the one
+discipline a milestone about *showing a reader how to check things* cannot skip
+is being checkable itself, and a criterion committed alongside the code it
+judges cannot show which came first. A criterion the work then wanted changed is
+named here under "Decisions taken", with what it was and why it moved, rather
+than quietly rewritten.
 
-Whatever else it contains, it contains an ADR amending `docs/adr/0032`: that ADR
-reserved this decision to a written one, and this milestone does not get to take
-it by building something. The ADR may say no.
+**2. The ADR came before the criteria, which reverses `M29`'s order and has a
+reason.** `M29` wrote criteria, then gathered evidence. Here the ADR was a
+go/no-go on whether the milestone happens at all, and criteria for work that
+might be refused are criteria written to be met. ADR 0035 is that record; this
+criterion is already discharged, and criteria 2, 3 and 9 are its narrowing —
+*a branch earns its place by executing a claim, not by completing a set* — made
+checkable.
+
+**3. All gates green, locally and in CI**, and the second half is not a
+formality: `mix gates` in every package, then `neutrality.sh`, `core-only.sh`,
+`conformance.sh`, `tsa.sh`, `examples.sh`, `guides.sh`, `docs.sh`, `adopt.sh`,
+`vector-coverage.py --check` and `adr-index.py --check`; then
+`gh run list --branch main --limit 3` and `gh run view <id> --json jobs`. `M29`
+was closed reporting every gate green on local runs while `main` was red on four
+jobs, and neither review caught it because both read the diff rather than the
+repository.
+
+**4. `/code-review` over the milestone's changes, before committing.** Every
+finding is either fixed or answered in writing under "Decisions taken". A
+finding left neither fixed nor argued with is an open defect and the commit
+waits. What the gates cannot see is what a review catches, and this milestone
+has more of that surface than most: eleven render branches none of Credo,
+Dialyzer or coverage will look at, because ADR 0032 exempts `examples/` from all
+three.
+
+**5. The counted claim moves, and the prose no gate reads moves with it.**
+`examples` goes from four to five, which turns `README.md` and
+`examples/README.md` red until their gated sentences change — and in the same
+commit, the eight sentences nothing counts: `README.md`'s three remaining
+mentions, `CLAUDE.md`'s and `CONTRIBUTING.md`'s command comments,
+`examples/README.md`'s three prose uses, `.github/workflows/ci.yml`'s job
+comment and `scripts/examples.sh`'s own header. `docs/adr/` and
+`docs/milestones/` keep their "four": a closed record keeps its text, and trap
+98 says why.
+
+**6. The two documents ADR 0035 corrected gain their `examples/studio`
+pointer.** That record deliberately left them pointing at itself rather than at
+a directory that did not exist, and said this commit adds it. Trap 106 is the
+general form.
+
+**7. Anything that cost a day becomes a trap**, in the group it belongs to, with
+the next free number and the count sentence in `docs/traps.md` updated in the
+same commit. Trap 105 applies to any number this milestone cites from code.
+
+**8. `M37` is marked done, `→ current` moves to `M38`**, whose file flips from
+`todo` to `in-progress`, and `IMPLEMENTATION.md`'s status table and its
+reopened-plan paragraph agree with both.
 
 ## Decisions taken
 
