@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""Check the two things about this repository's prose that a script can check.
+
+Run through ``scripts/docs.sh``, which says why these two and not others.
+
+**Paths.** Every repository path a Markdown file names has to exist. This is the
+largest real class: ``M31`` found three documents naming things that did not
+exist, and two of them had been wrong since the day they were written. A path is
+recognised by shape rather than by a marker — ``guides/x.md``, ``examples/kiosk``,
+``docs/adr/0016``, ``spec/canon-v1.md``, ``scripts/tsa.sh`` — so nothing has to be
+annotated and nothing can be forgotten.
+
+**Counts.** A fixed, explicit set of numbers the repository can compute, compared
+against what the documents write. ``CLAUDE.md`` has said "nineteen" and "ten" and
+"five" for several milestones, and every one of those was true when somebody
+typed it. Written-out numbers are read as well as digits, because this project's
+prose spells them.
+
+What is deliberately **not** here: anything needing a convention inside the
+prose, and anything about whether a sentence is true. The first is a thing to
+forget; the second is what the reviews are for, and each document says which of
+the two holds it up.
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+# A path is recognised by its first segment being a directory this repository
+# has, or by being one of the few top-level files documents point at. Anything
+# else — a URL, a module name, an English phrase with a slash in it, a path in a
+# reader's own project — is not this repository's and is not checked.
+ROOTS = ("docs/", "spec/", "guides/", "examples/", "packages/", "scripts/", ".github/")
+
+TOP_LEVEL = (
+    "README.md",
+    "CLAUDE.md",
+    "IMPLEMENTATION.md",
+    "LEGAL.md",
+    "CONTRIBUTING.md",
+    "LICENSE",
+)
+
+# Trailing punctuation is not part of a path: prose ends a sentence with one.
+PATH = re.compile(r"[A-Za-z0-9_.\-/]*[A-Za-z0-9_\-]")
+
+WORDS = {
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+    "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13,
+    "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17,
+    "eighteen": 18, "nineteen": 19, "twenty": 20, "thirty": 30,
+    "thirty-two": 32, "fifty-three": 53, "fifty-six": 56, "eighty-three": 83,
+    "eighty-six": 86,
+}
+
+NUMBER = r"(?<![A-Za-z0-9])(\d+|[a-z]+(?:-[a-z]+)?)"
+
+# Two document sets, and the line between them is a rule this project already
+# holds rather than a convenience.
+#
+# **A closed record keeps its text.** An ADR says what was decided *when*, so
+# `docs/adr/0006` saying "83 vectors" is correct and must stay: the corpus grew
+# afterwards. An ADR also names what was **rejected** — `eh_surveys_liveview`
+# is a package ADR 0032 exists to refuse — so a path checker reading it would
+# demand that the repository contain the thing the decision declined to build.
+#
+# **A plan names what has not been built.** `docs/milestones/` and
+# `IMPLEMENTATION.md` point forward on purpose.
+#
+# Everything else is addressed to a reader who will act on it, and is checked.
+UNCHECKED = ("docs/adr/", "docs/milestones/", "IMPLEMENTATION.md")
+
+# Each claim is a phrase the documents actually use, with `{}` where the number
+# goes. A phrase that appears nowhere is itself a failure: a claim this gate
+# stopped finding is a claim it stopped checking, and a number quietly reworded
+# out of a sentence is how the checking stops.
+CLAIMS = {
+    "canon vectors": [r"{} canon vectors?"],
+    "flow vectors": [r"{} flow vectors?", r"{} flow ones"],
+    "vectors": [r"{}[- ]vector corpus", r"corpus of {} immutable vectors", r"all {} vectors"],
+    "examples": [r"{} runnable examples"],
+    "guides": [r"{} guides"],
+    "optional packages": [r"{} optional packages"],
+    "assurance levels": [r"{} levels, declared", r"ladder of {} levels"],
+    "field types": [r"{} specified types", r"{} built-in types"],
+}
+
+
+def tracked_markdown() -> list[Path]:
+    """Every Markdown file the repository keeps, plus anything not yet committed.
+
+    ``--others`` as well as ``--cached`` for the reason ``examples.sh`` learned:
+    the moment this gate exists to catch is while somebody is still writing the
+    file, which is exactly when it is untracked.
+    """
+    out = subprocess.run(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "*.md"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return sorted(
+        ROOT / line
+        for line in out.stdout.splitlines()
+        if line and not line.startswith(UNCHECKED)
+    )
+
+
+def check_paths(files: list[Path]) -> list[str]:
+    problems: list[str] = []
+
+    for path in files:
+        relative = path.relative_to(ROOT)
+        for number, line in enumerate(path.read_text().splitlines(), start=1):
+            for match in PATH.finditer(line):
+                token = match.group(0)
+                if not (token.startswith(ROOTS) or token in TOP_LEVEL):
+                    continue
+
+                target = ROOT / token
+                if target.exists():
+                    continue
+                # `docs/adr/0016` and `spec/canon-v1` are how this repository
+                # writes a reference to a file whose extension it omits.
+                if list(target.parent.glob(target.name + "*")):
+                    continue
+
+                problems.append(f"{relative}:{number}: names {token}, which is not in the tree")
+
+    return problems
+
+
+def counted() -> dict[str, int]:
+    """The numbers the repository can compute about itself."""
+    assurance = (ROOT / "packages/eh_surveys/lib/eh_surveys/assurance.ex").read_text()
+    levels = re.search(r"@levels \[(.*?)\]", assurance, re.S)
+
+    canon = len(list((ROOT / "spec/vectors/v1/canon").rglob("*.json")))
+    flow = len(list((ROOT / "spec/vectors/v1/flow").rglob("*.json")))
+
+    # `config.ex`, `loader.ex` and `option.ex` are the protocol's plumbing
+    # rather than types a definition may declare.
+    plumbing = {"config.ex", "loader.ex", "option.ex"}
+    types = [
+        path
+        for path in (ROOT / "packages/eh_surveys/lib/eh_surveys/field_type").glob("*.ex")
+        if path.name not in plumbing
+    ]
+
+    return {
+        "canon vectors": canon,
+        "flow vectors": flow,
+        "vectors": canon + flow,
+        "examples": len([p for p in (ROOT / "examples").iterdir() if p.is_dir()]),
+        "guides": len(list((ROOT / "guides").glob("*.md"))),
+        "optional packages": len([p for p in (ROOT / "packages").iterdir() if p.is_dir()]) - 1,
+        "assurance levels": len(re.findall(r":[a-z_]+", levels.group(1))) if levels else 0,
+        "field types": len(types),
+    }
+
+
+def value_of(token: str) -> int | None:
+    if token.isdigit():
+        return int(token)
+    return WORDS.get(token)
+
+
+def check_counts(files: list[Path]) -> list[str]:
+    problems: list[str] = []
+    truth = counted()
+    lines = [
+        (path.relative_to(ROOT), number, line.lower())
+        for path in files
+        for number, line in enumerate(path.read_text().splitlines(), start=1)
+    ]
+
+    for name, patterns in CLAIMS.items():
+        actual = truth[name]
+        stated = False
+
+        for pattern in patterns:
+            expression = re.compile(pattern.format(NUMBER))
+
+            for relative, number, line in lines:
+                for token in expression.findall(line):
+                    said = value_of(token)
+                    if said is None:
+                        continue
+                    if said == actual:
+                        stated = True
+                    else:
+                        problems.append(
+                            f"{relative}:{number}: says {token} {name}, "
+                            f"and the repository has {actual}"
+                        )
+
+        if not stated:
+            problems.append(
+                f"no document states the number of {name} ({actual}) in a phrase this gate "
+                f"looks for; a claim it stopped finding is a claim it stopped checking"
+            )
+
+    return problems
+
+
+def main() -> int:
+    files = tracked_markdown()
+
+    if not files:
+        print("DOCS: no Markdown was found, so nothing was checked", file=sys.stderr)
+        return 1
+
+    problems = check_paths(files) + check_counts(files)
+
+    for problem in problems:
+        print(f"DOCS: {problem}")
+
+    if problems:
+        print(f"DOCS: {len(problems)} problem(s) across {len(files)} documents.")
+        return 1
+
+    print(f"DOCS: {len(files)} documents; every path resolves and every counted claim holds.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

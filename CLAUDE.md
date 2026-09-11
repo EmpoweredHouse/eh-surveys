@@ -57,6 +57,15 @@ record that supersedes the old one.
 pinned to the version it was made against, so a historical answer never changes
 meaning.
 
+**A document's paths and counts are checked.** `docs.sh` resolves every
+repository path any Markdown file names and compares every counted claim — the
+vector totals, the examples, the guides, the optional packages, the assurance
+levels, the field types — against the tree. `docs/adr/` and `docs/milestones/`
+are exempt for a reason rather than a convenience: **a closed record keeps its
+text** and names what was rejected, and a plan names what has not been built.
+What no script checks is whether a sentence is *true*, so `README.md`,
+`LEGAL.md` and `CONTRIBUTING.md` each end by naming what holds them up.
+
 **A guide's code is executed.** Every ```` ```elixir ```` block in `guides/` is
 extracted and run against the core alone, in order, by `guides.sh`. A block that
 cannot run there is fenced ```` ```elixir <anything> ````, which highlights the
@@ -114,8 +123,11 @@ Localised text is content and belongs in example data or locale files.
     ./scripts/tsa.sh                           # the RFC 3161 package carries no hex dependency
     ./scripts/examples.sh                      # the four examples, run the way a reader runs them
     ./scripts/guides.sh                        # every elixir block in every guide, executed
+    ./scripts/docs.sh                          # every path a document names, and every counted claim
     python3 scripts/vector-coverage.py         # regenerate spec/vectors/coverage.md
     python3 scripts/vector-coverage.py --check  # fail if it is stale, or a citation is unresolvable
+    python3 scripts/adr-index.py               # regenerate docs/adr/README.md
+    python3 scripts/adr-index.py --check       # fail if it is stale
 
 `neutrality.sh` needs `NEUTRALITY_DENYLIST` pointing at the out-of-tree file of
 names, and **fails without it** — a gate protecting a public repository does not
@@ -135,11 +147,11 @@ In this order, and the review is not optional:
 
 1. All gates green — `mix gates` in every package, and **every** script under
    "Commands" above: `neutrality.sh`, `core-only.sh`, `conformance.sh`,
-   `tsa.sh`, `examples.sh`, `guides.sh` and `vector-coverage.py --check`.
-   Named rather than counted, because the count was wrong the first time a
-   script was added — and this list then went out of date twice more, in `M31`
-   and `M32`, which is why adding a script means editing this line in the same
-   commit.
+   `tsa.sh`, `examples.sh`, `guides.sh`, `docs.sh`,
+   `vector-coverage.py --check` and `adr-index.py --check`. Named rather than
+   counted, because the count was wrong the first time a script was added — and
+   this list then went out of date twice more, in `M31` and `M32`, which is why
+   adding a script means editing this line in the same commit.
 
    **Locally *and* in CI**, and the second half is not a formality:
    `gh run list --branch main --limit 3`, then

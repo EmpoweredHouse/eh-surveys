@@ -241,6 +241,22 @@ jobs:
       - run: cd packages/eh_surveys && mix deps.get
       - run: ./scripts/guides.sh
 
+  # The documents, and the two things about prose a script can check: every
+  # repository path a document names, and every counted claim it makes. Neither
+  # needs Elixir, a database or a convention inside the prose — which is why
+  # this job has no setup-beam step and no cache. What neither checks is whether
+  # a sentence is true, and each document says so.
+  docs:
+    name: docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/docs.sh
+      # The ADR index is generated from the records' own headers. An index of
+      # thirty-odd files maintained by hand goes stale on the next one, and
+      # nobody notices until they look for a decision by its title.
+      - run: python3 scripts/adr-index.py --check
+
   postgres:
     name: postgres ${{ matrix.postgres }} (elixir ${{ matrix.elixir }})
     runs-on: ubuntu-latest

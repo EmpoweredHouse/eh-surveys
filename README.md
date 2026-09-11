@@ -271,18 +271,28 @@ versioned, branched, self-hosted or provable — ideally more than one of those.
 - **[Producing a document](guides/producing-a-document.md)** — a record as
   something a person reads, and what that may and may not claim.
 
-Every `elixir` block in all four is executed in CI against the core alone, so a
-block that stops being true is a red build rather than a surprise. `examples/`
-has the same four ideas as projects you can run.
+Every `elixir` block in all four guides is executed in CI against the core
+alone, so a block that stops being true is a red build rather than a surprise.
+`examples/` has the same four ideas as projects you can run.
+
+And one document that is not a guide:
+
+- **[`LEGAL.md`](LEGAL.md)** — what a record is evidence *of*, which questions
+  somebody will ask you about it, and which of them this library does not
+  answer. Written for the engineer who will be asked, not for a lawyer, and not
+  a disclaimer.
 
 ## Reading the repository
 
 ```
 CLAUDE.md            the invariants that must never be broken. Short on purpose.
+CONTRIBUTING.md      three things you can break irreversibly, and how to run everything
+LEGAL.md             what a record is evidence of, and what it is not
 IMPLEMENTATION.md    one row per milestone; the single source of truth for status
 spec/                normative and frozen: canon-v1, flow-v1, and the vectors
 docs/design.md       design intent — revisable, with a decision record
-docs/adr/            why things are as they are, including what was rejected
+docs/adr/            why things are as they are, including what was rejected;
+                     its index is generated from the records themselves
 docs/milestones/     work orders, written at the start of the phase they belong to
 guides/              written for a host: four, and every code block runs in CI
 packages/            the core library and its three optional packages
@@ -399,7 +409,16 @@ cd packages/eh_surveys && mix gates    # format, compile, credo, coverage, dialy
 ./scripts/tsa.sh                       # the RFC 3161 package, and its zero-dependency claim
 ./scripts/examples.sh                  # the four examples, run the way a reader runs them
 ./scripts/guides.sh                    # every elixir block in every guide, executed
+./scripts/docs.sh                      # every path a document names, and every counted claim
+python3 scripts/adr-index.py --check   # the ADR index is generated, never written
 ```
+
+Two of those exist because prose drifts and code does not. `examples.sh` runs
+the literal command each example's README prints; `guides.sh` executes every
+`elixir` block in the four guides; `docs.sh` resolves every repository path a
+document names and compares every counted claim to the tree. **What none of them
+checks is whether a sentence is true**, so each document says which of the two
+holds it up.
 
 A red gate means not done, whatever a checklist says.
 
