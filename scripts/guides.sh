@@ -6,7 +6,7 @@
 # guide — and a guide is prose, which cannot be run. So the blocks are.
 #
 # Every ```elixir fence in a guide is extracted, in order, and executed against
-# **the core alone** at MIX_ENV=test. That environment is half the point: a
+# **the core alone**, in the environment a reader has. That is half the point: a
 # guide that cannot be written against a package with no runtime dependencies
 # is a guide about somebody's deployment, and `examples/` is where those are.
 #
@@ -71,14 +71,22 @@ for entry in $GUIDES; do
     exit 1
   fi
 
-  # `MIX_ENV=test` for the in-memory pieces the core's own suite carries, and
-  # nothing else: no optional package is on this path, which is what makes a
-  # guide reaching for one a red gate rather than a paragraph somebody notices.
+  # `MIX_ENV=dev`, explicitly, and never `:test`. The core's `elixirc_paths`
+  # adds `test/support` in `:test` only, so a guide written against `:test`
+  # could use `EhSurveys.MemoryStore` or `EhSurveys.TestDefinition` — modules
+  # that are `@moduledoc false` and ship to nobody — and this gate would report
+  # all green while every reader got "module is not available". `:test` is
+  # strictly more than a reader has, and a gate that runs in more than a reader
+  # has is checking something else. Dev is also where protocols are
+  # consolidated, which is what a reader's build does.
+  #
+  # No optional package is on this path either, which is what makes a guide
+  # reaching for one a red gate rather than a paragraph somebody notices.
   #
   # stderr is kept, because a `defmodule` a guide hands a reader compiles
   # without running its bodies — an undefined call inside one is a *warning*,
   # and a warning in a guide is a guide that does not work.
-  output=$(cd "$root/packages/eh_surveys" && MIX_ENV=test mix run "$script" 2>&1) || {
+  output=$(cd "$root/packages/eh_surveys" && MIX_ENV=dev mix run "$script" 2>&1) || {
     say "$name: the guide's own code failed. Line numbers are the guide's."
     printf '%s\n' "$output"
     exit 1

@@ -169,6 +169,9 @@ answer would leak into a log line.
 
 ## Reading a report
 
+`sweep/1` hands you one of these; the literal below exists so this guide can
+show the shape without a database, and is not something you would write.
+
 ```elixir
 report = %Report{
   checked: 1_000,

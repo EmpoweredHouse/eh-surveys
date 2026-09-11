@@ -3,14 +3,17 @@
 A form, filled in and recorded, in one file and with nothing installed.
 
 Every `elixir` block below is executed in CI, in the order it appears, against
-`eh_surveys` alone — no database, no server, no optional package. If a block
-stops being true the build fails and names the line you are reading.
+`eh_surveys` alone — no database, no server, no optional package, and no module
+that is not in the published library. If a block stops being true the build
+fails and names the line you are reading.
 
 ## Install
 
 ```elixir illustrative
 def deps do
-  [{:eh_surveys, "~> 0.1"}]
+  # Nothing is published yet. Until it is, this is a path or a git reference;
+  # the hex line will be `{:eh_surveys, "~> 0.1"}`.
+  [{:eh_surveys, github: "EmpoweredHouse/eh-surveys", sparse: "packages/eh_surveys"}]
 end
 ```
 
