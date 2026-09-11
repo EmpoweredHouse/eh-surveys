@@ -20,6 +20,18 @@ Phase: 8 · Estimate: 1d · Status: in-progress · Depends on: M31, M32, M33
 >
 > This is the last milestone in the plan, which introduces a failure mode none
 > of the others had: there is no `M35` to hand a finding to.
+>
+> Everything from "What the milestone builds" down was written when the work
+> began; everything above it is the reservation, unchanged.
+>
+> **The one it missed** is the size of what it already knew. It records that the
+> core's `package` files list names two files that are not there, and calls the
+> other three packages' lists "not examined at all" — which is true, and
+> `mix hex.build` examines them in four seconds. None of the four builds, for
+> three different reasons, and the third is not a file list at all: a path
+> dependency is not a hex dependency, so **every optional package would publish
+> with no dependency on the core**. The reservation had the tool that would
+> have told it, named the tool, and did not run it.
 
 ## Goal
 
@@ -107,9 +119,161 @@ guides `ex_doc` extras read from the repository root. That works in a working
 copy. It has never been run from an unpacked tarball, and nobody has checked
 whether it needs to be.
 
+## What the milestone builds, and where each piece lives
+
+**`scripts/adopt.sh`** — the adoption test, and the answer to the reservation's
+"gate or event". It is a **gate**, because the thing worth testing exists before
+publication does: `mix hex.build` produces the tarball a consumer would get, and
+a tarball can be unpacked and built against without anybody claiming a name on a
+public registry. The test is therefore run **before** the irreversible step
+rather than after it, which is the only order that helps.
+
+What it does, in the order that matters:
+
+1. builds all four tarballs, which today fails for three different reasons;
+2. unpacks each into a scratch directory — **only** what hex would hand over;
+3. compiles `eh_surveys` from its unpacked tarball alone;
+4. compiles each optional package from its unpacked tarball, with the core
+   resolved the way a consumer's `mix deps.get` would resolve it;
+5. copies `examples/plain` **out of the tree**, points its dependency at the
+   unpacked core, and runs `mix demo`.
+
+Step 5 is why `examples/` being four standalone Mix projects (ADR 0032) turns
+the adoption test into five minutes rather than a milestone of its own. Step 4
+is the one that catches what nothing else can.
+
+**The four `package` blocks**, corrected. **`LICENSE`** in each package, because
+a published Apache-2.0 package whose tarball carries no licence text is a real
+defect rather than an untidiness. **`CHANGELOG.md`** — one, and where.
+**`.github/workflows/ci.yml`** gains a fifteenth job. **`docs/adr/0033`** if the
+version decision needs one.
+
+**Nothing is published by this milestone's code.** `mix hex.publish` claims a
+name on a public registry under a person's account, forever, and it is the one
+action in this plan that a script must not take. The milestone ends with the
+tarballs built, the adoption test green, and the command written down.
+
+## What `mix hex.build` already says, before any of this
+
+Run today, on all four. Recorded here because it is the milestone's subject and
+because a work order that describes the fix without the failure is a work order
+somebody can meet without fixing anything.
+
+**The core does not build at all**: `Missing files: LICENSE, CHANGELOG.md`. Both
+are declared in `package.files` and neither is at that path — `M32` found it
+while editing the same list and left it deliberately.
+
+**None of the three optional packages builds**: `Missing metadata fields:
+links`. They have a description and a licence and no link to anything.
+
+**And the one that matters**, reported by all three as a note rather than an
+error:
+
+> Dependencies excluded from the package (only Hex packages can be
+> dependencies): eh_surveys
+
+A path dependency is not a hex dependency, so it is **dropped**. Published as
+it stands, `eh_surveys_postgres` would declare no dependency on `eh_surveys` at
+all: `mix deps.get` would fetch it alone, and it would not compile. That is not
+an untidiness in a file list. It is a package that does not work, at a version
+number that can never be reused, and the reservation's "a version published with
+the wrong files in it stays published" understates it.
+
+## The decisions the reservation reserved, taken here
+
+**The adoption test is a gate and it runs before publication.** Argued above.
+The alternative — publish, then check — is an event with a script, and its
+findings arrive after the only irreversible step in the plan.
+
+**All four packages are `0.1.0` and are versioned together.** They are one
+project with one specification, one corpus and one CI run; a consumer upgrading
+the core and not the PostgreSQL adapter is a combination nothing here tests.
+The optional packages therefore depend on the core by **version and path
+together** — `{:eh_surveys, "~> 0.1", path: "../eh_surveys"}` — so that
+development resolves the sibling directory and the published package declares
+the requirement. That is the shape the excluded-dependency note demands, and
+step 4 of the adoption test is what proves it took.
+
+**One `CHANGELOG.md`, at the repository root.** Four packages versioned together
+have one set of changes, and four copies of one file is four places for it to
+disagree. It is linked from each package's `links` rather than shipped in each
+tarball, and `package.files` stops naming a file that is not there. It is
+addressed to somebody upgrading, which is what neither the thirty-three
+milestone files nor the thirty-two ADRs are.
+
+**`LICENSE` ships in every tarball**, which means four copies of the Apache text
+in the repository. That is ordinary for a monorepo that publishes more than one
+package, and the alternative — a package claiming a licence it does not carry —
+is not.
+
+## Scope
+
+**In**: `scripts/adopt.sh`; a fifteenth CI job; the `package`, `links`, `files`
+and dependency corrections in all four `mix.exs`; `LICENSE` in each package;
+`CHANGELOG.md`; `CLAUDE.md`'s Commands list; `CONTRIBUTING.md`'s; `README.md`
+where it says what is not published yet; `IMPLEMENTATION.md`.
+
+**Out**: **running `mix hex.publish`**, which is the maintainer's and is
+recorded as a command rather than taken as an action. Any change to `spec/`. Any
+change to a closed ADR's text. A `1.0`, a deprecation policy, or a support
+commitment. Publishing documentation to hexdocs, which is a second irreversible
+action and belongs to the same decision. Claiming any of the three package names
+`docs/adr/0016` retired.
+
 ## Definition of done
 
-To be written when the work starts, in its own commit, before anything is
-published. Whatever else it contains: **publication is not reversible**, which
-is a property no other milestone in this plan has had, and the adoption test is
-the thing that has to happen *before* it rather than after.
+Publication is **not reversible**, which is a property no other milestone in
+this plan has had. Everything below has to be true before anybody types the
+command, and the command is not typed by this milestone.
+
+1. **The criteria were written first**, in their own commit, before any of this
+   milestone's code exists. Criterion 3 could otherwise be chosen to fit
+   whatever `hex.build` turned out to accept.
+
+2. **`mix hex.build` succeeds for all four packages**, with no missing file, no
+   missing metadata field and **no excluded dependency**. The last is the one
+   to check by reading the output rather than the exit status: hex reports an
+   excluded dependency as a note, and a package that builds cleanly while
+   silently dropping its only dependency is exactly the failure this milestone
+   exists to catch.
+
+3. **The adoption test builds each optional package from its tarball alone and
+   proves the core is required.** Confirmed to bite by removing the version
+   requirement from one dependency and watching the published metadata lose it.
+   A test that only builds the happy path would have passed on the tree as it
+   stood this morning.
+
+4. **`examples/plain` runs from outside the tree against the unpacked core.**
+   Copied to a scratch directory, its path dependency repointed, `mix demo`,
+   and the `ok - <n> checks` line read — the same assertion `examples.sh`
+   makes, over the bytes hex would have sent.
+
+5. **Every tarball carries its licence**, and `package.files` names no file that
+   is not there. Checked by listing the built tarball rather than by reading
+   `mix.exs`.
+
+6. **`CHANGELOG.md` exists, is addressed to somebody upgrading, and is linked
+   from all four packages.** It is not a copy of `IMPLEMENTATION.md` and not a
+   `git log`.
+
+7. **All gates green in all four packages, every script, both PostgreSQL
+   versions — locally *and* in CI.** `gh run list --branch main` and `gh run
+   view --json jobs`. `M31` and `M32` each shipped a gate that passed locally
+   and failed on a fresh checkout; this milestone's gate builds tarballs, which
+   is the most checkout-sensitive thing in the repository. If `neutrality` is
+   still red because the `NEUTRALITY_DENYLIST` secret is empty, that is written
+   into "Verification". No `TODO`/`FIXME` and no undocumented public function.
+
+8. **`/code-review high` and CodeRabbit both answered in writing.** Every
+   finding fixed or argued with under "Decisions taken".
+
+9. **`M34` is marked done with publication explicitly outstanding**, and
+   `IMPLEMENTATION.md` says so rather than implying a release exists. The plan
+   ends with a milestone whose last step is somebody else's, and the honest
+   record of that is a row that says which step.
+
+10. **The command is written down, with what it will do that cannot be undone.**
+    Package names claimed on a public registry, a version number that can never
+    be reused, and a tarball that stays fetchable. Whoever runs it should be
+    reading that sentence at the time.
+
