@@ -1,7 +1,7 @@
 # Traps
 
 Things that have already cost somebody a day in this repository. This file
-has 105 traps. Not rules — `CLAUDE.md` has those — and not decisions — `docs/adr/`
+has 106 traps. Not rules — `CLAUDE.md` has those — and not decisions — `docs/adr/`
 has those. Each entry is a place where the obvious thing is wrong and the
 wrongness is quiet: a function that returns something other than its name
 suggests, a gate that passes because it stopped looking, a library that raises
@@ -443,6 +443,18 @@ than on nothing, which is the worse half: a citation that resolves is not read
 twice. A comment naming a trap is a claim about this file, so changing a number
 means grepping for it. `docs/milestones/` is the exception and keeps its
 `M29`'s trap 57 — a closed record keeps its text (98).
+
+**106. An ADR may name what does not exist yet; the document it corrects may
+not.** The inverse of trap 98, and the temptation is at its strongest exactly
+where the two meet: `CLAUDE.md` requires a contradiction of `docs/design.md` to
+carry **both** an ADR and a correction to that document, so they get written in
+one sitting — and `docs/adr/` is exempt from the path check while
+`docs/design.md` is not. A correction citing the directory the decision has just
+authorised goes red until the directory exists, and if the checker let it
+through it would be a sentence false from the day it was written, which is the
+defect `docs/adr/0032` recorded about the LiveView sentences. Point the
+correction at the ADR, and let the milestone that builds the thing add the
+pointer.
 
 ## Publishing
 

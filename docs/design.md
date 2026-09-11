@@ -963,8 +963,12 @@ reviewer filing it as a defect.
   a fill in progress. Delivery is a loop around pure functions (ADR 0005), and
   the loop is the host's.
 - **No file storage.** Text, JSON and bytes in Postgres. The `attachment` field
-  type stores a *reference* behind an `AttachmentStore` behaviour with no shipped
-  implementation — stated explicitly rather than implied.
+  type records a *reference* the host supplies, and nothing here opens, reads,
+  moves or deletes a file. There is no `AttachmentStore` behaviour and there
+  will not be one: the library never calls it, so it has nothing to declare and
+  no standing to decide whether a store is content-addressed or what deletion
+  means. Put the file where your infrastructure already puts files and hand back
+  the string. ADR 0035.
 - **No qualified seals in v1** — seam only.
 - **No authentication or identity model.** §3.
 - **No component library, and no components at all.** The contract is data. A

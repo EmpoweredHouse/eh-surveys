@@ -4,9 +4,16 @@ defmodule EhSurveys.FieldType.Attachment do
   supplied by the host (`spec/canon-v1.md` §6.4).
 
   This library stores no files and has no opinion about where they live. It
-  records the reference it was given, and an `AttachmentStore` behaviour — with
-  no shipped implementation, stated explicitly rather than implied — is what a
-  host puts behind it.
+  records the reference it was given and nothing else: nothing here opens,
+  reads, moves or deletes a file.
+
+  There is **no `AttachmentStore` behaviour**, and that is a decision rather
+  than an omission. This library would never call one, so declaring it would
+  buy a published contract for callbacks nothing invokes — and choosing the
+  callbacks would mean deciding whether a store is content-addressed and what
+  deletion means, which is the same kind of claim this type declines to make
+  below. The seam is the host's: put the file where your infrastructure already
+  puts files and hand back the string. ADR 0035.
 
   The type therefore carries no `max_bytes` and no accepted-media list.
   Constraints on a file are enforced where the file is, and a bound this
