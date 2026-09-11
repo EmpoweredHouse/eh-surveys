@@ -13,7 +13,7 @@ fails and names the line you are reading.
 def deps do
   # Nothing is published yet. Until it is, this is a path or a git reference;
   # the hex line will be `{:eh_surveys, "~> 0.1"}`.
-  [{:eh_surveys, github: "EmpoweredHouse/eh-surveys", sparse: "packages/eh_surveys"}]
+  [{:eh_surveys, github: "eh-surveys/eh-surveys", sparse: "packages/eh_surveys"}]
 end
 ```
 

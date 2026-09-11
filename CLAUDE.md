@@ -133,10 +133,13 @@ checklist says.
 
 In this order, and the review is not optional:
 
-1. All gates green — `mix gates` in every package, and every script under
+1. All gates green — `mix gates` in every package, and **every** script under
    "Commands" above: `neutrality.sh`, `core-only.sh`, `conformance.sh`,
-   `tsa.sh` and `vector-coverage.py --check`. Named rather than counted,
-   because the count was wrong the first time a script was added.
+   `tsa.sh`, `examples.sh`, `guides.sh` and `vector-coverage.py --check`.
+   Named rather than counted, because the count was wrong the first time a
+   script was added — and this list then went out of date twice more, in `M31`
+   and `M32`, which is why adding a script means editing this line in the same
+   commit.
 
    **Locally *and* in CI**, and the second half is not a formality:
    `gh run list --branch main --limit 3`, then
