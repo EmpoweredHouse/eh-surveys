@@ -1,6 +1,6 @@
 # M40 — A definition can be read back, because two documents say it already can
 
-Phase: 3 · Estimate: 1d · Status: done, demonstration outstanding · Depends on:
+Phase: 3 · Estimate: 1d · Status: done · Depends on:
 M19, M36, and M37 for the reason it exists
 
 > This file is a **reservation with its criteria**, written before any code,
@@ -290,3 +290,43 @@ tests and a table:
 - **The host-type config was checked one key at a time.** A read returning only
   the keys this library knows would have passed an `allow_other` assertion and
   dropped everything else. Compared whole now.
+
+### The qualifier, lifted
+
+`M40` closed as `done, demonstration outstanding` because criterion 7 asked for
+the `Plug.Parsers` finding to be *demonstrated rather than asserted* in
+`examples/studio`, and `examples/studio` did not exist. `M37` closed it; this is
+the decision that the criterion is now met, taken deliberately rather than by
+letting the qualifier lapse.
+
+`StudioWeb.Endpoint` runs `Plug.Parsers` for the host's own routes and skips it
+for the forwarded path, which is exactly the host the criterion described. That
+much could be established by reading, and reading is what the criterion refused:
+*demonstrated rather than asserted.*
+
+So it was tested by breaking it. With the skipping clause deleted — parsers
+running in front of the forwarded router, which is what a stock Phoenix endpoint
+does — `mix demo` fails at its **first** check:
+
+    create: 422, publish: 404
+    ** (RuntimeError) check failed: a draft may be saved at :signed with no
+       signature question
+      expected: 201
+      actual:   422
+
+That is the symptom this milestone predicted, reached from the other end: a
+`422` about a request that carried a body. With the clause restored the demo is
+green on 22 checks.
+
+The demonstration is therefore **executed rather than present**. `Studio.Client`
+uses `:httpc` over a real socket, so the authoring half genuinely traverses the
+endpoint, and `scripts/examples.sh` runs `mix demo` on every push — so a host
+that quietly stopped skipping the parsers turns the gate red. That is a stronger
+position than criterion 7 asked for, which wanted a reference a reader could
+copy.
+
+What does not change: `docs/traps.md` 107 and the section in
+`EhSurveys.Web.Router`'s moduledoc were already the other two halves, and the
+lesson recorded when the qualifier was added stands as written — **a criterion
+may not take its evidence from a milestone that depends on it.** The qualifier
+was the right answer at the time; this is the event it was waiting for.
