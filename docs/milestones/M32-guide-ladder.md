@@ -15,6 +15,15 @@ Phase: 8 · Estimate: 2d · Status: in-progress · Depends on: M31
 > where the request bytes are posted, `M30` that a gate resting on a missing
 > contract checks nothing, `M31` that the invariant it was most likely to break
 > was enforced by nobody. Expect one here too.
+>
+> Everything from "What the milestone builds" down was written when the work
+> began; everything above it is the reservation, unchanged.
+>
+> **The one it missed** is that it treats "where guides live, and whether
+> `ex_doc` publishes them" as a decision with consequences for `M34`, without
+> noticing that the core's `mix.exs` already lists `CHANGELOG.md` in its
+> `package` files and no such file exists. Whatever `M32` adds to that list, the
+> list is already wrong, and `mix hex.build` is where somebody finds out.
 
 ## Goal
 
@@ -125,9 +134,163 @@ intent, ADRs and milestone files, none of which is written for a host. A guide
 is, and the core's `docs/` configuration currently lists one extra. Putting
 guides where hex.pm will render them is a decision with consequences for `M34`.
 
+## What the milestone builds, and where each piece lives
+
+Four guides, in `guides/` at the repository root — not in `docs/`, which holds
+this project's reasoning about itself and is written for whoever maintains it. A
+guide is written for a host, so it sits where a host looks and where `ex_doc`
+can render it onto hex.pm.
+
+**`guides/getting-started.md`** — install, author a definition, publish it, fill
+it in, read the answers back, and stop. It carries the sentence
+`docs/design.md` §1.3 promised it would, in its own section rather than a
+footnote: **retroactive sealing is impossible**, because you cannot digest bytes
+you never canonicalised, and it looks reversible and is not.
+
+**`guides/choosing-a-level.md`** — the decision a host makes once per definition
+and lives with forever. What each rung costs, what it needs configured, what it
+proves, and what it does **not**. It restates neither `README.md`'s table nor
+`docs/design.md` §1.1's; it answers the question those two leave: *given all
+that, which one do I declare, and what do I have to do about it?*
+
+**`guides/running-verification.md`** — the half of `M24` ADR 0016 left as a
+guide. `EhSurveys.Verification` is paged, parallel and pure, and it is called
+from the host's own worker. The guide says how to page it, what a verdict's five
+answers mean, what a sweep deliberately does not return, and why there is no
+scheduler here. It recommends no job library.
+
+**`guides/producing-a-document.md`** — the other half. A rendered document is a
+derived view, like a CSV shape, and is a product decision. The guide says what a
+derived view may claim and what it may not, points at the twenty-four lines in
+`examples/plain` as the starting point, and says plainly why no PDF backend
+ships: it needs a runtime outside the BEAM, and the moment the library owns one,
+every consumer maintains it.
+
+**`scripts/guides.sh`** — the gate. **`.github/workflows/ci.yml`** gains a
+thirteenth job. `packages/eh_surveys/mix.exs` lists the guides as `ex_doc`
+extras and in its `package` files, so hex.pm renders them.
+
+## How a guide is checked, and the decision that makes this milestone worth doing
+
+`M31` settled that an example is **run**, not read, because a claim nothing runs
+has already drifted. Every word of that argument applies to a code block in a
+guide — and a guide is prose, which cannot be run. The reservation named three
+answers; this is the one taken and why the other two were not.
+
+**Every `elixir` block in a guide is extracted, in order, and executed.**
+`scripts/guides.sh` concatenates each guide's `elixir` fences into one script and
+runs it with `mix run` from `packages/eh_surveys` at `MIX_ENV=test`. That is the
+whole environment a guide gets: the core, with no optional package present, plus
+the in-memory store the core's own test support carries. A guide that cannot be
+written against that is a guide about somebody's deployment rather than about
+the library, and `examples/headless` is where that already is.
+
+**A block is self-checking, in the guide, in front of the reader.** The blocks
+use pattern matching against the shapes the library actually returns —
+`{:ok, published, []} = Definition.publish(draft)` — so a block that stops being
+true raises with a `MatchError` naming the line, and the assertion is the same
+text a reader copies. There is no separate expectation file, because a guide
+whose truth lives somewhere else is a guide that can be edited into a lie.
+
+**A block that is not executed says so, and the gate counts them.** Fences in
+any other language — `bash`, `sql`, `text` — are not run, which is right, and
+are counted against a ceiling per guide. This is `M29`'s trap 57 and `M31`'s
+marker line a third time: prose can quietly relabel an `elixir` block as `text`
+and nothing would notice unless something counts.
+
+**Rejected: carrying no code and pointing at `examples/`.** A getting-started
+guide with no code is not a getting-started guide, and the failure it avoids —
+untested code in prose — is avoidable by running the code instead.
+
+**Rejected: carrying code and checking nothing.** Nobody chooses this and
+everybody ends up with it. It is what `examples/README.md` was for four
+milestones.
+
+## The decisions the reservation reserved, taken here
+
+**Which rungs the ladder has: four, and they are named above.** Each corresponds
+to a promise already made in `docs/design.md` or ADR 0016. No guide is written
+because a topic exists; the test is whether some sentence in the repository
+already tells a reader a guide covers it.
+
+**Where "what a level does not prove" lives: in three places, and three is the
+ceiling.** `README.md`'s table is the shortest form and its audience is somebody
+deciding whether to keep reading. `docs/design.md` §1.1 is design intent and is
+the source the others derive from. `guides/choosing-a-level.md` is the
+operational form and **restates neither** — it answers what to do about them.
+`M33`'s `LEGAL.md` points at the guide rather than writing a fourth, and this
+milestone writes that sentence into the guide so `M33` inherits it rather than
+deciding it again.
+
+**Guides live in `guides/` and hex renders them.** `ex_doc` `extras`, and the
+`package` files list. The consequence for `M34` is that the published package
+gains four files, and that it is now worth somebody running `mix hex.build`
+before the day of publication — which is where the missing `CHANGELOG.md` this
+reservation did not notice will surface.
+
+## Scope
+
+**In**: four guides; `scripts/guides.sh`; a thirteenth CI job; the `ex_doc` and
+`package` changes in `packages/eh_surveys/mix.exs`; the pointers `README.md`
+needs so a reader finds the guides; `IMPLEMENTATION.md`; and `M33`'s file as a
+reservation.
+
+**Out**: `README.md`'s own restructuring, `LEGAL.md`, `CONTRIBUTING.md` and the
+ADR index — all `M33`'s. A fifth guide, a tutorial, a cookbook or an FAQ. Any
+change to `packages/` beyond the two lines in `mix.exs`, unless a guide finds a
+defect, in which case it is fixed with the finding recorded here. Any change to
+`spec/`. A job library, a scheduler or a queue, named or recommended. A PDF
+renderer, a browser, or any instruction to install one. A new `examples/`
+directory: if a guide needs something runnable that does not fit in a fence,
+that is evidence for an example and a decision for `M33` or later, not a fifth
+directory added in passing.
+
 ## Definition of done
 
-To be written when the work starts, in its own commit, before any guide exists.
-Whatever else it contains: the thing this milestone must not produce is prose
-that repeats what an example already shows, less precisely, with nothing
-checking it.
+The thing this milestone must not produce is prose that repeats what an example
+already shows, less precisely, with nothing checking it.
+
+1. **The criteria were written first**, in their own commit, before any guide
+   exists. Criteria 2 and 4 could otherwise be chosen to fit whatever the guides
+   turned out to contain — a ceiling on unexecuted blocks is meaningless if it
+   is set after counting them. A criterion the work then wanted changed is named
+   under "Decisions taken", with what it was and why it moved.
+
+2. **Every `elixir` block in every guide is executed by `scripts/guides.sh`**,
+   in order, against the core alone at `MIX_ENV=test`, and a block that stops
+   being true fails the build with a message naming the guide and the line.
+   Confirmed to bite by breaking one on purpose.
+
+3. **A guide's code is the code the reader copies.** No expectation file, no
+   separate fixture, no block that only compiles: the assertions are pattern
+   matches inside the fence, in the text.
+
+4. **Unexecuted fences are counted against a ceiling**, per guide, in the
+   script. Confirmed to bite by relabelling an `elixir` fence as `text` and
+   watching the count rise past it.
+
+5. **No guide restates the assurance table.** Three places, and
+   `guides/choosing-a-level.md` is not a fourth — it carries the sentence
+   `M33`'s `LEGAL.md` is meant to inherit.
+
+6. **The core still has zero runtime dependencies and the corpus stays green.**
+   `core-only.sh` is what the guides run against, so a guide reaching for an
+   optional package is a red gate rather than a paragraph somebody has to
+   notice.
+
+7. **All gates green in all four packages, every script, both PostgreSQL
+   versions — locally *and* in CI.** `gh run list --branch main` and `gh run
+   view --json jobs`. `M31` was the milestone where CI caught a gate that passed
+   locally on a warm checkout, so this criterion is not a formality twice over.
+   If `neutrality` is still red because the `NEUTRALITY_DENYLIST` secret is
+   empty, that is written into "Verification" rather than omitted. No
+   `TODO`/`FIXME` in shipped code and no public function without documentation.
+
+8. **`/code-review high` and CodeRabbit both answered in writing.** Every
+   finding fixed or argued with under "Decisions taken". This milestone is
+   almost entirely prose, and prose is where CodeRabbit's best finding has now
+   landed three milestones running.
+
+9. **`M32` is marked done, `→ current` moves to `M33`**, whose file is written
+   as a reservation, and `IMPLEMENTATION.md` agrees.
+
