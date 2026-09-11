@@ -16,6 +16,12 @@ against what the documents write. ``CLAUDE.md`` has said "nineteen" and "ten" an
 typed it. Written-out numbers are read as well as digits, because this project's
 prose spells them.
 
+One of them is not a number about the tree: ``docs/traps.md`` states how many
+traps it holds, and that is compared with the file itself. It catches an entry
+appended without touching the sentence that counts them and nothing else, which
+is said here because a set that mixes the two without saying so is a set nobody
+can reason about.
+
 What is deliberately **not** here: anything needing a convention inside the
 prose, and anything about whether a sentence is true. The first is a thing to
 forget; the second is what the reviews are for, and each document says which of
@@ -91,6 +97,17 @@ CLAIMS = {
     "optional packages": [r"{} optional packages"],
     "assurance levels": [r"{} levels, declared", r"ladder of {} levels"],
     "field types": [r"{} specified types", r"{} built-in types"],
+    # `docs/traps.md` asserts these four about the tree. Every one of them has
+    # changed at least once, and a trap that has quietly stopped being true
+    # sends a reader somewhere that is no longer there.
+    "store callbacks": [r"store` has {} callbacks"],
+    "store mocks": [r"{} mocks implement"],
+    "access actions": [r"access` has {} actions"],
+    "schema version": [r"schema is at version {}"],
+    # The one claim here that compares a document with itself rather than with
+    # the tree. It catches the entry appended without touching the sentence
+    # that counts them, and proves nothing about the code.
+    "traps": [r"has {} traps"],
 }
 
 
@@ -151,6 +168,25 @@ def counted() -> dict[str, int]:
     canon = len(list((ROOT / "spec/vectors/v1/canon").rglob("*.json")))
     flow = len(list((ROOT / "spec/vectors/v1/flow").rglob("*.json")))
 
+    store = (ROOT / "packages/eh_surveys/lib/eh_surveys/store.ex").read_text()
+    access = (ROOT / "packages/eh_surveys/lib/eh_surveys/access.ex").read_text()
+    actions = re.search(r"@type action ::(.*?)\n\n", access, re.S)
+    schema = (
+        ROOT / "packages/eh_surveys_postgres/lib/eh_surveys/postgres/schema.ex"
+    ).read_text()
+    versions = re.search(r"@versions %\{(.*?)\n  \}", schema, re.S)
+
+    # A mock is anything under a package's tests that takes the behaviour on, and
+    # `docs/traps.md` 40 names all four. Occurrences rather than files: three of
+    # the four are defined inside a test file that could hold another, and a
+    # count that read files would call five of them "four" and stay green.
+    mocks = sum(
+        path.read_text().count("@behaviour EhSurveys.Store")
+        for path in ROOT.glob("packages/*/test/**/*.ex*")
+    )
+
+    traps = (ROOT / "docs/traps.md").read_text()
+
     # `config.ex`, `loader.ex` and `option.ex` are the protocol's plumbing
     # rather than types a definition may declare.
     plumbing = {"config.ex", "loader.ex", "option.ex"}
@@ -173,6 +209,21 @@ def counted() -> dict[str, int]:
         "optional packages": len([p for p in (ROOT / "packages").iterdir() if p.is_dir()]) - 1,
         "assurance levels": len(re.findall(r":[a-z_]+", levels.group(1))) if levels else 0,
         "field types": len(types),
+        "store callbacks": len(re.findall(r"^\s+@callback ", store, re.M)),
+        "store mocks": mocks,
+        "access actions": len(re.findall(r"\{:[a-z_]+,", actions.group(1))) if actions else 0,
+        # `default=0` rather than a bare `max`: a `@versions` this cannot read
+        # has to fail the way every other claim here fails — as a number that
+        # disagrees with the prose — and not as a traceback.
+        "schema version": (
+            max(
+                (int(v) for v in re.findall(r"^\s+(\d+) => %\{", versions.group(1), re.M)),
+                default=0,
+            )
+            if versions
+            else 0
+        ),
+        "traps": len(re.findall(r"^\*\*(\d+)\. ", traps, re.M)),
     }
 
 

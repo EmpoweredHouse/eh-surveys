@@ -15,6 +15,12 @@ irreversible rather than merely wrong.
 Those reads must be enough to begin work. If they are not, the milestone file is
 wrong and fixing it is the first task.
 
+Then, before touching a part of this tree, read that part's group in
+`docs/traps.md` — the places where the obvious reading of an API, a fixture or a
+gate is wrong. It is a reference rather than a read-through, it is grouped so
+one section is the whole of what you need, and `docs/adr/0033` says why it lives
+there.
+
 A milestone file left as a **reservation** — a goal, the settled constraints, and
 an empty Definition of done — is finished before any code is written, not after.
 Where a criterion could be chosen to fit whatever the work turned out to do,
@@ -68,7 +74,9 @@ is the maintainer's and is taken by no script here.
 **A document's paths and counts are checked.** `docs.sh` resolves every
 repository path any Markdown file names, and compares a **fixed set** of counted
 claims — the vector totals, the examples, the guides, the optional packages, the
-assurance levels, the field types — against the tree. Fixed, and therefore not
+assurance levels, the field types, the `Store` callbacks and the mocks that
+implement them, the `Access` actions, the schema version, and the traps — against
+the tree. Fixed, and therefore not
 every number in the prose: a count nobody added to that set is a count nobody
 checks, and adding one is a line in `scripts/docs-check.py`. `docs/adr/` and `docs/milestones/`
 are exempt for a reason rather than a convenience: **a closed record keeps its

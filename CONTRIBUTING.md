@@ -89,7 +89,10 @@ fresh one — once because a PLT directory happened to exist, once because
   allowed to be deleted. `docs/adr/0032`.
 - **`guides/`** — written for a host; every `elixir` block is executed.
 - **`docs/`** — this project's reasoning about itself: `design.md` for intent,
-  `adr/` for decisions, `milestones/` for work orders.
+  `adr/` for decisions, `milestones/` for work orders, and `traps.md` for the
+  places where the obvious thing is quietly wrong. Read the last one's group for
+  whatever you are about to touch; `docs/adr/0033` says why it is a document
+  rather than folklore.
 
 Before proposing a new capability, apply both tests from `CLAUDE.md`: *would
 this be the right shape for the third consumer, who has a good network and no

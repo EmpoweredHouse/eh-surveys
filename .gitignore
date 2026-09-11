@@ -16,3 +16,6 @@ coverage/
 # Editors / OS
 .DS_Store
 *.swp
+
+# Left behind by importing a script rather than running it.
+__pycache__/

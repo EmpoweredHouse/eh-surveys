@@ -299,6 +299,7 @@ docs/design.md       design intent — revisable, with a decision record
 docs/adr/            why things are as they are, including what was rejected;
                      its index is generated from the records themselves
 docs/milestones/     work orders, written at the start of the phase they belong to
+docs/traps.md        where the obvious thing is quietly wrong; read your group first
 guides/              written for a host: four, and every code block runs in CI
 packages/            the core library and its three optional packages
 examples/            four runnable examples, executed in CI — copied, never depended on
