@@ -142,7 +142,7 @@ Localised text is content and belongs in example data or locale files.
     ./scripts/core-only.sh                     # the core builds with no runtime deps
     ./scripts/conformance.sh                   # both canon and flow corpora must be green
     ./scripts/tsa.sh                           # the RFC 3161 package carries no hex dependency
-    ./scripts/examples.sh                      # the four examples, run the way a reader runs them
+    ./scripts/examples.sh                      # the five examples, run the way a reader runs them
     ./scripts/guides.sh                        # every elixir block in every guide, executed
     ./scripts/docs.sh                          # every path a document names, and every counted claim
     ./scripts/adopt.sh                         # what a consumer gets: the tarballs, built and built against

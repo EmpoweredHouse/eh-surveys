@@ -179,7 +179,7 @@ jobs:
           key: tsa-plt-27-1.18-${{ hashFiles('packages/eh_surveys_tsa/mix.lock', 'packages/eh_surveys/lib/**/*.ex', 'packages/eh_surveys/mix.exs') }}
       - run: ./scripts/tsa.sh
 
-  # The four examples, run the way a reader runs them. This job exists because
+  # The five examples, run the way a reader runs them. This job exists because
   # `examples/README.md` has always said "executed in CI", and because
   # `scripts/examples.sh` holds the one invariant in CLAUDE.md that no other
   # gate reads: nothing in `packages/` may depend on `examples/`.

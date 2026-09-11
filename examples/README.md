@@ -1,9 +1,9 @@
 # examples
 
-Four runnable examples, each starting in one command and **executed in CI**.
-They are four *loops* around the same pure functions, because that is the claim
+Five runnable examples, each starting in one command and **executed in CI**.
+They are five *loops* around the same pure functions, because that is the claim
 the README makes about this library and the only honest way to check it is to
-write four.
+write them.
 
 | | one command | what you need | what it is for |
 |---|---|---|---|
@@ -11,6 +11,7 @@ write four.
 | [`branching/`](branching) | `mix demo` | nothing | the graph: guards, `unknown`, rerouting, pages, delta-fill |
 | [`headless/`](headless) | `mix demo` | PostgreSQL | the JSON API over real HTTP, with a store behind it |
 | [`kiosk/`](kiosk) | `mix demo` | PostgreSQL | a supervised device: a session process, a signature, LiveView |
+| [`studio/`](studio) | `mix demo` | PostgreSQL | a form built, filled and checked: all fifteen field types, authored over the JSON API |
 
 Run one:
 
@@ -18,7 +19,7 @@ Run one:
 cd examples/plain && mix demo
 ```
 
-`scripts/examples.sh` runs all four the same way, and it is what the `examples`
+`scripts/examples.sh` runs all five the same way, and it is what the `examples`
 job in CI executes. Each demo checks its own claims as it goes and exits
 non-zero when one does not hold, so a green build means somebody typing that
 command gets what the directory's README says they will.

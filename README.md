@@ -8,7 +8,7 @@ provable.
 > **Status: pre-alpha. Nothing is published to hex yet, and no release
 > exists.** The two specifications and their corpus are written and frozen, and
 > the library itself is complete through the free assurance levels, the
-> PostgreSQL and HTTP packages, RFC 3161 timestamping, four runnable examples
+> PostgreSQL and HTTP packages, RFC 3161 timestamping, five runnable examples
 > and four guides. The four tarballs build, unpack and build against —
 > `./scripts/adopt.sh` does that on every commit — and the only step left is
 > somebody typing `mix hex.publish`, which is a decision rather than a task.
@@ -278,7 +278,8 @@ versioned, branched, self-hosted or provable — ideally more than one of those.
 
 Every `elixir` block in all four guides is executed in CI against the core
 alone, so a block that stops being true is a red build rather than a surprise.
-`examples/` has the same four ideas as projects you can run.
+`examples/` has the same ideas as projects you can run, and one more: a form
+built, filled and checked.
 
 And one document that is not a guide:
 
@@ -302,7 +303,7 @@ docs/milestones/     work orders, written at the start of the phase they belong 
 docs/traps.md        where the obvious thing is quietly wrong; read your group first
 guides/              written for a host: four, and every code block runs in CI
 packages/            the core library and its three optional packages
-examples/            four runnable examples, executed in CI — copied, never depended on
+examples/            five runnable examples, executed in CI — copied, never depended on
 spikes/              spikes with a recorded verdict; outside the gates, never published
 scripts/             the gates that are not `mix`
 ```
@@ -393,7 +394,7 @@ proves otherwise.
   router the host mounts, whose every route is one call to the same three
   modules an Elixir caller uses. The parity suite runs one fill and one read
   through both surfaces and compares what came out
-- [`examples/`](examples/README.md) — four of them, each starting in one
+- [`examples/`](examples/README.md) — five of them, each starting in one
   command and **executed in CI**: the same command a reader is told to type is
   the one the gate runs, and each demo checks its own claims and exits non-zero
   when one does not hold. They are copied rather than depended on, nothing in
@@ -423,7 +424,7 @@ cd packages/eh_surveys && mix gates    # format, compile, credo, coverage, dialy
 ./scripts/postgres.sh                  # the PostgreSQL package, against a real database
 ./scripts/web.sh                       # the HTTP package; no database, no server
 ./scripts/tsa.sh                       # the RFC 3161 package, and its zero-dependency claim
-./scripts/examples.sh                  # the four examples, run the way a reader runs them
+./scripts/examples.sh                  # the five examples, run the way a reader runs them
 ./scripts/guides.sh                    # every elixir block in every guide, executed
 ./scripts/docs.sh                      # every path a document names, and every counted claim
 ./scripts/adopt.sh                     # what a consumer gets, checked before anything is published

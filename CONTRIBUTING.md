@@ -34,7 +34,7 @@ mix gates                   # in each of packages/*: format, compile, credo, cov
 ./scripts/tsa.sh            # the RFC 3161 package carries no hex dependency
 ./scripts/web.sh            # the HTTP package
 ./scripts/postgres.sh       # against a real database; needs EH_SURVEYS_DATABASE_URL
-./scripts/examples.sh       # the four examples, run the way a reader runs them
+./scripts/examples.sh       # the five examples, run the way a reader runs them
 ./scripts/guides.sh         # every elixir block in every guide, executed
 ./scripts/docs.sh           # every path a document names, and every counted claim
 ./scripts/adopt.sh          # builds the four tarballs and builds against them; publishes nothing

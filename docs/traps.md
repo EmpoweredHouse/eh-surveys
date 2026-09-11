@@ -1,7 +1,7 @@
 # Traps
 
 Things that have already cost somebody a day in this repository. This file
-has 107 traps. Not rules — `CLAUDE.md` has those — and not decisions — `docs/adr/`
+has 109 traps. Not rules — `CLAUDE.md` has those — and not decisions — `docs/adr/`
 has those. Each entry is a place where the obvious thing is wrong and the
 wrongness is quiet: a function that returns something other than its name
 suggests, a gate that passes because it stopped looking, a library that raises
@@ -407,6 +407,27 @@ is `nil`,** because `assigns` always carries the key. It needs
 process dies.** `whereis/1` briefly returns a dead pid, and a loop that
 reconnects immediately hears "device busy". `Kiosk.Registry.await_gone/2` is
 that gap.
+
+**108. A LiveView host needs `:protect_from_forgery`, and nothing says so
+until the page flickers.** The root layout's `get_csrf_token/0` hands the page
+a token; `Plug.CSRFProtection` is what puts the matching one in the **session**.
+Without that plug no session is written at all — no `Set-Cookie` on the
+response — so the socket's join cannot be verified, LiveView answers the client
+`stale`, and the client falls back to a full page request. Which renders,
+connects, is told `stale` again, and reloads: several hundred times a second,
+responding to no click, with **no error in the server log**. `examples/kiosk`
+shipped without it and its README has told readers to click through it since
+the day it was written. The way to find it is `curl -D - <url>` and noticing
+the absent cookie; the console shows `unauthorized live_redirect ... {reason:
+stale}` only once `live_session` exists to make that message accurate.
+
+**109. `render_errors:` names a module that has to exist.** Every generated
+Phoenix `config.exs` names one, and an example that copies the config without
+the module turns every `404` into a stack trace — including the one request a
+browser makes without being asked, `/favicon.ico`. `no "404" html template
+defined` is the log line, and it arrives once per page load, which on top of
+108 is thousands of them. `Phoenix.Controller.status_message_from_template/1`
+is the whole implementation.
 
 ## The guides
 

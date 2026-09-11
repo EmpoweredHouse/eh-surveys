@@ -2,7 +2,7 @@
 # The examples gate.
 #
 # An example is run, not read. `examples/README.md` has claimed since the day it
-# was written that all four are "executed in CI", and an example nobody runs is
+# was written that all of them are "executed in CI", and an example nobody runs is
 # documentation that has already drifted — so this script runs the literal
 # command that file tells a reader to type, and a green build means a stranger
 # typing it gets what the document promised.
@@ -21,11 +21,11 @@ fail=0
 # an assertion that quietly stopped comparing anything looks exactly like a
 # passing one unless something counts. Lowering one is then a
 # diff in a gate whose only job is to be unfoolable, not a quiet edit in a demo.
-EXAMPLES="plain:13 branching:23 headless:26 kiosk:26"
+EXAMPLES="plain:13 branching:23 headless:26 kiosk:26 studio:19"
 
 # Which examples need a database. The first two need nothing at all, which is
 # the zero-dependency claim made physical and is why they are first.
-NEEDS_DATABASE="headless kiosk"
+NEEDS_DATABASE="headless kiosk studio"
 
 say() { printf 'EXAMPLES: %s\n' "$1"; }
 
@@ -85,7 +85,7 @@ done
 # is exactly when it is untracked. Reading `git ls-files` alone reported all
 # green over a package file naming `Kiosk.Form`, which is a gate that checks
 # nothing at the only time it matters.
-namespaces='(^|[^A-Za-z0-9_.])(Plain|Branching|Kiosk|Headless)\.[A-Z]'
+namespaces='(^|[^A-Za-z0-9_.])(Plain|Branching|Kiosk|Headless|Studio)\.[A-Z]'
 hits=$(git ls-files -z --cached --others --exclude-standard \
   'packages/*.ex' 'packages/*.exs' 'packages/*/mix.exs' 2>/dev/null |
   xargs -0 grep -nE "$namespaces" 2>/dev/null) || true

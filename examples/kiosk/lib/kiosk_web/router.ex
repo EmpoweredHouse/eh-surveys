@@ -14,6 +14,14 @@ defmodule KioskWeb.Router do
   pipeline :browser do
     plug(:accepts, ["html"])
     plug(:fetch_session)
+
+    # LiveView does not work without this, and nothing here posts a form to a
+    # controller — which is why it was missing for as long as it was. The root
+    # layout's `get_csrf_token/0` hands the page a token; `Plug.CSRFProtection`
+    # is what puts the matching one in the session. Without it no session is
+    # written at all, the socket's join cannot be verified, and the client is
+    # told `stale` and reloads — for ever. `docs/traps.md` 108.
+    plug(:protect_from_forgery)
     plug(:put_root_layout, html: {KioskWeb.Layouts, :root})
   end
 

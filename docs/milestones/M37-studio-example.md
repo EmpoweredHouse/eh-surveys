@@ -1,7 +1,7 @@
 # M37 — A fifth example: the studio, where a definition is built and then filled
 
-Phase: 8 · Estimate: 5d · Status: in-progress · Depends on: M19, M22, M30,
-M31, M36, M39 and M40
+Phase: 8 · Estimate: 5d · Status: done · Depends on: M19, M22, M30, M31,
+M36, M39 and M40
 
 > This file is a **reservation**, not a work order, and it is written the way
 > every one since `M21` has been: the constraints that are already settled are
@@ -423,4 +423,141 @@ reopened-plan paragraph agree with both.
 
 ## Decisions taken
 
-None yet.
+`docs/adr/0035` is this milestone's own record and was written before any of its
+code. `M39`, `M40`, `docs/adr/0036` and `docs/adr/0037` are what the work found
+and are closed separately, because ADR 0032 says an example does not change
+packages.
+
+### The one the reservation missed, and it is a shape rather than an argument
+
+Every reservation since `M21` has missed one argument that mattered. This one
+missed something different in kind: **three of its own criteria were unmeetable
+or wrong the day they were written**, and none of the three was softened to fit
+what got built — each is recorded here with what it was.
+
+That is a limit of the discipline worth stating, because the discipline does not
+cover it. Committing criteria first stops them being chosen to fit the result.
+It does nothing about a criterion that could never have been met, and `M40` hit
+the same thing in the same week. A reservation records the arguments somebody
+has already had; it cannot check that the criteria are *possible*.
+
+- **Criterion 8 moved: the studio does not supply the transport.** It said the
+  example would post the TSQ itself, because ADR 0030 put the seam at transport
+  and `M29` missed where the request bytes go. But `EhSurveys.Tsa.Client.Httpc`
+  already exists, handles a stopped `:inets` and checks the content type RFC
+  3161 §3.4 names — a worse copy in an example would teach the wrong lesson. The
+  claim that was genuinely unexecuted is narrower and still true: the package's
+  suite drives that client against a **loopback listener speaking canned
+  bytes**, so nothing in this tree had ever posted a TSQ to a real authority and
+  verified what came back. That is what `Studio.Timestamps` does.
+
+- **Criterion 9's second half contradicted criterion 6.** It said the studio
+  would declare no dependency `examples/kiosk` and `examples/headless` do not
+  already declare between them. It declares one: `eh_surveys_tsa`. Criterion 6
+  requires a real RFC 3161 round trip, which requires that package, and
+  `examples/headless` declined timestamping for a reason it states. The two
+  criteria could not both hold. The first half — `ls priv/static/*.js` is one
+  file, `diff` against the kiosk's pad clean — holds exactly, and both were
+  checked as commands rather than read.
+
+- **Criterion 2 counts types, not clauses.** It said "one render clause per
+  type". `boolean` and `consent` share a clause, as they do in
+  `examples/kiosk`, because they are the same widget. `test/coverage_test.exs`
+  therefore compares the set of type **names** the clauses match against the
+  set of files in `packages/eh_surveys/lib/eh_surveys/field_type/`, which is
+  the property the criterion was reaching for. Fourteen clauses, fifteen types,
+  no fallback.
+
+### What the work found, and what it cost
+
+- **`EhSurveys.Descriptor.Field` carried no `config`**, so `grid` and `scale`
+  could not be drawn at all and `ranking` could be drawn wrongly. `M39`,
+  ADR 0036. Found in the first hour.
+
+- **No route read a definition back**, though two documents said one did.
+  `M40`, ADR 0037. Found the same day.
+
+- **`EhSurveys.Web.Router` reads the raw body**, so a Phoenix host following
+  ADR 0019 gets an empty one. `docs/traps.md` 107, and
+  `StudioWeb.Endpoint` is the reference implementation `M40`'s criterion 7
+  asked for and could not have.
+
+- **`Fill.complete/2` needs a record identifier of its own**, and the screen
+  did not mint one. Found by `test/fill_live_test.exs`, not by the demo, which
+  had already been fixed — the same defect twice in one example, once in each
+  loop, which is an argument for both loops existing.
+
+- **A guard may not split a page.** The catalogue's first shape put
+  `first_visit` and both its branch targets in one section, and publication
+  refused it by name with the two nodes it reached. Four pages rather than two,
+  and the paging is now the graph's shape rather than a tidy grouping.
+
+### What only a browser found, and it was not in this example
+
+Four defects came out of opening the page, and three of them are
+`examples/kiosk`'s as much as this one's. That directory has told readers since
+`M31` to run `mix phx.server` and click through it, and doing so produces a
+page that flickers several hundred times a second and responds to nothing. No
+gate saw it, because `scripts/examples.sh` runs `mix demo` and
+`Phoenix.LiveViewTest` drives the view without a socket. **The one file CI does
+not execute turned out to be the one holding everything together.**
+
+- **`:protect_from_forgery` was missing from the `:browser` pipeline.** No
+  session is written without it, so the socket's join cannot be verified,
+  LiveView answers `stale`, and the client reloads — for ever, with no error in
+  the server log. Fixed here **and in `examples/kiosk`**, which is outside this
+  milestone's scope and done deliberately: shipping the fix for one while
+  leaving a shipped example knowingly broken is worse than the scope. Trap 108.
+
+- **`StudioWeb.ErrorHTML` and `KioskWeb.ErrorHTML` did not exist**, though
+  `config.exs` names them. Every `404` — `/favicon.ico` on each page load — was
+  a stack trace. Trap 109.
+
+- **The three screens were not in a `live_session`**, so `<.link navigate>`
+  from the fill to the record was an `unauthorized live_redirect`. This one is
+  studio's alone; kiosk has a single screen and nothing to navigate to.
+
+- **The builder only worked on an empty database.** It posted version 1 every
+  time, so on any database where `catalogue` was already published it answered
+  `conflict: published_definition` — the library telling the truth and the
+  screen not listening. It now reads the published version through `M40`'s new
+  route and builds the next one, which demonstrates the immutability rule
+  rather than tripping over it.
+
+The lesson is `docs/adr/0032`'s, one layer further down. That record says an
+example is **run, not read**, and built a gate that runs it. What runs is the
+demo and the server-side tests; the browser half has never been run by
+anything, and three of these four defects lived there from the day `M31`
+closed.
+
+### What the reviews changed
+
+`/code-review high` found three, and the first is the one worth reading:
+
+- **`Studio.Attachments.fetch/1` escaped its own directory.** The reference is
+  joined onto the upload root, and an `attachment` answer is *any non-empty
+  string* — `cast/2` says so and is right to, because the library has no idea
+  what a host's references look like. So a respondent posting
+  `file://../../../../etc/hosts` to `POST /fills/:id/answers` stores that, and
+  anything resolving it reads the file. I ran it: 213 bytes of `/etc/hosts`.
+
+  This is the module the README tells a host to copy and swap for S3, so the
+  traversal is the part that would have been copied. The digest is now matched
+  against the shape this host mints and anything else is refused before a path
+  is built, and the moduledoc says the obligation survives the swap: a key from
+  an answer is a key an attacker chose.
+
+- **A refusal check never went through the route it named.** "A respondent's
+  context is not what the authoring pipeline puts on the conn" called
+  `Studio.Access.authorize/2` and the one HTTP request it made went as the
+  **author**. It now asks the respondent's context for both an authoring action
+  and a fill — the second is what makes the first a refusal rather than a
+  broken context — and the author's `201` is separate.
+
+- **The timestamp refusal could pass for the wrong reason.** `refusal/0`
+  discarded the create's status and returned `{:error, _}` for anything that
+  was not `200`, so a create that failed for any reason left the publish
+  answering `404` and the check passing. It now requires the `201`, requires
+  the refusal to be a `422`, and the demo asserts the reason **names the
+  timestamp client**. This is the branch CI runs, which is why it is the one
+  that must not be able to pass emptily.
