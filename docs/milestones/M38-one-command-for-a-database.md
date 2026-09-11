@@ -1,7 +1,7 @@
 # M38 — One command for a database, and one for the app
 
-Phase: 8 · Estimate: 1d · Status: in-progress · Depends on: M31, and M37 for
-the studio entry
+Phase: 8 · Estimate: 1d · Status: todo · Depends on: M31, and M37 for the
+studio entry
 
 > This file is a **reservation**, not a work order, written the way every one
 > since `M21` has been. It is unusual in one way and the reason is worth
