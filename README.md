@@ -260,6 +260,21 @@ implementation and only one.
 hosted form product.** It is free and finished. Use this when a form has to be
 versioned, branched, self-hosted or provable — ideally more than one of those.
 
+## Where to start
+
+- **[Getting started](guides/getting-started.md)** — a form authored, filled in
+  and recorded, with nothing installed.
+- **[Choosing a level](guides/choosing-a-level.md)** — the decision above, made
+  on purpose: what each rung costs, and what none of them proves.
+- **[Running verification](guides/running-verification.md)** — the five answers
+  a sweep gives, called from a worker you already have.
+- **[Producing a document](guides/producing-a-document.md)** — a record as
+  something a person reads, and what that may and may not claim.
+
+Every `elixir` block in all four is executed in CI against the core alone, so a
+block that stops being true is a red build rather than a surprise. `examples/`
+has the same four ideas as projects you can run.
+
 ## Reading the repository
 
 ```
@@ -269,6 +284,7 @@ spec/                normative and frozen: canon-v1, flow-v1, and the vectors
 docs/design.md       design intent — revisable, with a decision record
 docs/adr/            why things are as they are, including what was rejected
 docs/milestones/     work orders, written at the start of the phase they belong to
+guides/              written for a host: four, and every code block runs in CI
 packages/            the core library and its three optional packages
 examples/            four runnable examples, executed in CI — copied, never depended on
 spikes/              spikes with a recorded verdict; outside the gates, never published
@@ -382,6 +398,7 @@ cd packages/eh_surveys && mix gates    # format, compile, credo, coverage, dialy
 ./scripts/web.sh                       # the HTTP package; no database, no server
 ./scripts/tsa.sh                       # the RFC 3161 package, and its zero-dependency claim
 ./scripts/examples.sh                  # the four examples, run the way a reader runs them
+./scripts/guides.sh                    # every elixir block in every guide, executed
 ```
 
 A red gate means not done, whatever a checklist says.

@@ -219,6 +219,28 @@ jobs:
         env:
           EH_SURVEYS_DATABASE_URL: ecto://postgres:postgres@127.0.0.1:5432/eh_surveys_examples
 
+  # Every ```elixir block in every guide, extracted in order and executed
+  # against the core alone. Prose cannot be run, so its code is — the same
+  # argument the `examples` job rests on, applied to the one place M31 could
+  # not reach. No database: a guide that needs one is a guide about somebody's
+  # deployment, and examples/ is where those are.
+  guides:
+    name: guides
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with: { elixir-version: "1.18", otp-version: "27" }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            packages/eh_surveys/deps
+            packages/eh_surveys/_build
+          key: guides-27-1.18-${{ hashFiles('packages/eh_surveys/mix.lock') }}
+          restore-keys: guides-27-1.18-
+      - run: cd packages/eh_surveys && mix deps.get
+      - run: ./scripts/guides.sh
+
   postgres:
     name: postgres ${{ matrix.postgres }} (elixir ${{ matrix.elixir }})
     runs-on: ubuntu-latest

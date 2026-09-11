@@ -92,7 +92,23 @@ defmodule EhSurveys.MixProject do
     ]
   end
 
+  # The guides live at the repository root, beside `examples/`, because they are
+  # written for a host rather than for whoever maintains this — and `docs/` is
+  # this project's reasoning about itself. `ex_doc` reads them from there, so
+  # `mix hex.publish docs` renders them onto hexdocs; they are deliberately not
+  # in `package.files`, because hex packages only what is under the project root
+  # and moving the guides inside one package would make them that package's.
   defp docs do
-    [main: "readme", extras: ["README.md"]]
+    [
+      main: "readme",
+      extras: [
+        "README.md",
+        "../../guides/getting-started.md": [title: "Getting started"],
+        "../../guides/choosing-a-level.md": [title: "Choosing a level"],
+        "../../guides/running-verification.md": [title: "Running verification"],
+        "../../guides/producing-a-document.md": [title: "Producing a document"]
+      ],
+      groups_for_extras: [Guides: ~r{guides/}]
+    ]
   end
 end

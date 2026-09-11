@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# The guides gate.
+#
+# `M31` settled that an example is **run**, not read, because a claim nothing
+# runs has already drifted. Every word of that applies to a code block in a
+# guide — and a guide is prose, which cannot be run. So the blocks are.
+#
+# Every ```elixir fence in a guide is extracted, in order, and executed against
+# **the core alone** at MIX_ENV=test. That environment is half the point: a
+# guide that cannot be written against a package with no runtime dependencies
+# is a guide about somebody's deployment, and `examples/` is where those are.
+#
+# The extraction preserves line numbers — every line outside a fence becomes a
+# blank line — so a failure at `getting-started.md.exs:74` is at
+# `guides/getting-started.md:74`, and a reader does not have to count.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+root=$(pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# guide : the fewest executed ```elixir fences it may have : the most
+# ```elixir fences it may leave unexecuted.
+#
+# Both numbers, not one. A ceiling on unexecuted blocks alone is satisfied by
+# deleting the code; a floor on executed ones alone is satisfied by moving it.
+# This is M29's trap 57 and M31's marker line a third time: prose can relabel a
+# fence and nothing notices unless something counts.
+GUIDES="getting-started:6:2 choosing-a-level:6:2 running-verification:4:3 producing-a-document:4:2"
+
+say() { printf 'GUIDES: %s\n' "$1"; }
+
+for entry in $GUIDES; do
+  name=${entry%%:*}
+  rest=${entry#*:}
+  floor=${rest%%:*}
+  ceiling=${rest##*:}
+  guide="guides/$name.md"
+
+  if [ ! -f "$guide" ]; then
+    say "$name is named here and is not in guides/"
+    exit 1
+  fi
+
+  # An opening fence is ```<language>; a closing one is bare. Only a bare
+  # ```elixir is executed — ```elixir anything-else highlights the same in a
+  # browser and is the way a guide says "this one cannot run here".
+  executed=$(grep -cE '^```elixir$' "$guide" || true)
+  illustrative=$(grep -cE '^```elixir .+$' "$guide" || true)
+
+  if [ "$executed" -lt "$floor" ]; then
+    say "$name: $executed executed elixir blocks, and this gate requires $floor"
+    exit 1
+  fi
+
+  if [ "$illustrative" -gt "$ceiling" ]; then
+    say "$name: $illustrative unexecuted elixir blocks, and this gate allows $ceiling"
+    exit 1
+  fi
+
+  script="$work/$name.md.exs"
+  awk '
+    /^```elixir$/ { inside = 1; print ""; next }
+    /^```$/       { if (inside) { inside = 0; print ""; next } }
+                  { if (inside) print; else print "" }
+  ' "$guide" > "$script"
+
+  if ! grep -q '[^[:space:]]' "$script"; then
+    say "$name: nothing was extracted, so nothing was checked"
+    exit 1
+  fi
+
+  # `MIX_ENV=test` for the in-memory pieces the core's own suite carries, and
+  # nothing else: no optional package is on this path, which is what makes a
+  # guide reaching for one a red gate rather than a paragraph somebody notices.
+  #
+  # stderr is kept, because a `defmodule` a guide hands a reader compiles
+  # without running its bodies — an undefined call inside one is a *warning*,
+  # and a warning in a guide is a guide that does not work.
+  output=$(cd "$root/packages/eh_surveys" && MIX_ENV=test mix run "$script" 2>&1) || {
+    say "$name: the guide's own code failed. Line numbers are the guide's."
+    printf '%s\n' "$output"
+    exit 1
+  }
+
+  if printf '%s\n' "$output" | grep -qE '(^|[^a-z])warning:'; then
+    say "$name: the guide's code compiles with a warning."
+    printf '%s\n' "$output"
+    exit 1
+  fi
+
+  say "$name: $executed blocks executed, $illustrative left unexecuted (at most $ceiling)"
+done
+
+say "all green."

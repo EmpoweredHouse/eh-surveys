@@ -57,6 +57,13 @@ record that supersedes the old one.
 pinned to the version it was made against, so a historical answer never changes
 meaning.
 
+**A guide's code is executed.** Every ```` ```elixir ```` block in `guides/` is
+extracted and run against the core alone, in order, by `guides.sh`. A block that
+cannot run there is fenced ```` ```elixir <anything> ````, which highlights the
+same and is counted against a ceiling — prose can relabel a fence and nothing
+notices unless something counts. Same argument as an example being run, applied
+where `M31` could not reach.
+
 **Nothing in `packages/` may depend on `examples/`.** An example is a host
 written small: it may cost whatever a host costs — Phoenix, LiveView, Ecto, a
 database — because none of it reaches a package. It is published nowhere, it is
@@ -106,6 +113,7 @@ Localised text is content and belongs in example data or locale files.
     ./scripts/conformance.sh                   # both canon and flow corpora must be green
     ./scripts/tsa.sh                           # the RFC 3161 package carries no hex dependency
     ./scripts/examples.sh                      # the four examples, run the way a reader runs them
+    ./scripts/guides.sh                        # every elixir block in every guide, executed
     python3 scripts/vector-coverage.py         # regenerate spec/vectors/coverage.md
     python3 scripts/vector-coverage.py --check  # fail if it is stale, or a citation is unresolvable
 
