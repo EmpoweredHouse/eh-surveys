@@ -218,9 +218,18 @@ defmodule StudioWeb.FillLiveTest do
         "h" => 200
       })
 
-    # The page's action changes once the graph has reached a terminal: it stops
-    # being "Continue" and becomes the completion.
+    # The pad pushes on pointer-up, which is before this page has been
+    # submitted — so the ink is held and recorded by the page, in order, like
+    # every other field.
+    assert html =~ "Signature captured"
+
+    html = page(live, %{})
+
+    # Only then does the page's action change: it stops being "Continue" and
+    # becomes the completion, which is its own act — reaching a terminal is not
+    # consent to seal (ADR 0020).
     assert html =~ "Submit the form"
+    assert html =~ "not consent to seal it"
 
     html = live |> element("button", "Submit the form") |> render_click()
 

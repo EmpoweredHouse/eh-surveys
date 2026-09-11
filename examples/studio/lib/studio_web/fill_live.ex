@@ -50,6 +50,7 @@ defmodule StudioWeb.FillLive do
         context: context,
         errors: %{},
         done: nil,
+        ink: %{},
         record_id: nil,
         unavailable: nil
       )
@@ -73,19 +74,24 @@ defmodule StudioWeb.FillLive do
   # stops the page so the respondent sees which question was refused.
   def handle_event("page", params, socket) do
     given = Map.get(params, "answers", %{})
+    before = asking(socket.assigns.descriptor)
 
     result =
       socket.assigns.descriptor
       |> asking()
-      |> Enum.reduce_while({:ok, socket.assigns.descriptor}, fn field, {:ok, _descriptor} ->
+      |> Enum.reduce_while({:ok, socket.assigns.descriptor}, fn field, {:ok, carried} ->
         case record(socket, field, Map.get(given, field.key)) do
-          :skip -> {:cont, {:ok, socket.assigns.descriptor}}
+          # A field with nothing to record keeps the descriptor the previous one
+          # produced. Putting `socket.assigns.descriptor` back here would throw
+          # away every move the page had just made whenever its **last** field
+          # was the one left blank — which is exactly what an unsigned page is.
+          :skip -> {:cont, {:ok, carried}}
           {:ok, descriptor} -> {:cont, {:ok, descriptor}}
           other -> {:halt, other}
         end
       end)
 
-    {:noreply, moved(socket, result)}
+    {:noreply, socket |> moved(result) |> nudge(before)}
   end
 
   def handle_event("answer", %{"question" => key} = params, socket) do
@@ -105,11 +111,19 @@ defmodule StudioWeb.FillLive do
     end
   end
 
+  # The pad pushes on every pointer-up, which is **before** the page it is on
+  # has been submitted — so the graph is still asking an earlier question and
+  # `Fill.sign/4` would be refused with "has not been presented". The ink is
+  # held here and recorded by the page's submit, in the order the graph asks,
+  # like every other field.
+  #
+  # Reduction still happens once, on the way in (`Studio.Pad.capture/1`), and
+  # never again: encoding one set of points and storing another invalidates the
+  # record (`spec/canon-v1.md` §6.7.6).
   def handle_event("sign", %{"question" => key} = payload, socket) do
     case Studio.Pad.capture(payload) do
       {:ok, ink} ->
-        opts = Studio.Options.for(socket.assigns.context)
-        {:noreply, moved(socket, EhSurveys.Fill.sign(socket.assigns.id, key, ink, opts))}
+        {:noreply, assign(socket, ink: Map.put(socket.assigns.ink, key, ink), errors: %{})}
 
       {:error, errors} ->
         {:noreply, assign(socket, errors: Descriptor.keyed([{key, error(errors)}]))}
@@ -184,12 +198,17 @@ defmodule StudioWeb.FillLive do
           field={field}
           errors={Map.get(@errors, field.key, [])}
           uploads={@uploads}
+          captured={Map.has_key?(@ink, field.key)}
         />
 
         <p :for={{message, opts} <- Map.get(@errors, "_", [])} class="error">
           {interpolate(message, opts)}
         </p>
 
+        <p :if={complete?(@descriptor)} class="hint">
+          Every question has been answered. Nothing is stored as a record until you
+          submit — reaching the end of a form is not consent to seal it.
+        </p>
         <p class="actions">
           <button :if={not complete?(@descriptor)} type="submit">Continue</button>
           <button :if={complete?(@descriptor)} type="button" phx-click="complete">
@@ -441,6 +460,7 @@ defmodule StudioWeb.FillLive do
         Sign with a finger or a stylus. Nothing but the shape is recorded: no pressure,
         no timing, no speed.
       </p>
+      <p :if={@captured} class="hint"><strong>Signature captured.</strong> Continue to record it.</p>
     </fieldset>
     """
   end
@@ -497,7 +517,20 @@ defmodule StudioWeb.FillLive do
   # is answered if the respondent put something in, and left alone if they did
   # not. `signature` and `attachment` have their own controls and are not part
   # of the page's submit.
-  defp record(_socket, %{type: "signature"}, _given), do: :skip
+  defp record(socket, %{type: "signature"} = field, _given) do
+    case Map.get(socket.assigns.ink, field.key) do
+      nil ->
+        :skip
+
+      ink ->
+        EhSurveys.Fill.sign(
+          socket.assigns.id,
+          field.key,
+          ink,
+          Studio.Options.for(socket.assigns.context)
+        )
+    end
+  end
 
   # The file is the host's and the **reference** is the answer. Nothing in
   # `eh_surveys` opens, reads, moves or deletes it — ADR 0035 — so this is the
@@ -543,10 +576,43 @@ defmodule StudioWeb.FillLive do
 
   defp error([{_key, message_and_opts} | _rest]), do: message_and_opts
 
-  defp asking(descriptor) do
-    recorded = MapSet.new(descriptor.path, & &1.question)
-    Enum.reject(descriptor.questions, &MapSet.member?(recorded, &1.key))
+  # A page whose submit moved nothing looks like a dead button. It is not: the
+  # graph is still asking a question this page left blank, and an unanswered
+  # question is **not** the same as one somebody declined — recording `skipped`
+  # on their behalf would put a choice in the record that nobody made. So the
+  # screen says which question is holding it, and offers the two ways past.
+  defp nudge(socket, before) do
+    now = asking(socket.assigns.descriptor)
+    keys = fn fields -> Enum.map(fields, & &1.key) end
+
+    still_here? =
+      keys.(before) == keys.(now) and map_size(socket.assigns.errors) == 0 and
+        not complete?(socket.assigns.descriptor)
+
+    if still_here? do
+      recorded = MapSet.new(socket.assigns.descriptor.path, & &1.question)
+
+      case Enum.find(now, &(not MapSet.member?(recorded, &1.key))) do
+        nil -> socket
+        field -> assign(socket, errors: %{field.key => [{message_for(field), []}]})
+      end
+    else
+      socket
+    end
   end
+
+  defp message_for(%{gate: :blocking}), do: "needs an answer before the form can go on"
+
+  defp message_for(_field),
+    do: "needs an answer, or choose \"I would rather not say\""
+
+  # Every question on the page, answered or not — `EhSurveys.Descriptor` returns
+  # the page rather than the next unanswered question, and hiding the answered
+  # ones was this screen's own idea. A respondent may change an answer they have
+  # already given: `EhSurveys.Fill.answer/4` accepts a key already on the path
+  # and the graph reroutes from it, which is what `flow-v1` §6.4.1 keeps the
+  # retained answers for.
+  defp asking(descriptor), do: descriptor.questions
 
   defp moved(socket, {:ok, descriptor}), do: assign(socket, descriptor: descriptor, errors: %{})
 
