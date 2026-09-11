@@ -114,7 +114,10 @@ to `Access.authorize/2` is `term()` and is never inspected.
 engagement that must not be identifiable in it. No company or person names, no
 service catalogues, no contract figures, and none of the engagement's identifier
 schemes (`EK-`, `S-`, `AGG-`, `CTX-`, `H-`, `DEC-`, `U-` followed by a number).
-The `neutrality` gate enforces this.
+The `neutrality` gate checks the schemes on every run, because a shape can live
+in the script; it checks names only when somebody points `NEUTRALITY_DENYLIST`
+at a list of them, and says on stderr when nobody has. `docs/adr/0034` records
+why an unconfigured name half is a decision here rather than a gap.
 
 **The library is Elixir, and one deployment's conditions are not a library
 requirement.** Bytes are produced server-side. Before accepting any
@@ -148,10 +151,10 @@ Localised text is content and belongs in example data or locale files.
     python3 scripts/adr-index.py               # regenerate docs/adr/README.md
     python3 scripts/adr-index.py --check       # fail if it is stale
 
-`neutrality.sh` needs `NEUTRALITY_DENYLIST` pointing at the out-of-tree file of
-names, and **fails without it** — a gate protecting a public repository does not
-pass by default. For a local run where only the identifier schemes matter, set
-`NEUTRALITY_NAMES_UNCHECKED=1` and it says so on stderr.
+`neutrality.sh` takes `NEUTRALITY_DENYLIST` pointing at an out-of-tree file of
+names, one per line. Without it the identifier schemes are still checked and the
+script says on stderr that no name was — see `docs/adr/0034`, which also records
+why it stopped failing there.
 
 ## Definition of done
 

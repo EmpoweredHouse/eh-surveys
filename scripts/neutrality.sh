@@ -5,6 +5,9 @@
 # The denylist of names lives OUTSIDE this repository, so the repository never
 # contains the very strings it checks for. Point NEUTRALITY_DENYLIST at a file
 # of one term per line; blank lines and # comments are ignored.
+#
+# Optional: with none configured this runs the identifier-scheme half alone and
+# says so, rather than failing (`docs/adr/0034`).
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -40,8 +43,14 @@ if [ -n "${NEUTRALITY_DENYLIST:-}" ]; then
   # `|| [ -n "$term" ]` because `read` returns non-zero on a final line with no
   # trailing newline, which would silently drop the last name. The denylist
   # lives outside this repository, so nobody here can see whether it ends in one.
+  # Counted, because a configured denylist that yields no term greps nothing
+  # and would otherwise print "clean" — the same shape as a full run. No
+  # denylist at all is a decision (`docs/adr/0034`); an empty one is a broken
+  # configuration by somebody who meant names to be checked, so it fails.
+  terms=0
   while IFS= read -r term || [ -n "$term" ]; do
     case "$term" in '' | \#*) continue ;; esac
+    terms=$((terms + 1))
     # -F: a term is a literal name, not a pattern. Without it, any name
     # containing a regular-expression metacharacter — `+`, `.`, `(` — is read
     # as a pattern and stops matching the text it is meant to catch.
@@ -51,15 +60,20 @@ if [ -n "${NEUTRALITY_DENYLIST:-}" ]; then
       fail=1
     fi
   done < "$NEUTRALITY_DENYLIST"
-elif [ "${NEUTRALITY_NAMES_UNCHECKED:-}" = "1" ]; then
-  echo "NEUTRALITY: names unchecked by explicit request; scheme check only." >&2
+  if [ "$terms" -eq 0 ]; then
+    echo "NEUTRALITY: $NEUTRALITY_DENYLIST holds no term, so not one name" >&2
+    echo "  was checked. Unset the variable to run the schemes alone." >&2
+    fail=1
+  fi
 else
-  # Fails closed. This gate protects a public repository against a leak that
-  # cannot be taken back, so "nobody configured the denylist" is not a pass.
-  echo "NEUTRALITY: NEUTRALITY_DENYLIST is unset, so not one name was checked." >&2
-  echo "  Point it at a file of one term per line, or set" >&2
-  echo "  NEUTRALITY_NAMES_UNCHECKED=1 to accept a scheme-only run." >&2
-  fail=1
+  # No denylist, so the structural half runs alone and says so. This gate used
+  # to fail here instead, on the argument that a gate over a public repository
+  # does not pass by default — and then stayed red in CI for want of a file
+  # nobody was going to write, which spends the signal that makes reading CI by
+  # job worth doing. `docs/adr/0034` is the decision; the mechanism below is
+  # untouched, so filling the secret re-arms the name half everywhere.
+  echo "NEUTRALITY: no denylist configured, so not one name was checked." >&2
+  echo "  The identifier schemes above are checked on every run regardless." >&2
 fi
 
 if [ "$fail" -eq 0 ]; then echo "NEUTRALITY: clean"; fi

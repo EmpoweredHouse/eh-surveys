@@ -38,7 +38,7 @@ mix gates                   # in each of packages/*: format, compile, credo, cov
 ./scripts/guides.sh         # every elixir block in every guide, executed
 ./scripts/docs.sh           # every path a document names, and every counted claim
 ./scripts/adopt.sh          # builds the four tarballs and builds against them; publishes nothing
-./scripts/neutrality.sh     # a repository-wide content gate; needs NEUTRALITY_DENYLIST
+./scripts/neutrality.sh     # a repository-wide content gate
 python3 scripts/vector-coverage.py --check
 python3 scripts/adr-index.py --check
 ```
@@ -51,9 +51,14 @@ docker run --detach --rm --name eh-surveys-postgres \
   -p 127.0.0.1:55436:5432 postgres:16
 ```
 
-`neutrality.sh` needs a denylist that lives **outside** this repository, and
-fails without it rather than passing on half a check. For a local run where only
-the structural half matters, set `NEUTRALITY_NAMES_UNCHECKED=1`.
+`neutrality.sh` checks two things: the engagement's identifier schemes, which
+are shapes and live in the script, and a list of names, which cannot — a public
+repository holding the list of what must never appear in it is the leak the gate
+exists to prevent. So the names come from a file **outside** this repository,
+named by `NEUTRALITY_DENYLIST`. Without it the schemes are still checked and the
+script says on stderr that no name was; `docs/adr/0034` records why running it
+that way is a decision here. A denylist that is configured but holds no term
+fails, because that is a broken file rather than a decision.
 
 **Green locally is not green in CI**, and this project has the scar tissue: two
 milestones running shipped a gate that passed on a warm checkout and failed on a

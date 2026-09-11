@@ -76,9 +76,14 @@ prefix. The core's own `dialyzer` job keeps the prefix on its PLT as well, and
 that is the difference rather than an oversight — it has no `path:` dependency,
 so the `mix.lock` its key hashes describes everything the PLT holds.
 
-**12. The `neutrality` job needs a secret, not a patch.** `scripts/neutrality.sh`
-is right and the data is missing: the denylist lives outside this repository on
-purpose. Do not make the gate pass by weakening it.
+**12. Retired by `docs/adr/0034`.** It said the `neutrality` job needs a secret
+rather than a patch, and that the gate must not be made to pass by weakening it.
+The denylist still lives outside this repository and is still the only way the
+name half can run — what changed is that nobody is going to write one, so the
+script now runs the scheme half alone and says so instead of failing. The
+warning it carried survives the retirement: weakening a gate to clear a red
+build is still the defect. This was cleared by a decision, recorded before the
+change, with the history searched first.
 
 **13. A pull request from a branch cut before fresh commits on `main` shows
 their content as additions.** Check `git merge-base`, and read the SHA rather

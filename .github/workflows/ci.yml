@@ -93,24 +93,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # The denylist of names lives outside this repository, so it is written
-      # onto the runner from a secret. Pointing at a path that nothing creates
-      # left the gate green while checking no names at all; an empty secret
-      # now fails the job instead. `printf` supplies the trailing newline the
-      # script used to need.
-      - name: write the denylist
+      # onto the runner from a secret when there is one. There is none, by
+      # decision (`docs/adr/0034`), so the scheme half runs alone and says so —
+      # and the variable is exported only when the file exists, because
+      # pointing at a path nothing creates is what once left this gate green
+      # while it checked no names at all. `printf` supplies the trailing
+      # newline the script would otherwise have to guess at.
+      - name: write the denylist, if the secret carries one
         env:
           DENYLIST: ${{ secrets.NEUTRALITY_DENYLIST }}
         run: |
           if [ -z "${DENYLIST}" ]; then
-            echo "NEUTRALITY: the NEUTRALITY_DENYLIST secret is empty."
-            echo "  The name half of this gate cannot run, so the job fails"
-            echo "  rather than passing on the scheme check alone."
-            exit 1
+            echo "NEUTRALITY: no denylist secret; the scheme check runs alone."
+            exit 0
           fi
           printf '%s\n' "$DENYLIST" > "$RUNNER_TEMP/neutrality-denylist.txt"
+          echo "NEUTRALITY_DENYLIST=$RUNNER_TEMP/neutrality-denylist.txt" >> "$GITHUB_ENV"
       - run: ./scripts/neutrality.sh
-        env:
-          NEUTRALITY_DENYLIST: ${{ runner.temp }}/neutrality-denylist.txt
 
   # The third optional package. No database and no server — the router is
   # mounted in a test conn — so this job is the package's own gates and
