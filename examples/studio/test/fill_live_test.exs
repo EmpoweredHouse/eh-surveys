@@ -158,6 +158,48 @@ defmodule StudioWeb.FillLiveTest do
     # is still on the screen.
     assert html =~ "How long did you wait, in minutes?"
     assert html =~ "is not a number"
+
+    # And it arrived as a reprompt rather than as a refused channel callback.
+    # `EhSurveys.Channel`'s `t:normalized/0` wants `{template, bindings}`; a
+    # bare sentence is refused by the contract and reaches the screen as a
+    # wrapped `{:validation, …}` term against the *fill* instead of against the
+    # question. The assertion above cannot tell the two apart, because
+    # `inspect/1` of the wrapper quotes the sentence inside it — so the shape
+    # is what has to be pinned.
+    refute html =~ "normalize/2"
+    refute html =~ ":validation"
+  end
+
+  # One page is several `Fill.answer/4` moves, so a refusal partway down it
+  # leaves the store holding the moves that were accepted. The screen has to
+  # redraw *that*, not the page the submit started from.
+  test "a refusal partway down a page keeps the answers the page already recorded", ctx do
+    {:ok, live, _html} = live(ctx.conn, "/fill/#{ctx.id}")
+
+    html = page(live, %{"name" => "Alex", "waited" => "thirty-five"})
+
+    # The refused question is on the screen with its reason, as ever.
+    assert html =~ "is not a number"
+
+    # And the accepted one before it is still answered, because it was
+    # recorded before the refusal and nothing takes it back.
+    assert html =~ ~s(value="Alex")
+
+    # The store agrees, which is what makes the rendering above a defect rather
+    # than a preference: the descriptor read fresh carries the same value.
+    assert stored_value(ctx.id, "name") == "Alex"
+  end
+
+  defp stored_value(id, key) do
+    {:ok, descriptor} =
+      EhSurveys.Fill.descriptor(
+        id,
+        Studio.Options.for(Studio.Access.respondent("subject_from_the_host"))
+      )
+
+    Enum.find_value(descriptor.questions, fn field ->
+      if field.key == key, do: field.value
+    end)
   end
 
   # The upload is driven the way a browser drives it, so the reference in the
@@ -189,17 +231,7 @@ defmodule StudioWeb.FillLiveTest do
     assert {:ok, "a referral letter"} = Studio.Attachments.fetch(reference)
   end
 
-  defp stored_reference(id) do
-    {:ok, descriptor} =
-      EhSurveys.Fill.descriptor(
-        id,
-        Studio.Options.for(Studio.Access.respondent("subject_from_the_host"))
-      )
-
-    Enum.find_value(descriptor.questions, fn field ->
-      if field.key == "referral", do: field.value
-    end)
-  end
+  defp stored_reference(id), do: stored_value(id, "referral")
 
   test "the whole form, signed and sealed through the screen", ctx do
     {:ok, live, _html} = live(ctx.conn, "/fill/#{ctx.id}")

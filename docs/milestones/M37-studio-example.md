@@ -561,3 +561,41 @@ closed.
   the refusal to be a `422`, and the demo asserts the reason **names the
   timestamp client**. This is the branch CI runs, which is why it is the one
   that must not be able to pass emptily.
+
+CodeRabbit, run afterwards over `39d363b..63fab79`, found one — and writing the
+test for it found a second that it had walked past.
+
+- **A refusal partway down a page threw away the moves the page had made.**
+  One page is several `EhSurveys.Fill.answer/4` calls, and the reduce in
+  `handle_event("page", …)` halted on the first refusal with the refusal alone.
+  `moved/2` then assigned errors and left `socket.assigns.descriptor` as the
+  one the submit **started** from — so a respondent who filled a name and
+  mistyped the wait time was shown the name box empty again, while the store
+  held the name. The screen was drawing a fill that was behind the draft.
+
+  The halt now carries the descriptor the accepted fields produced, and
+  `moved/2` assigns it before rendering the error. The regression test asserts
+  both halves the milestone's own criteria would ask for: the value is in the
+  re-rendered box, **and** `Fill.descriptor/2` read fresh agrees — which is what
+  makes it a defect rather than a preference about rendering.
+
+- **No reprompt on this screen was ever a reprompt.** `Studio.Channel` answered
+  `{:reprompt, "a sentence"}`, and `EhSurveys.Channel`'s `t:normalized/0` is
+  `{:reprompt, {template, bindings}}`. The contract check refused all three of
+  them, so a respondent typing `thirty-five` met an inspected
+  `{:validation, [channel: …]}` term attached to the *fill* where a message
+  attached to the *question* was meant, and `moved/2`'s reprompt clause was
+  dead code in this example. `examples/kiosk` had the shape right; this one
+  never did.
+
+  What is worth recording is why nothing said so. The test named "a reprompt
+  writes nothing and asks again" asserted `html =~ "is not a number"`, and that
+  passed — because `inspect/1` of the wrapper quotes the sentence inside it.
+  The assertion could not distinguish the reprompt it was named for from the
+  contract violation it actually got. It now refutes `normalize/2` and
+  `:validation` in the rendered page, which is the shape rather than the
+  wording, and it fails against the old channel.
+
+  The three templates also stopped interpolating what the respondent typed —
+  trap 58, and the reason the two fixes are one commit: the wrong shape was
+  reached by building a sentence out of the answer in the first place.

@@ -87,7 +87,12 @@ defmodule StudioWeb.FillLive do
           # was the one left blank — which is exactly what an unsigned page is.
           :skip -> {:cont, {:ok, carried}}
           {:ok, descriptor} -> {:cont, {:ok, descriptor}}
-          other -> {:halt, other}
+          # The refusal stops the page, and the descriptor the accepted fields
+          # already produced travels with it. Those moves are in the store
+          # whatever this screen draws next, so redrawing the descriptor the
+          # submit started from would show the respondent a page where the
+          # answers that *were* recorded look as though they were not.
+          {:error, reason} -> {:halt, {:refused, carried, reason}}
         end
       end)
 
@@ -615,6 +620,11 @@ defmodule StudioWeb.FillLive do
   defp asking(descriptor), do: descriptor.questions
 
   defp moved(socket, {:ok, descriptor}), do: assign(socket, descriptor: descriptor, errors: %{})
+
+  # A refused page redraws from what the accepted fields produced, and the
+  # error is then shown against the page the store actually holds.
+  defp moved(socket, {:refused, carried, reason}),
+    do: socket |> assign(descriptor: carried) |> moved({:error, reason})
 
   defp moved(socket, {:error, {:reprompt, errors}}),
     do: assign(socket, errors: Descriptor.keyed(errors))

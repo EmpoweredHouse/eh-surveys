@@ -24,6 +24,15 @@ defmodule Studio.Channel do
   reason}` — not an answer and not an error. The draft's version token does not
   move and the path gains no step (`flow-v1` §6.1.1), which is why a browser
   sending rubbish costs the respondent nothing.
+
+  The reason is **changeset-shaped** — `{template, bindings}`, what
+  `EhSurveys.Channel`'s `t:normalized/0` requires — and not a sentence. A bare
+  string is refused by the channel contract as "not an outcome of
+  `normalize/2`", so the respondent meets a wrapped `{:validation, …}` term
+  where a reprompt was meant, attached to the fill rather than to the question.
+  Nor does the template carry what was typed: an error message is not a place
+  for a respondent's content — trap 58 — so it names what was wanted and the
+  screen still has the rejected input in the box.
   """
 
   @behaviour EhSurveys.Channel
@@ -62,8 +71,8 @@ defmodule Studio.Channel do
       {yes_or_no, "false"} when yes_or_no in ["boolean", "consent"] ->
         {:ok, false}
 
-      {yes_or_no, given} when yes_or_no in ["boolean", "consent"] ->
-        {:reprompt, "#{inspect(given)} is not yes or no"}
+      {yes_or_no, _given} when yes_or_no in ["boolean", "consent"] ->
+        {:reprompt, {"is not yes or no", []}}
 
       {counted, value} when counted in ["number", "scale"] and is_binary(value) ->
         number(value)
@@ -88,7 +97,7 @@ defmodule Studio.Channel do
       # An empty text box is not an empty answer: it is nothing said, and the
       # type's own `cast/2` decides whether that is allowed.
       {_type, ""} ->
-        {:reprompt, "nothing was entered"}
+        {:reprompt, {"nothing was entered", []}}
 
       {_type, value} ->
         {:ok, value}
@@ -103,7 +112,7 @@ defmodule Studio.Channel do
       _otherwise ->
         case Float.parse(value) do
           {float, ""} -> {:ok, float}
-          _otherwise -> {:reprompt, "#{inspect(value)} is not a number"}
+          _otherwise -> {:reprompt, {"is not a number", []}}
         end
     end
   end
