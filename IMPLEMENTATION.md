@@ -58,6 +58,8 @@ id: `M35` is a phase-3 milestone and is listed among them.
 | `M29` | **GATE** RFC 3161 spike, with an explicit go/no-go | 7 | 2d | done | |
 | `M30` | TSA client, providers, long-term re-stamping | 7 | 5d | done | |
 | `M31` | The four examples, wired into CI — incl. the kiosk session and the LiveView reference | 8 | 5d | done | |
+| `M37` | A fifth example: the studio, where a definition is built and then filled | 8 | 5d | **→ current** | |
+| `M38` | One command for a database, and one for the app | 8 | 1d | todo | |
 | `M32` | The guide ladder | 8 | 2d | done | |
 | `M33` | README, `LEGAL.md`, ADR set, `CONTRIBUTING.md` | 8 | 2d | done | |
 | `M34` | Hex publish and the adoption test | 8 | 1d | done, **publication outstanding** | |
@@ -68,6 +70,14 @@ asserts all of that on every commit, before rather than after. What is left is
 one command, and it is the only action in this plan that cannot be undone:
 `CONTRIBUTING.md` has it, with what it does that is permanent. A row saying
 `done` without that sentence would imply a release exists.
+
+**`M37` and `M38` reopen a plan that was complete**, and the table said so by
+carrying no `→ current` at all. Both are reservations rather than work orders,
+and `M37`'s first criterion is an ADR that is permitted to refuse it — because
+`docs/adr/0032` deferred the number of examples to a written decision and gave
+the reason to be slow: this plan grew by absorbing one more obviously-right
+thing at a time. A fifth example is one of those. The row exists so the argument
+is visible rather than assumed.
 
 ## The gate milestones
 
