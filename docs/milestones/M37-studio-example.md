@@ -1,7 +1,7 @@
 # M37 — A fifth example: the studio, where a definition is built and then filled
 
-Phase: 8 · Estimate: 5d · Status: in-progress · Depends on: M19, M22, M30,
-M31 and M36
+Phase: 8 · Estimate: 5d · Status: in-progress, paused on M39 · Depends on:
+M19, M22, M30, M31, M36 and M39
 
 > This file is a **reservation**, not a work order, and it is written the way
 > every one since `M21` has been: the constraints that are already settled are

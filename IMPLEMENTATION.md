@@ -47,6 +47,7 @@ id: `M35` is a phase-3 milestone and is listed among them.
 | `M20` | `verify`, `orphans`, erasure wiring | 3 | 2d | done | |
 | `M35` | `Results` — reading answers back and counting, in Elixir and over HTTP | 3 | 4d | done | |
 | `M36` | `Section` — grouping questions into pages the graph can honour | 3 | 3d | done | |
+| `M39` | The descriptor carries `config`, because two field types cannot be drawn without it | 3 | 1d | **→ current** | |
 | `M21` | The signed tier and the category gate | 4 | 3d | done | |
 | `M22` | Evidence bundle | 4 | 3d | done | |
 | ~~`M23`~~ | ~~HTML render from the record~~ — the projection is data, `M22`; the markup is an example, `M31` | — | — | **retired, ADR 0016** | |
@@ -58,7 +59,7 @@ id: `M35` is a phase-3 milestone and is listed among them.
 | `M29` | **GATE** RFC 3161 spike, with an explicit go/no-go | 7 | 2d | done | |
 | `M30` | TSA client, providers, long-term re-stamping | 7 | 5d | done | |
 | `M31` | The four examples, wired into CI — incl. the kiosk session and the LiveView reference | 8 | 5d | done | |
-| `M37` | A fifth example: the studio, where a definition is built and then filled | 8 | 5d | **→ current** | |
+| `M37` | A fifth example: the studio, where a definition is built and then filled | 8 | 5d | **in-progress, paused on `M39`** | |
 | `M38` | One command for a database, and one for the app | 8 | 1d | todo | |
 | `M32` | The guide ladder | 8 | 2d | done | |
 | `M33` | README, `LEGAL.md`, ADR set, `CONTRIBUTING.md` | 8 | 2d | done | |
@@ -78,6 +79,12 @@ and `M37`'s first criterion is an ADR that is permitted to refuse it — because
 the reason to be slow: this plan grew by absorbing one more obviously-right
 thing at a time. A fifth example is one of those. The row exists so the argument
 is visible rather than assumed.
+
+**`M39` is `M37` finding something in the library within an hour of starting**,
+which is what ADR 0035 accepted the fifth example to do and sooner than that
+record expected. The frontend contract cannot draw two of the fifteen field
+types, `M37` is paused rather than working round it, and the pointer is on the
+core milestone because ADR 0032 says an example does not change packages.
 
 ## The gate milestones
 
