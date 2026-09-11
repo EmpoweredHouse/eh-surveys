@@ -111,6 +111,28 @@ defmodule KioskWeb.FillLiveTest do
     assert html =~ "has a coordinate outside"
   end
 
+  # `String.to_existing_atom/1` on what a client sends **raises** for a string
+  # that is not already an atom, so a stale page kept open across a deploy would
+  # kill the view rather than be refused. This is the test that says so.
+  test "an outcome the screen does not recognise is refused, not raised", ctx do
+    {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
+
+    html = render_click(live, "outcome", %{"question" => "leaflet", "outcome" => "presentedd"})
+
+    assert html =~ "is not an outcome"
+    assert html =~ "Please read the information leaflet"
+    assert Process.alive?(live.pid)
+  end
+
+  test "an outcome that is an atom but not one of the four is refused too", ctx do
+    {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
+
+    html = render_click(live, "outcome", %{"question" => "leaflet", "outcome" => "ok"})
+
+    assert html =~ "is not an outcome"
+    assert Process.alive?(live.pid)
+  end
+
   test "the screen carries no markup from the library", _ctx do
     # Everything drawn comes from `EhSurveys.Descriptor`, which is data: field
     # keys, types, labels, hints, gates, options and values. The library ships

@@ -66,9 +66,18 @@ defmodule KioskWeb.FillLive do
     {:noreply, moved(socket, Kiosk.Session.answer(socket.assigns.device_ref, key, value))}
   end
 
+  # The three outcomes this screen can send, mapped by hand. Never
+  # `String.to_existing_atom/1` on what a client sends: it **raises** for a
+  # string that is not already an atom, so a stale page kept open across a
+  # deploy, or anything at all typed into a console, would kill the LiveView
+  # mid-fill rather than be refused.
   def handle_event("outcome", %{"question" => key, "outcome" => outcome}, socket) do
-    outcome = String.to_existing_atom(outcome)
-    {:noreply, moved(socket, Kiosk.Session.outcome(socket.assigns.device_ref, key, outcome))}
+    case outcome do
+      "presented" -> {:noreply, recorded(socket, key, :presented)}
+      "skipped" -> {:noreply, recorded(socket, key, :skipped)}
+      "refused" -> {:noreply, recorded(socket, key, :refused)}
+      _unknown -> {:noreply, assign(socket, errors: %{key => [{"is not an outcome", []}]})}
+    end
   end
 
   def handle_event("sign", %{"question" => key} = payload, socket) do
@@ -155,6 +164,7 @@ defmodule KioskWeb.FillLive do
     <fieldset>
       <p>{@field.label}</p>
       <p :if={@field.hint} class="hint">{@field.hint}</p>
+      <.errors errors={@errors} />
       <button phx-click="outcome" phx-value-question={@field.key} phx-value-outcome="presented">
         I have read this
       </button>
@@ -254,6 +264,10 @@ defmodule KioskWeb.FillLive do
     Enum.reduce(opts, message, fn {key, value}, text ->
       String.replace(text, "%{#{key}}", to_string(inspect(value)))
     end)
+  end
+
+  defp recorded(socket, key, outcome) do
+    moved(socket, Kiosk.Session.outcome(socket.assigns.device_ref, key, outcome))
   end
 
   defp error([{_key, message_and_opts} | _rest]), do: message_and_opts

@@ -240,9 +240,10 @@ contract is a serialisable render descriptor plus a JSON API — no markup, no
 components, no renderer and no PDF. A LiveView reference implementation lives in
 `examples/kiosk`, to be copied rather than depended on, and it carries no
 compatibility promise (`docs/adr/0016`, `docs/adr/0032`). So does the HTML
-renderer for a finished record, which is twenty-four lines in
+renderer for a finished record, which is about twenty lines in
 `examples/plain` — a record carries the text its respondent saw, so drawing one
-needs no definition and no code of ours.
+needs no definition and no code of ours, and a test counts the lines so that
+ADR 0016's estimate stays a measurement.
 
 No biometric or dynamic signature capture — geometry, not pressure or timings.
 No IP address and no user agent. No file storage. No message delivery:

@@ -55,8 +55,10 @@ defmodule Kiosk.Session do
   alias EhSurveys.Descriptor
   alias EhSurveys.Fill
 
-  # Five minutes on a real counter; short here so the demo can show it without
-  # anybody waiting. A host picks its own, which is the point of it being here.
+  # Five minutes, which is a guess about a waiting room and is a host's to make.
+  # `mix demo` does **not** exercise it — waiting five minutes for a demo is not
+  # a demo — so the timeout is covered by `test/kiosk_test.exs`, which starts a
+  # session with `idle: 20` and waits for it to stop.
   @idle :timer.minutes(5)
 
   @typedoc "What a session holds, which is deliberately almost nothing."

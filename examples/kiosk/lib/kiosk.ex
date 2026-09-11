@@ -104,9 +104,13 @@ defmodule Kiosk do
 
     checks =
       checks
-      |> check("one session per device, addressed by device_ref", Kiosk.Registry.devices(), [
-        @device
-      ])
+      # Membership, not equality: the registry is process-global and another
+      # device with a session open is none of this check's business.
+      |> check(
+        "one session per device, addressed by device_ref",
+        @device in Kiosk.Registry.devices(),
+        true
+      )
       |> check("the fill opens on the statement", asking(descriptor), "leaflet")
       |> check(
         "a second attach to the same device does not open a second fill",

@@ -59,8 +59,15 @@ done
 # The examples' module namespaces, which no package may name. `Plain.`,
 # `Branching.`, `Kiosk.` and `Headless.` are deliberately distinctive at the top
 # level so that this grep is unambiguous.
+#
+# `--others --exclude-standard` as well as the tracked files, because the moment
+# this gate exists to catch is while somebody is still writing the file — which
+# is exactly when it is untracked. Reading `git ls-files` alone reported all
+# green over a package file naming `Kiosk.Form`, which is a gate that checks
+# nothing at the only time it matters.
 namespaces='(^|[^A-Za-z0-9_.])(Plain|Branching|Kiosk|Headless)\.[A-Z]'
-hits=$(git ls-files -z 'packages/*.ex' 'packages/*.exs' 'packages/*/mix.exs' 2>/dev/null |
+hits=$(git ls-files -z --cached --others --exclude-standard \
+  'packages/*.ex' 'packages/*.exs' 'packages/*/mix.exs' 2>/dev/null |
   xargs -0 grep -nE "$namespaces" 2>/dev/null) || true
 if [ -n "$hits" ]; then
   say "a package names an example's module:"
