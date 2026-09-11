@@ -1,6 +1,6 @@
 # M34 — Hex publish, and the adoption test
 
-Phase: 8 · Estimate: 1d · Status: in-progress · Depends on: M31, M32, M33
+Phase: 8 · Estimate: 1d · Status: done, publication outstanding · Depends on: M31, M32, M33
 
 > This file is a **reservation**, not a work order, and it is written the way
 > every one since `M21` has been: the constraints that are already settled are
@@ -277,3 +277,152 @@ command, and the command is not typed by this milestone.
     be reused, and a tarball that stays fetchable. Whoever runs it should be
     reading that sentence at the time.
 
+
+## Decisions taken
+
+### The reserved decisions
+
+**The adoption test is a gate, and it runs before publication.**
+`scripts/adopt.sh`, a fifteenth CI job. The order is the whole argument: a
+tarball can be built, unpacked and built against before anybody claims a name on
+a public registry, so the checking belongs before the one irreversible step
+rather than after it. What it checks:
+
+1. all four tarballs build, and **no dependency is excluded** — hex reports that
+   as a note rather than an error;
+2. every optional package requires the core, by a version the core **satisfies**;
+3. the four versions agree, because "versioned together" is a decision rather
+   than an observation;
+4. the **core's tarball declares no runtime dependency at all**, and
+   `eh_surveys_tsa`'s declares the core and nothing else;
+5. every tarball carries its licence, its README and its `lib`, and no build
+   output;
+6. a throwaway consumer project builds against each optional package;
+7. `examples/plain`, copied out of the tree, runs `mix demo` against the
+   unpacked core and prints its `ok - <n> checks`.
+
+**All four are `0.1.0` and are versioned together**, and the optional packages
+declare `{:eh_surveys, "~> 0.1"}`. The mechanism is `EH_SURVEYS_PUBLISH`: the
+path by default, which every gate and every developer here needs, and the
+version requirement under the variable. What makes that safe is not the default
+but the gate, which builds with the variable set and reads the dependency back
+out of the built metadata.
+
+**One `CHANGELOG.md`, at the repository root**, linked from all four packages
+rather than shipped in any of them. Four packages versioned together have one
+set of changes, and four copies is four places for them to disagree.
+
+**`LICENSE` ships in every tarball**, which is four copies of the Apache text in
+the repository and is ordinary for a monorepo that publishes more than one
+package. A package claiming a licence it does not carry is not.
+
+### What `mix hex.build` found, which is the milestone
+
+None of the four built. Three reasons, and the third is not a file list.
+
+**The core**: `Missing files: LICENSE, CHANGELOG.md`, both declared and neither
+at that path — `M32` found it while editing the same list and left it here
+deliberately.
+
+**The three optional packages**: `Missing metadata fields: links`.
+
+**And every optional package would have published declaring no dependency on the
+core.** A path dependency is not a hex dependency, so hex **drops** it and says
+so in a note:
+
+> Dependencies excluded from the package (only Hex packages can be
+> dependencies): eh_surveys
+
+`mix deps.get` would have fetched `eh_surveys_postgres` alone and it would not
+have compiled — at a version number that can never be reused. Adding a version
+requirement *beside* the path does not rescue it; hex excludes it either way,
+which is why the resolution is a branch rather than a second option.
+
+### What the reviews changed
+
+**`/code-review high` found four, and the first was the same class from the
+other side.** Every package was `0.1.0-dev` while the optional ones declared
+`{:eh_surveys, "~> 0.1"}` — and a `~>` requirement **excludes pre-releases**, so
+publishing would have put `eh_surveys 0.1.0-dev` on hex beside three packages
+that could not resolve it. The adoption test could not see it: its consumer
+projects resolve the core by path, so the requirement string was never matched
+against a version by anything. It is matched now, with `Version.match?`, and the
+versions are `0.1.0` — which this milestone's own "Decisions taken" said before
+any of its code existed and which the code had not caught up to.
+
+Confirming that bite found a second: the version was read from the core's
+`mix.exs` and used to name **every** package's tarball, so a diverged version
+failed with `mv: rename ...: No such file or directory` and nothing about
+versions in it. Each package's version is read and compared now.
+
+The other two were documentation: a publish command covering one package of four
+— and the three it omitted are the three that need `EH_SURVEYS_PUBLISH` — and a
+`CHANGELOG.md` saying the packages share "one specification" seven lines above
+naming both frozen ones.
+
+**CodeRabbit found one, and it was the claim the whole repository rests on.**
+The adoption test read the optional packages' dependencies and never the
+core's. `core-only.sh` asserts zero runtime dependencies over the **source**
+list, which is where a leak is caught while somebody is writing one; the tarball
+is the other end, and the first form of that claim a stranger can check with
+`mix hex.info`. It is read out of the tarball now, for the core and for
+`eh_surveys_tsa`, whose own claim states the one exception it is allowed.
+
+**And reading the build output for that finding turned up what neither review
+could see.** `eh_surveys_postgres` declared `files: ~w(lib priv ...)`, and
+`priv` holds dialyzer's PLTs — **seven megabytes of machine-specific build
+output** in a published package, because `mix hex.build` packages what is on
+disk and `.gitignore` is not its business. It is `priv/sql` now, and no tarball
+may carry `priv/plts`, `_build`, `deps`, `cover` or `doc`.
+
+The dependency check's own first version ended the script *at the assignment*
+rather than running: `grep` exits 1 on no match, no match is the answer the core
+is supposed to give, and under `set -e` that is an exit. The output stopped four
+lines early and looked like a pass — a gate that stops early is indistinguishable
+from one that agreed. `|| true`, with the reason beside it.
+
+## Publication is outstanding, and it is the maintainer's
+
+This milestone is done and **nothing is published**. That is not an omission: it
+is the one action in the plan that cannot be undone, and it is taken by a person
+rather than by a script.
+
+`CONTRIBUTING.md` carries the command and the three things it does that cannot
+be reversed — a name claimed on a public registry permanently, a version number
+burned even after a retirement, and a tarball fetchable by anybody forever. Hex
+has retirement; it does not have un-publication.
+
+Everything that can be checked beforehand has been: the tarballs build, they
+carry what they claim and nothing they should not, a consumer's project builds
+against each of them, and an example runs from outside the tree against the
+unpacked core. `IMPLEMENTATION.md` says publication is outstanding rather than
+implying a release exists.
+
+## Verification
+
+Local, on `ad5787a`:
+
+- **`scripts/adopt.sh`: four tarballs built, unpacked and built against**, with
+  `examples/plain` printing `ok - 13 checks` from outside the tree against the
+  unpacked core. Confirmed to bite six ways, each by breaking it: a path
+  dependency hex would drop, a requirement the core's version does not satisfy,
+  a diverged version, a dependency in the core, a hex dependency in
+  `eh_surveys_tsa`, a licence that did not travel, and `priv` back to
+  everything.
+- core: 321 doctests, 4 properties, 1484 tests, Dialyzer clean, credo clean,
+  zero runtime dependencies — asserted now over the tarball as well as the
+  source. `eh_surveys_web`: 8 doctests and 98 tests.
+  `eh_surveys_postgres`: 3 doctests and 177 tests on PostgreSQL 16 **and** 18.
+  `eh_surveys_tsa`: 182 tests, offline, no hex dependency but the core.
+- the four examples: 88 checks and 62 tests. The four guides: 25 executed blocks.
+- `core-only.sh`, `conformance.sh`, `tsa.sh`, `web.sh`, `postgres.sh`,
+  `examples.sh`, `guides.sh`, `docs.sh`, `adopt.sh`,
+  `vector-coverage.py --check`, `adr-index.py --check` and scheme-only
+  `neutrality.sh`: green.
+- no `TODO` or `FIXME`; every public function documented.
+
+In CI: **fourteen of fifteen jobs green, and `neutrality` red.** Red for the
+reason it has been red since the job was written and for nothing in this tree:
+the `NEUTRALITY_DENYLIST` secret is empty, and the gate fails rather than passing
+on the identifier-scheme check alone. The fix is `gh secret set
+NEUTRALITY_DENYLIST` and it is not a change to the script.

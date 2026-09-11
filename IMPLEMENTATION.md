@@ -60,7 +60,14 @@ id: `M35` is a phase-3 milestone and is listed among them.
 | `M31` | The four examples, wired into CI — incl. the kiosk session and the LiveView reference | 8 | 5d | done | |
 | `M32` | The guide ladder | 8 | 2d | done | |
 | `M33` | README, `LEGAL.md`, ADR set, `CONTRIBUTING.md` | 8 | 2d | done | |
-| `M34` | Hex publish and the adoption test | 8 | 1d | **→ current** | |
+| `M34` | Hex publish and the adoption test | 8 | 1d | done, **publication outstanding** | |
+
+**`M34` is done and nothing is published.** The four tarballs build, carry what
+they claim, and a consumer's project builds against each of them — `adopt.sh`
+asserts all of that on every commit, before rather than after. What is left is
+one command, and it is the only action in this plan that cannot be undone:
+`CONTRIBUTING.md` has it, with what it does that is permanent. A row saying
+`done` without that sentence would imply a release exists.
 
 ## The gate milestones
 
