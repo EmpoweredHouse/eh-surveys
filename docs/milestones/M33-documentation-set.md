@@ -1,6 +1,6 @@
 # M33 — `README.md`, `LEGAL.md`, the ADR set and `CONTRIBUTING.md`
 
-Phase: 8 · Estimate: 2d · Status: in-progress · Depends on: M31, M32
+Phase: 8 · Estimate: 2d · Status: done · Depends on: M31, M32
 
 > This file is a **reservation**, not a work order, and it is written the way
 > every one since `M21` has been: the constraints that are already settled are
@@ -268,3 +268,139 @@ what a proof covers can go quietly out of date.
     as a reservation and which inherits the `package` files list `M32` found
     wrong, and `IMPLEMENTATION.md` agrees.
 
+
+## Decisions taken
+
+### The three the reservation reserved
+
+**What keeps a document honest when it has no code to run: two checks and a
+sentence.** `scripts/docs.sh` resolves every repository path any Markdown file
+names, and compares a **fixed set** of counted claims — the vector totals, the
+examples, the guides, the optional packages, the assurance levels, the field
+types — against the tree. Both were chosen because they need no convention
+inside the prose; a marker syntax every document had to carry would be one more
+thing to forget.
+
+And the third thing, which is not a check: **each document names what holds it
+up, including where the answer is nothing.** Two scripts cover paths and counts.
+Neither covers a sentence that is simply wrong about what something does, and no
+script will. `README.md`, `LEGAL.md` and `CONTRIBUTING.md` each end by saying so,
+and `README.md` names the one number that is outside the fixed set — `canon-v1`'s
+111 clauses, safe only because a published specification is frozen.
+
+**`LEGAL.md` is a briefing for the engineer a lawyer will question.** That
+filename names three different documents and only one of them is earned. Not a
+disclaimer: the easy accident, worth nothing to anybody, and the licence already
+carries the warranty text. Not a briefing for a lawyer: that needs a
+jurisdiction this project does not have. The third is what ADRs 0020, 0022, 0027
+and 0031 have already spent their arguments on, and it is the one a consumer
+cannot write for themselves. It opens with the nine questions somebody will
+actually ask and who answers each, and the last row is that **nobody** answers
+"was any of it true" — a perfect digest over a fabricated record is a perfect
+proof of a fabrication, and it is better said by us than by the other side.
+
+**The ADR index is generated.** `scripts/adr-index.py` reads each record's own
+header and `--check` fails when the index is stale, which is the answer
+`spec/vectors/coverage.md` already gave to the same question. Writing it
+demonstrated the rule it documents within the hour: `docs/adr/0030` writes its
+status in bold and runs its header over four lines, and the fix was to widen the
+parser rather than tidy the record. Editing a closed record to suit a tool would
+be the tool deciding what a decision said.
+
+### What running the gate against the existing tree found
+
+Criterion 2 required it, and it earned its place twice. It found **no wrong path
+and no wrong count** in the reader-facing documents — and it found that the
+scope was wrong, which is the finding that mattered.
+
+Run over everything, it demanded that `docs/adr/0032` contain
+`packages/eh_surveys_liveview` — **a package that ADR exists to refuse** — and
+that `docs/adr/0006` stop saying "83 vectors", which was true on the day it was
+written and has been superseded by the corpus growing. A path checker that
+cannot tell a reference from a record of a rejected alternative is a checker
+somebody turns off.
+
+So the exemption is two rules this project already holds rather than a
+convenience. **A closed record keeps its text**, and it names what was rejected.
+**A plan names what has not been built** — `docs/milestones/` and
+`IMPLEMENTATION.md` point forward on purpose. Everything else is addressed to
+somebody who will act on it, and is checked.
+
+### What the documents themselves turned out to be wrong about
+
+**`README.md` said phases 1–2 were complete and phase 3 had storage.** It had
+said that since phase 3, while phases 4, 6, 7 and most of 8 landed. This is the
+drift the milestone is about and it is precisely the drift neither script
+catches: "phases 1–2 are complete" is a sentence, not a path or a count. Only a
+reader catches it, which is why the file now says so out loud.
+
+**`README.md`'s inventory was missing the examples and the guides**, which are
+the two newest things in the repository and the two a reader is most likely to
+be looking for.
+
+### What `/code-review high` and CodeRabbit changed
+
+**`/code-review high` found three, and the first was in an example rather than
+in this milestone's own work.** `examples/kiosk`'s consent form declared
+`validity: {:days, 180}` beside `retention: {:statutory, 2920}` with a moduledoc
+saying eight years — and `EhSurveys.Erasure` counts a statutory retention in
+**years**. The neighbouring unit is what made 2920 look right. It matters more
+than an arithmetic slip because of what that number does: a retention is what
+`erase/2` refuses against, with the date it lapses, and `LEGAL.md` says in as
+many words that a host has to be able to defend that refusal. A reader copying
+the example would have been defending one lapsing in 4946. The moduledoc now
+names that year, because a warning that shows the wrong answer is read and one
+that only states the rule is skimmed.
+
+The other two were in this milestone's own tooling: the guides count included
+any Markdown file in `guides/`, so an index added there would have made the gate
+demand every document say "five guides" and the obvious fix would have been to
+write something false; and the generated index headed its last column "Touches"
+while the column is everything the header says after the status, which for
+ADR 0030 is a sentence about how it was ratified.
+
+**CodeRabbit found two, and the first is the one to remember.** Every command
+block in this repository writes `./scripts/docs.sh`, and a token beginning `./`
+did not start with any root the path checker recognised — so **not one script
+path in `README.md`, `CLAUDE.md` or `CONTRIBUTING.md` was being checked**. The
+most-referenced paths in the tree, invisible to the gate written to check them,
+on the day it was written. One `removeprefix`, confirmed by pointing a command
+block at a script that does not exist.
+
+The second is the same class as the milestone itself. Four documents said
+`docs.sh` "compares every counted claim", and it compares a fixed set of six: a
+sentence about the gate that catches overstated claims, overstating what it
+catches. All four say "fixed" now and name what is outside the set.
+
+## Verification
+
+Local, on `a996bf0`:
+
+- **`scripts/docs.sh`: 25 documents, every path resolved and every counted claim
+  held.** Confirmed to bite five ways, each by breaking it: a path that is not
+  there, a count that is wrong, a count that stops being stated in any document,
+  the tree moving under a claim that was right, and — after CodeRabbit's
+  finding — a `./scripts/…` path that does not exist.
+- **`scripts/adr-index.py --check`: 32 records, and the index agrees with all of
+  them.** Confirmed to bite by editing the generated file by hand.
+- **No closed ADR's text was edited.** `git diff` over `docs/adr/` across this
+  milestone shows `README.md` and nothing else, which criterion 6 required and
+  which the index parser had to be widened to respect.
+- core: 321 doctests, 4 properties, 1484 tests, Dialyzer clean, credo clean,
+  zero runtime dependencies. `eh_surveys_web`: 8 doctests and 98 tests.
+  `eh_surveys_postgres`: 3 doctests and 177 tests on PostgreSQL 16 **and** 18.
+  `eh_surveys_tsa`: 182 tests, offline, no hex dependency.
+- the four examples: 88 checks and 62 tests, green on 16 and 18. The four
+  guides: 25 executed blocks.
+- `core-only.sh`, `conformance.sh`, `tsa.sh`, `web.sh`, `postgres.sh`,
+  `examples.sh`, `guides.sh`, `docs.sh`, `vector-coverage.py --check`,
+  `adr-index.py --check` and scheme-only `neutrality.sh`: green.
+- no `TODO` or `FIXME`; every public function documented.
+
+In CI: **thirteen of fourteen jobs green, and `neutrality` red.** Red for the
+reason it has been red since the job was written and for nothing in this tree:
+the `NEUTRALITY_DENYLIST` secret is empty, and the gate fails rather than passing
+on the identifier-scheme check alone. The fix is `gh secret set
+NEUTRALITY_DENYLIST` and it is not a change to the script. Recorded rather than
+omitted, because `M29` was closed reporting every gate green while `main` was
+red on four jobs.
