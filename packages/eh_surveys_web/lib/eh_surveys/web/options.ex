@@ -31,7 +31,12 @@ defmodule EhSurveys.Web.Options do
     * `:context` — a one-argument function turning the `Plug.Conn` into the
       term handed to `EhSurveys.Access.authorize/2`. Defaults to the conn
       itself, which the library never inspects (ADR 0019). A host with its own
-      actor struct in `conn.assigns` supplies a function that reaches for it.
+      actor struct in `conn.assigns` supplies a function that reaches for it —
+      and supplies it as a **named** capture, `&MyApp.actor/1`, if it mounts
+      with `Plug.Router`'s `forward/2`: that macro calls `init/1` at compile
+      time and stores the result in a module attribute, which an anonymous
+      function cannot be escaped into. The default here is a named capture for
+      that reason.
     * anything else — passed to the store untouched, which is where `:repo`,
       `:prefix` and `:loaders` travel.
   """
@@ -63,7 +68,14 @@ defmodule EhSurveys.Web.Options do
     ttl!(opts)
     context!(opts)
 
-    Keyword.put_new(opts, :context, & &1)
+    # `&Function.identity/1` and not `& &1`, which is the same function and
+    # cannot be mounted. `Plug.Router`'s `forward/2` calls the target's
+    # `init/1` at **compile time** and stores the result in a module attribute,
+    # and an anonymous function cannot be escaped into one — so the mount this
+    # module's own documentation shows raised at compile time in any plain
+    # `Plug.Router`, which the suite never noticed because it mounts with
+    # `Router.call(conn, Router.init(opts))`. A remote capture escapes.
+    Keyword.put_new(opts, :context, &Function.identity/1)
   end
 
   def validate!(opts) do
