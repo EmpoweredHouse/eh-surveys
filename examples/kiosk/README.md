@@ -84,11 +84,20 @@ runtime outside the BEAM that ADR 0016 retired the PDF milestone to avoid. Its
 server half, `Kiosk.Pad`, is tested; the canvas is not, and this paragraph is
 here so it does not look tested.
 
-Everything else is executed. `Phoenix.LiveViewTest` drives `KioskWeb.FillLive`
-server-side — mount, answer, reprompt, sign, complete — with no browser, no
-bundler, no `assets/` directory and nothing downloaded at build time.
-`phoenix.js` and `phoenix_live_view.js` ship prebuilt in their own packages'
-`priv/static`, and `KioskWeb.Endpoint` serves them from there.
+Every other **event** is executed. `Phoenix.LiveViewTest` drives
+`KioskWeb.FillLive` server-side — mount, answer, reprompt, sign, complete —
+with no browser, no bundler, no `assets/` directory and nothing downloaded at
+build time. `phoenix.js` and `phoenix_live_view.js` ship prebuilt in their own
+packages' `priv/static`, and `KioskWeb.Endpoint` serves them from there.
+
+That is not the same as "everything is executed", and this paragraph used to
+say it was. `Phoenix.LiveViewTest` is not a browser: it reads an element's
+`phx-value-*` attributes and sends them, where a browser overwrites the `value`
+key with the element's own — so from `M31` until `M43` every `boolean`,
+`consent` and `select_one` question here was **unanswerable on a screen** while
+these tests were green over it. Trap 110. What a test can hold is the markup,
+and `test/fill_live_test.exs` now holds it; what found the defect was somebody
+opening the page.
 
 ## Files
 

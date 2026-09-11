@@ -1,7 +1,7 @@
 # Traps
 
 Things that have already cost somebody a day in this repository. This file
-has 109 traps. Not rules — `CLAUDE.md` has those — and not decisions — `docs/adr/`
+has 111 traps. Not rules — `CLAUDE.md` has those — and not decisions — `docs/adr/`
 has those. Each entry is a place where the obvious thing is wrong and the
 wrongness is quiet: a function that returns something other than its name
 suggests, a gate that passes because it stopped looking, a library that raises
@@ -428,6 +428,33 @@ browser makes without being asked, `/favicon.ico`. `no "404" html template
 defined` is the log line, and it arrives once per page load, which on top of
 108 is thousands of them. `Phoenix.Controller.status_message_from_template/1`
 is the whole implementation.
+
+**110. `phx-value-value` on a `<button>` is silently overwritten with `""`.**
+LiveView's `extractMeta` collects every `phx-value-*` attribute into the
+payload and then does `meta.value = el.value` for any element whose `value`
+property is defined and is not a form — and a `<button>` with no `value`
+attribute has `value === ""`. So the browser sends an empty string where the
+markup plainly says `true`, and the channel answers "needs to be yes or no,
+and this screen sent \"\"". Put the value in the button's **own** `value`
+attribute.
+
+What makes it expensive is that **`Phoenix.LiveViewTest` does not reproduce
+it**: `element(...) |> render_click()` reads the `phx-value-*` attributes and
+sends them, so the test clicking that exact button passes while the screen is
+unusable. `examples/kiosk` shipped this from `M31` until `M43` — every
+`boolean`, `consent` and `select_one` question unanswerable in a browser, with
+28 green tests over it. Only opening the page finds it, which is what
+`docs/adr/0016` costs and accepts. The guard that is possible is a test
+asserting the **markup**, and `test/fill_live_test.exs` has one.
+
+**111. A LiveView served on `127.0.0.1` refuses a socket opened from
+`localhost`.** Same host, different origin: `check_origin` compares the string,
+so a page that renders perfectly never becomes live, clicks do nothing, and the
+only sign is `Could not check origin for Phoenix.Socket transport` in the
+server log — nothing in the browser but a bare WebSocket error. Both example
+endpoints bind `127.0.0.1` and both READMEs say to open `127.0.0.1`; typing
+`localhost` is the natural thing to do anyway. Check the address before
+debugging the page.
 
 ## The guides
 

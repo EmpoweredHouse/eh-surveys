@@ -62,6 +62,15 @@ defmodule KioskWeb.FillLive do
 
   @doc false
   @impl Phoenix.LiveView
+  # The value arrives from the button's own `value` attribute and **not** from
+  # `phx-value-value`. LiveView's `extractMeta` collects every `phx-value-*`
+  # into the payload and then does `meta.value = el.value` for any element with
+  # a `value` property — so on a `<button>`, which has `value === ""` when the
+  # attribute is absent, `phx-value-value` is always overwritten with the empty
+  # string. The screen sent `""`, the channel answered "needs to be yes or no",
+  # and every boolean, consent and select_one question in this example was
+  # unanswerable in a browser. Trap 110. Do not "tidy" these back into
+  # `phx-value-value`.
   def handle_event("answer", %{"question" => key, "value" => value}, socket) do
     {:noreply, moved(socket, Kiosk.Session.answer(socket.assigns.device_ref, key, value))}
   end
@@ -178,8 +187,8 @@ defmodule KioskWeb.FillLive do
       <legend>{@field.label}</legend>
       <p :if={@field.hint} class="hint">{@field.hint}</p>
       <.errors errors={@errors} />
-      <button phx-click="answer" phx-value-question={@field.key} phx-value-value="true">Yes</button>
-      <button phx-click="answer" phx-value-question={@field.key} phx-value-value="false">No</button>
+      <button phx-click="answer" phx-value-question={@field.key} value="true">Yes</button>
+      <button phx-click="answer" phx-value-question={@field.key} value="false">No</button>
       <.decline field={@field} />
     </fieldset>
     """
@@ -195,7 +204,7 @@ defmodule KioskWeb.FillLive do
         :for={option <- @field.options}
         phx-click="answer"
         phx-value-question={@field.key}
-        phx-value-value={option.value}
+        value={option.value}
       >
         {option.label}
       </button>

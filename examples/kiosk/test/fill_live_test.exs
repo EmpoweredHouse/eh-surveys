@@ -50,11 +50,31 @@ defmodule KioskWeb.FillLiveTest do
     refute html =~ "I would rather not say"
   end
 
+  # The one thing a test here can hold, and the reason it is worth holding:
+  # `Phoenix.LiveViewTest` does **not** reproduce what a browser does to
+  # `phx-value-value` on a `<button>`. LiveView's `extractMeta` collects the
+  # `phx-value-*` attributes and then overwrites `meta.value` with `el.value`,
+  # which on a button with no `value` attribute is `""` — so the browser sent
+  # nothing while `render_click/1` on the same element sent `"true"`, and every
+  # boolean, consent and select_one question was unanswerable on a screen while
+  # this file was green. Shipped since `M31` and found by opening the page.
+  #
+  # So the value travels in the button's own `value` attribute, and this
+  # asserts the markup rather than the behaviour, because the behaviour that
+  # differs is the browser's. Trap 110.
+  test "an answering button carries its value where a browser will read it", ctx do
+    {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
+    html = live |> element("button[phx-click=outcome]") |> render_click()
+
+    assert html =~ ~s(<button phx-click="answer" phx-value-question="understood" value="true">)
+    refute html =~ "phx-value-value"
+  end
+
   test "answering routes the fill, and the screen follows the graph", ctx do
     {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
 
     live |> element("button", "I have read this") |> render_click()
-    html = live |> element("button[phx-value-value=false]") |> render_click()
+    html = live |> element("button[value=false]") |> render_click()
 
     assert html =~ "What would you still like to ask?"
     # `concerns` is `:required` and not `:blocking`, so this one may be declined
@@ -76,8 +96,8 @@ defmodule KioskWeb.FillLiveTest do
     {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
 
     live |> element("button", "I have read this") |> render_click()
-    live |> element("button[phx-value-value=true]") |> render_click()
-    html = live |> element("button[phx-value-value=true]") |> render_click()
+    live |> element("button[value=true]") |> render_click()
+    html = live |> element("button[value=true]") |> render_click()
 
     assert html =~ "Please sign here."
     assert html =~ "Nothing but the shape is recorded"
@@ -97,8 +117,8 @@ defmodule KioskWeb.FillLiveTest do
     {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
 
     live |> element("button", "I have read this") |> render_click()
-    live |> element("button[phx-value-value=true]") |> render_click()
-    live |> element("button[phx-value-value=true]") |> render_click()
+    live |> element("button[value=true]") |> render_click()
+    live |> element("button[value=true]") |> render_click()
 
     html =
       render_click(live, "sign", %{
