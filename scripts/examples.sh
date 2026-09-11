@@ -21,7 +21,7 @@ fail=0
 # both cost a day: an assertion that quietly stopped comparing anything looks
 # exactly like a passing one unless something counts. Lowering one is then a
 # diff in a gate whose only job is to be unfoolable, not a quiet edit in a demo.
-EXAMPLES="plain:13 branching:23"
+EXAMPLES="plain:13 branching:23 headless:26"
 
 # Which examples need a database. The first two need nothing at all, which is
 # the zero-dependency claim made physical and is why they are first.
