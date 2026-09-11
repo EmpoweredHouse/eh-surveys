@@ -40,20 +40,40 @@ say() { printf 'EXAMPLES: %s\n' "$1"; }
 # nobody has thought of yet.
 # ---------------------------------------------------------------------------
 for mixfile in packages/*/mix.exs; do
-  # Every `path:` dependency must resolve inside packages/. Anything else — an
-  # example, a spike, a directory outside the repository — is a layering defect
-  # whatever it points at.
+  # Every `path:` dependency must be a sibling package: `../<name>`, with
+  # `packages/<name>/mix.exs` there. Stricter than "resolves inside packages/",
+  # and deliberately so — it is the only shape a package's dependency has, and
+  # it can be checked without the directory existing.
+  #
+  # Two things here were wrong until CI said so, and both were invisible on a
+  # warm checkout. `path: *"` matched **`plt_local_path: "priv/plts"`**, because
+  # the key is a suffix of it, so the gate spent its whole life checking the
+  # dialyzer's PLT directory. And resolving with `cd` made a path that does not
+  # exist indistinguishable from one outside the tree — `priv/plts` exists the
+  # moment dialyzer has run once and does not exist on a fresh clone, so the
+  # same script passed here and failed there. Trap 66, in a gate.
   while IFS= read -r target; do
     [ -n "$target" ] || continue
-    resolved=$(cd "$(dirname "$mixfile")" && cd "$target" 2>/dev/null && pwd || echo "MISSING:$target")
-    case "$resolved" in
-      "$(pwd)"/packages/*) ;;
+    case "$target" in
+      ../*/* | ../.. | /*)
+        say "$mixfile declares a path dependency that is not a sibling package: $target"
+        fail=1
+        continue
+        ;;
+      ../*) ;;
       *)
         say "$mixfile declares a path dependency outside packages/: $target"
         fail=1
+        continue
         ;;
     esac
-  done < <(grep -oE 'path: *"[^"]+"' "$mixfile" | sed -E 's/path: *"([^"]+)"/\1/')
+
+    if [ ! -f "packages/${target#../}/mix.exs" ]; then
+      say "$mixfile declares a path dependency on a package that is not there: $target"
+      fail=1
+    fi
+  done < <(grep -oE '(^|[^A-Za-z0-9_])path: *"[^"]+"' "$mixfile" |
+    sed -E 's/.*path: *"([^"]+)"/\1/')
 done
 
 # The examples' module namespaces, which no package may name. `Plain.`,

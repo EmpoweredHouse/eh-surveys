@@ -1,6 +1,6 @@
 # M31 — The four examples, wired into CI
 
-Phase: 8 · Estimate: 5d · Status: in-progress · Depends on: M19, M21, M22, M26,
+Phase: 8 · Estimate: 5d · Status: done · Depends on: M19, M21, M22, M26,
 M30, and M35 and M36
 
 > This file is a **reservation**, not a work order, and it is written the way
@@ -378,3 +378,216 @@ produce is four directories of code that compiles.
 
 11. **`M31` is marked done, `→ current` moves to `M32`**, whose file is written
     as a reservation, and `IMPLEMENTATION.md`'s status table agrees.
+
+## Decisions taken
+
+ADR 0032 records the one that is about the repository rather than about an
+example. The rest are here, with what the reviews changed.
+
+### The three the reservation reserved
+
+**The examples do not share a fixture library.** Each of the four builds its own
+definition, in its own file, in full. The reservation put both readings fairly —
+four places to get a definition wrong against a fifth package nothing gates —
+and the tie-break is what an example is *for*: it is read once, by a stranger,
+who should not have to open a second directory to find out what the form is.
+A shared `examples/support` would also be the first thing under `examples/` that
+something else depends on, which is the shape ADR 0032 exists to refuse. The
+duplication is real and is paid down by each demo checking its own claims: four
+definitions that are all exercised are cheaper than one that is imported.
+
+**The kiosk example is not the offline story.** No durable queue, no replay, no
+outbox. ADR 0006 retired `M07`'s offline queue as a host concern and a kiosk is
+exactly the medium that wants one, so this had to be decided rather than
+drifted into. What the example shows instead is the thing that makes an offline
+queue less necessary and is genuinely the library's: the draft is a row, the
+session is memory, and killing the session mid-fill costs the respondent
+nothing. An example that implemented a queue would teach a reader that the
+library expects one.
+
+**No example stamps.** `:timestamped` needs a timestamp authority, and the
+reservation named the three ways an example could reach for one: a real
+authority puts a network call in the build; a committed token needs a pinned
+clock, a local CA and a frozen fixture corpus living inside the one directory
+this repository says may be deleted; a stub teaches how to write a stub. None of
+those is worth what it costs, and the rung's runnable proof already exists
+somewhere better — `eh_surveys_tsa`'s suite reads a token back out of PostgreSQL
+and verifies it at its own `genTime`, and `spikes/m29-rfc-3161` is kept runnable
+for exactly this reason. `examples/headless` says where instead, in the place a
+reader looks for it.
+
+The cost is real and is recorded rather than argued away: a reader who wants to
+see how a host wires `:timestamp_client` finds a sentence, not a file. If `M32`
+finds itself writing the same three lines twice, ADR 0031 §5 says what that is
+evidence for.
+
+### The ones the reservation did not name
+
+**What "executed in CI" means, decided before any code.** Three readings were
+available and all three prove the wrong thing: a suite proves the code a suite
+calls, a smoke run proves a process started, an assertion on stdout proves a
+string was printed. So the command is `mix demo`, the demo checks its own claims
+and exits non-zero when one does not hold, and `scripts/examples.sh` runs the
+literal string each README tells a reader to type.
+
+**The demo counts its checks and the gate reads the count.** `ok - <n> checks`
+on the last line, with the floors in the script. This is `M29`'s trap 57 and
+`M30`'s trap 79 in a third costume: a check that quietly stopped comparing
+anything is indistinguishable from a passing one unless something counts. All
+four floors were confirmed to bite by raising one and watching the gate go red.
+
+**The marker line is ASCII, and the criterion moved.** The Definition of done
+above says `ok — <n> checks`, with an em-dash. `LANG` unset makes Erlang's IO
+escape anything outside latin1, so `IO.puts` printed `ok \x{2014} 13 checks` on
+a developer's machine and `ok — 13 checks` on a runner — a gate whose grep
+depends on the reader's locale. The marker is `ok - <n> checks`, every example
+prints ASCII only, and each example's suite has a test asserting it. This is the
+one criterion the work wanted changed, and it is named here rather than quietly
+rewritten.
+
+**Credo, Dialyzer and coverage are not gates on an example.** Argued in ADR 0032
+and in "How an example is run" above. `mix format --check-formatted` and `mix
+compile --warnings-as-errors` are, because an example that compiles with a
+warning is an example teaching the warning.
+
+**`examples/plain` carries the HTML renderer, and ADR 0016's estimate holds.**
+"About twenty lines in an example" had been an assertion nobody could check
+since `M23` was retired. It is twenty-four lines, `test/plain_test.exs` counts
+them against a ceiling of twenty-eight, and `README.md` says "about twenty" and
+points at the test rather than repeating a number no gate pins.
+
+**`examples/kiosk` needs a database and `examples/plain` needs nothing, and the
+gradient is the teaching.** Two of the four need PostgreSQL. That is not a
+compromise: a host has a database, and an example that hand-rolled an in-memory
+store would spend three hundred lines teaching a reader to hand-roll an
+in-memory store. The first two examples need nothing at all, which is the
+zero-dependency claim made physical, and they are first for that reason.
+
+### The defect an example found, which is the first thing an example has been for
+
+`EhSurveys.Web.Router`'s own documentation showed a host mounting it with
+`Plug.Router`'s `forward/2`, and said a plain `Plug.Router` application mounts it
+the same way. It does not: `forward/2` calls the target's `init/1` at **compile
+time** and stores the result in a module attribute, and
+`EhSurveys.Web.Options.validate!/1` put an anonymous function in it for
+`:context`. The documented four-line mount raised at compile time, with a
+message about `@plug_forward_opts` rather than about an option.
+
+Ninety-five tests missed it because every one of them mounts the way a test
+mounts — `Router.call(conn, Router.init(opts))` — which never touches the
+compile-time path a host uses. The fix is one capture: `&Function.identity/1`
+is the same function and is escapable. `packages/eh_surveys_web/test/mount_test.exs`
+is a compile-time assertion before it is a test, confirmed to bite by putting
+the anonymous function back.
+
+This is the only change to `packages/` in the milestone, and it is the evidence
+that "the suite proves the router; only a host proves the mount" is a real
+distinction rather than a slogan.
+
+### What `/code-review high` and CodeRabbit changed
+
+**`/code-review high` found five, and the two that mattered were gates that did
+not bite.** `KioskWeb.FillLive` called `String.to_existing_atom/1` on a value the
+client sends, which **raises** rather than refusing — a stale page kept open
+across a deploy would have killed the view mid-fill. It is three mapped strings
+and a refusal now, with two tests, and the statement clause gained the error
+line it was missing (which is how the first of those tests failed at first).
+`scripts/examples.sh` enumerated with `git ls-files`, so a package file naming
+an example passed as long as it had not been committed — which is exactly the
+moment the gate exists for; confirmed by writing that file and watching it
+report all green. Three smaller ones: a comment claiming the session's idle
+timeout was shortened for the demo when it is five minutes and the demo never
+touches it; a check asserting the registry's contents by equality against
+process-global state; and a README pinning the renderer at twenty-four lines
+while the test allows twenty-eight.
+
+**And CI found the one neither review could.** Both reviews read a diff; only
+the repository knows what a fresh clone looks like. `scripts/examples.sh`
+matched `path: *"` against every `mix.exs`, which also matches
+**`plt_local_path: "priv/plts"`** — the key is a suffix of it — and then
+resolved each match with `cd`, so a path that does not exist was
+indistinguishable from one outside the tree. `priv/plts` exists the moment
+dialyzer has run once and does not exist on a fresh clone, so the gate passed
+locally and failed on the runner, having spent its entire life checking the
+dialyzer's PLT directory rather than a dependency. The rule is now exact — a
+path dependency is `../<name>` and `packages/<name>/mix.exs` is there — and it
+needs nothing to exist in order to be checked. Confirmed by moving every
+`priv/plts` aside and running it. This is trap 66 happening inside a gate whose
+whole job is to be unfoolable, which is why criterion 8 requires CI and not a
+local run.
+
+**CodeRabbit found eight, seven were real and one was arithmetic.** The two that
+matter are in `priv/static/pad.js`, the one file CI does not execute, which is
+the only place a reviewer could have found them: `setPointerCapture` keeps
+delivering `pointermove` after a finger leaves the canvas, so a signature drawn
+off the edge produced a coordinate outside `0..1` and `canon-v1` §6.7.1 refuses
+the **whole** capture — a respondent told their signature is invalid because
+they signed too near the border. It clamps now. And the hook registered a
+`resize` listener on `window` and never removed it, leaking one per screen on a
+device that is never reloaded; it has a `destroyed/0`.
+
+Both examples interpolated a caller-supplied schema name into DDL without
+checking it. Nobody passes a hostile prefix to an example, which is precisely
+why it was worth fixing: `EhSurveys.Migration` validates the `:prefix` it is
+given, and an example that skipped the check teaches the habit rather than the
+rule. A test asserted `html =~ "No pressure…" or html =~ "no pressure"`, which
+passes on either half. Two documentation claims were wrong in the way this
+project keeps finding them wrong — the kiosk router's moduledoc promised a
+health-check route it does not have, and `branching`'s said the delta carries
+one answer when it carries two — and one doc reference named `version_two/0` for
+a function of arity one.
+
+The eighth is refused in writing: it said `Branching.run/0` returns 22 checks so
+a floor of 23 cannot hold. The demo prints `ok - 23 checks` and the test passes.
+Nothing changed.
+
+## Verification
+
+Local, on `15ef463`:
+
+- **the four examples**, run by `scripts/examples.sh` the way a reader runs
+  them: `plain` 13 checks and 10 tests, `branching` 23 checks and 10 tests,
+  `headless` 26 checks and 14 tests, `kiosk` 26 checks and 28 tests. Every demo
+  is the literal `mix demo` its README prints, and every one of them exits
+  non-zero when a check does not hold.
+- **all four examples green against PostgreSQL 16 and 18.** CI runs them on 16;
+  18 was run by hand, because the examples are the first thing in this
+  repository whose CI job is single-version.
+- **the layering gate bites**, confirmed six ways: a path dependency on an
+  example in a package's `mix.exs`, one naming a sibling that is not there, a
+  package source naming an example's module (tracked *and* untracked), a
+  `package:` key under `examples/`, and a floor raised above what a demo makes.
+  It was also run with every `priv/plts` moved aside, which is what a fresh
+  clone looks like and is what CI caught the gate on.
+- core: 321 doctests, 4 properties, 1484 tests, Dialyzer clean, credo clean,
+  zero runtime dependencies.
+- `eh_surveys_web`: 8 doctests and **98** tests — three more than `M30`'s 95,
+  all of them `mount_test.exs`. Dialyzer clean.
+- `eh_surveys_postgres`: 3 doctests and 177 tests on PostgreSQL 16 **and** 18.
+- `eh_surveys_tsa`: 182 tests, offline, no hex dependency.
+- `core-only.sh`, `conformance.sh`, `tsa.sh`, `web.sh`, `postgres.sh`,
+  `vector-coverage.py --check` and scheme-only `neutrality.sh`: green.
+- no `TODO` or `FIXME` in shipped code; every public function documented, in the
+  examples too.
+
+In CI: **eleven of twelve jobs green, and `neutrality` red.** It is red for the
+reason it has been red since the job was written, and it is not a defect in this
+milestone or in the script: the `NEUTRALITY_DENYLIST` secret in the repository
+is empty, and the gate fails rather than passing on the identifier-scheme check
+alone — `CLAUDE.md`'s "a gate protecting a public repository does not pass by
+default". The fix is `gh secret set NEUTRALITY_DENYLIST`, and it is nothing in
+this tree. Recorded here rather than omitted, because `M29` was closed reporting
+every gate green while `main` was red on four jobs.
+
+**The proof proper.** `M29` verified a token at its own `genTime` and refused it
+by a wall clock; `M30` read one back out of PostgreSQL. This milestone's bar is
+different in kind and was written down before the code: **the example runs, and
+the command that runs it is the command the document tells a stranger to type.**
+`scripts/examples.sh` executes that string, reads the count of checks the demo
+made against a floor kept outside the demo, and then runs the suite. The
+sharpest single assertion under it is `examples/kiosk`: the session is killed
+mid-fill, the same device attaches again, and the respondent is at the question
+they were at — with the counterfactual beside it in `test/kiosk_test.exs`, where
+the same fill driven through `EhSurveys.Runner` in memory leaves no row for
+anything to come back to. A resume that would have worked anyway is not evidence
+about where the draft lives.
