@@ -98,12 +98,91 @@ records; the other three examples; a gate that renders a page, which
 
 ## Definition of done
 
-To be written when the work starts.
+Written before any of the work, in a commit touching this file alone —
+`IMPLEMENTATION.md` already carries `→ current` here.
 
-Whatever else it contains: the two examples are opened in a browser, in both
-colour schemes, and the kiosk is seen — not inferred — to be legible in each.
-Nothing in this repository renders a page, so a criterion satisfied by reading
-the CSS would be satisfied by CSS that does not work.
+The sentence this file already committed to is the first of them.
+
+**1. It is seen, not inferred.** The kiosk's fill screen is opened in a browser
+in **both** colour schemes and read. Nothing in this repository renders a page —
+`docs/adr/0016` refused to put a browser in CI and that is not reopened — so a
+criterion satisfied by reading the CSS would be satisfied equally by CSS that
+does not work. The closing commit says what was looked at and in which scheme.
+
+**2. Dark mode works rather than being declared.** Checked with
+`prefers-color-scheme: dark` actually emulated, not by finding the media query
+in the file. Both the page background and every control — inputs, the buttons,
+the signature `canvas` — legible, because the kiosk's controls currently have no
+colours of their own and would otherwise inherit a light-mode default onto a
+dark ground.
+
+**3. The tablet shape survives, and it is measured.** The base font stays at
+**18px** — the studio is 16px and this difference is the medium, not an
+oversight. One question per screen. The submit control is at least 44px tall,
+read from the rendered page with `getBoundingClientRect`, not from the padding
+in the stylesheet.
+
+**4. No shared file, and neither example names the other in code.** Afterwards
+as before: `examples/kiosk` refers to nothing under `examples/studio` outside
+prose, and `scripts/examples.sh` still runs all five independently. What crosses
+between them is text, pasted.
+
+**5. Only what the kiosk renders is styled.** Its markup vocabulary is twelve
+things — `p`, `.hint`, `.error`, `h1`, `h2`, `section`, `fieldset`, `legend`,
+`button`, `input`, `code`, `canvas` — read from
+`examples/kiosk/lib/kiosk_web/fill_live.ex` on 2026-09-11. The studio's rules
+for tables, `ol.ranking`, `select`, `textarea`, `svg` and `a` are **not**
+copied: dead CSS in a file whose whole point is that a host writes its own look
+would be the opposite of the lesson. If the number has changed by the time the
+work starts, the inventory is what is wrong, not this criterion.
+
+**6. Whatever stays different is stated.** This milestone exists because an
+unstated choice and an unfinished job look identical from outside. So anything
+the kiosk deliberately keeps — its own sizing, a control the studio styles and
+it does not — is named in `examples/kiosk/lib/kiosk_web/layouts.ex`'s moduledoc
+or in its README, in one sentence. A second reader opening both at once should
+find the answer written down rather than have to ask again.
+
+**7. Nothing it demonstrates moves.** `mix demo` still makes 26 checks against a
+floor of 26, the three test files still pass, and no screen gains or loses a
+claim. A check count that changes means something other than CSS changed.
+
+**8. All gates green, locally and in CI**: `mix gates` in every package, then
+`neutrality.sh`, `core-only.sh`, `conformance.sh`, `tsa.sh`, `examples.sh`,
+`guides.sh`, `docs.sh`, `adopt.sh`, `vector-coverage.py --check` and
+`adr-index.py --check`; then `gh run list` and `gh run view <id> --json jobs`,
+read job by job. `examples.sh` starts the kiosk's endpoint on 4041, so a server
+left running from `.claude/launch.json` makes it fail with `:eaddrinuse` —
+`M38`'s closing note and traps 108 and 109.
+
+**9. `/code-review` over the changes, then CodeRabbit over the same range**,
+every finding fixed or answered in writing under "Decisions taken".
+
+**10. No ADR is expected.** `docs/adr/0032` already settles what an example may
+cost and `docs/design.md` §4 already says the look is the host's. If the work
+finds itself arguing with either — a shared stylesheet starts looking necessary,
+say — that is an ADR and a correction, not a note here, and settled constraint 1
+says the answer is no.
+
+**11. `M43` is marked done here and in `IMPLEMENTATION.md`, and the pointer
+moves.** The candidates are `M42`, which must not be started before its shape is
+agreed, and the four assurance levels in `examples/studio`, which have no id and
+no criteria. Naming the successor is part of closing this milestone.
+
+## What these criteria deliberately do not require
+
+**A redesign.** Settled constraint 2. The kiosk asks one question per screen at
+tablet size and that is what it is for; a kiosk that renders like a desktop tool
+would demonstrate less than it does now.
+
+**Parity with the studio.** The goal is a kiosk that looks finished, not a kiosk
+that looks like the studio. Two examples rendering identically would suggest the
+library ships a look, which `docs/design.md` §4 spends a sentence refusing.
+
+**A gate.** Nothing here can be checked without rendering a page, and
+`docs/adr/0016` declined that. This is the one milestone in the queue whose
+evidence is a person looking, which is why criterion 1 asks the closing commit
+to say what was looked at — the record is the only artifact.
 
 ## Decisions taken
 
