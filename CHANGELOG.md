@@ -6,10 +6,11 @@ project's own terms — and not a `git log`, which says what changed without
 saying what it changes for you.
 
 **The four packages are versioned together.** `eh_surveys`,
-`eh_surveys_postgres`, `eh_surveys_web` and `eh_surveys_tsa` share one
-specification, one vector corpus and one CI run, and a combination in which one
-of them is older than the others is a combination nothing here tests. So there
-is one version number, one entry per release, and this one file.
+`eh_surveys_postgres`, `eh_surveys_web` and `eh_surveys_tsa` share the two
+frozen specifications, one vector corpus and one CI run, and a combination in
+which one of them is older than the others is a combination nothing here
+tests. So there is one version number, one entry per release, and this one
+file.
 
 Two things this project does that a changelog cannot soften, and that belong at
 the top rather than in an entry:
@@ -22,9 +23,17 @@ the top rather than in an entry:
   release will touch one. Schema changes to those tables are additive, with
   nullable columns and a stated meaning for absence.
 
-## Unreleased
+## 0.1.0 — not published yet
 
-The first release. Nothing is on hex yet, and `README.md` says so.
+The first release, when somebody publishes it. Nothing is on hex, `README.md`
+says so, and `CONTRIBUTING.md` has the command and what it does that cannot be
+undone.
+
+The version carries no `-dev`, deliberately and not as a claim that a release
+exists: a `~>` requirement does not match a pre-release, so three packages
+declaring `{:eh_surveys, "~> 0.1"}` beside a published `0.1.0-dev` would be
+three packages a consumer cannot resolve. `scripts/adopt.sh` checks the
+requirement against the version rather than leaving it to be discovered.
 
 The library is complete through the free assurance levels — `:plain`,
 `:sealed` and `:signed` — with `:timestamped` in its own optional package and

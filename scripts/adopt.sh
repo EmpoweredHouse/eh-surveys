@@ -24,8 +24,32 @@ root=$(pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-version="0.1.0-dev"
 optional="eh_surveys_postgres eh_surveys_web eh_surveys_tsa"
+
+# The version is read out of each package's own `mix.exs` rather than written
+# here — a literal would break the first time somebody drops `-dev` in
+# preparation for publishing, which is precisely when this gate is meant to run.
+#
+# And "the four are versioned together" is a **decision** (`M34`), so it is
+# asserted rather than assumed. Reading the core's version and using it to name
+# every tarball, which is what this did first, fails on a diverged version with
+# `mv: rename ...: No such file or directory` and nothing about versions in it.
+version_of() {
+  grep -oE '(@version|version:) "[^"]+"' "packages/$1/mix.exs" | head -1 | cut -d'"' -f2
+}
+
+version=$(version_of eh_surveys)
+
+for package in $optional; do
+  theirs=$(version_of "$package")
+  if [ "$theirs" != "$version" ]; then
+    printf 'ADOPT: %s is %s and eh_surveys is %s.\n' "$package" "$theirs" "$version"
+    printf 'ADOPT:   The four packages are versioned together — one specification,\n'
+    printf 'ADOPT:   one corpus, one CI run — and a combination where one is older\n'
+    printf 'ADOPT:   than the others is one nothing here tests. CHANGELOG.md says so.\n'
+    exit 1
+  fi
+done
 
 say() { printf 'ADOPT: %s\n' "$1"; }
 
@@ -76,7 +100,31 @@ for package in $optional; do
     exit 1
   fi
 done
-say "every optional package requires the core by version."
+
+# And the requirement has to **match** the version that would be published,
+# which is a different question from being present. `~> 0.1` does not match
+# `0.1.0-dev`: a `~>` requirement excludes pre-releases, so publishing today
+# would put `eh_surveys 0.1.0-dev` on hex beside three packages that cannot
+# resolve it. Nothing else here can see that — the consumer projects below
+# resolve the core by path, so the requirement string is never matched against
+# a version by anything but this.
+for package in $optional; do
+  requirement=$(grep -oE '^ +eh_surveys ~> [^ ]+' "$work/$package.build" | head -1 |
+    sed -E 's/.*~> //')
+
+  elixir -e "
+    unless Version.match?(\"$version\", \"~> $requirement\") do
+      IO.puts(:stderr, \"$package requires ~> $requirement and the core is $version\")
+      System.halt(1)
+    end
+  " || {
+    say "$package: its requirement on the core does not match the core's version."
+    say "  requires ~> $requirement, and eh_surveys is $version."
+    say "  A consumer's mix deps.get would find nothing that satisfies it."
+    exit 1
+  }
+done
+say "every optional package requires the core by a version the core satisfies ($version)."
 
 # ---------------------------------------------------------------------------
 # 3. Unpack, and check the licence travelled.

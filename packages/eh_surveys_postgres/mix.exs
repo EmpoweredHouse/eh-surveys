@@ -4,7 +4,7 @@ defmodule EhSurveysPostgres.MixProject do
   def project do
     [
       app: :eh_surveys_postgres,
-      version: "0.1.0-dev",
+      version: "0.1.0",
       elixir: "~> 1.16",
       elixirc_options: [warnings_as_errors: true],
       deps: deps(),

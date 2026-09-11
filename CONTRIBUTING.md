@@ -127,10 +127,13 @@ Apache-2.0. By contributing you agree your contribution is licensed under it.
 
 ## Publishing
 
-One command, and it is not a gate:
+Four packages, published together, and none of it is a gate. The core first,
+because the other three declare a requirement on it:
 
 ```bash
-cd packages/eh_surveys && EH_SURVEYS_PUBLISH=1 mix hex.publish
+for package in eh_surveys eh_surveys_postgres eh_surveys_web eh_surveys_tsa; do
+  (cd "packages/$package" && EH_SURVEYS_PUBLISH=1 mix hex.publish)
+done
 ```
 
 `EH_SURVEYS_PUBLISH` is what makes the optional packages declare a version
