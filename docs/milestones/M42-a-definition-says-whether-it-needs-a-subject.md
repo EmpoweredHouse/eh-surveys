@@ -1,6 +1,6 @@
 # M42 — A definition says whether it needs a subject, or refuses one
 
-Phase: 3 · Estimate: unknown · Status: todo · Depends on: M08, M18, and M21
+Phase: 3 · Estimate: unknown · Status: in-progress · Depends on: M08, M18, and M21
 for the rule it extends
 
 > This file is a **reservation**, not a work order: a goal, the constraints that

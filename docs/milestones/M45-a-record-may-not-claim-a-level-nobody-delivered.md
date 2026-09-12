@@ -1,6 +1,6 @@
 # M45 — A record may not claim a level nobody delivered
 
-Phase: 3 · Estimate: 1d · Status: in-progress · Depends on: M08 for the ladder, M21 for
+Phase: 3 · Estimate: 1d · Status: done · Depends on: M08 for the ladder, M21 for
 the signed tier, M44 for the demonstration
 
 > `M44` raised this and deliberately did not take it, because every honest
@@ -209,4 +209,56 @@ written with.
 
 ## Decisions taken
 
-None yet.
+**Criterion 3 could not be met, and the reason is the milestone succeeding.**
+It asked that a record already sealed at `:qualified` still load and verify,
+"by a route that does not publish". There is no such route, and after this
+change there is no route at all: `EhSurveys.Draft.new/1` refuses a definition
+whose status is not `:published`, `freeze/2` is private, and publication now
+refuses the level. The state is unreachable by construction.
+
+Three things were tried before accepting that. `Fixtures.record/2` needs a
+published definition and got `"must be published before it can be filled"`. The
+frozen corpus was checked for a vector at that level — there is none. And a
+real record *was* produced, by turning the refusal off for one run and
+capturing its canonical bytes, which then could not be loaded back because
+`Submission.load/1` takes a stored **row** rather than a payload, and freezing a
+whole row as a golden file is a second corpus nobody asked for.
+
+So the criterion is recorded as unmeetable rather than quietly satisfied by
+something weaker wearing its name. What is asserted instead is what it was
+protecting: the refusal lives in `publish/2`, `EhSurveys.Submission` and
+`EhSurveys.Integrity` are untouched, the frozen corpus passes unchanged, and a
+record at the highest level this library **does** produce still seals and
+verifies.
+
+**Criterion 5: the key stays.** `:qualified_signer` still describes what the
+level would need if somebody built one, so it is a seam publication declines to
+cross rather than a switch. `EhSurveys.Config`'s moduledoc — which explains at
+length why it checks nothing there — now carries the other half, so the two
+documents do not disagree about the same key.
+
+**`/code-review high` found the fix wearing the defect's own shape.**
+`produced?/1` was written as `level != :qualified`, which would have granted
+every rung added later without anybody deciding to — exactly as `:qualified`
+published because nothing had to opt it in. It is an allow-list now, the way
+`EhSurveys.Access` refuses an action it does not know (trap 54), and three
+tests pin the direction, the distinction from `free?/1`, and that an unknown
+term raises rather than answering `true`.
+
+**CodeRabbit found nothing**, over `1857a95..1f7690a`, and the run is recorded
+as `review_completed` rather than by its finding count — `M44` closed with a
+qualifier because three runs had died in transport, and a transport error
+reports zero findings exactly as a clean review does.
+
+**`M44` keeps its text.** Its demonstration — `:qualified` publishing and
+sealing a record — is superseded rather than wrong: it was true when written
+and is why this milestone exists. A closed record keeps its text, the way
+`docs/adr/0021` and `0027` keep sentences `docs/design.md` §1.1 has since
+corrected. The supersession is here, and `examples/studio` now shows the
+refusal holding against a configured signer.
+
+## What the next milestone inherits
+
+`M42` is the last reservation, and its shape has to be agreed before any of its
+code — the same way this one's was, and for the same reason: it is an argument
+rather than an oversight.
