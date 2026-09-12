@@ -51,6 +51,7 @@ id: `M35` is a phase-3 milestone and is listed among them.
 | `M40` | A definition can be read back, because two documents say it already can | 3 | 1d | done | |
 | `M41` | A respondent can go back, which `flow-v1` already assumes they can | 3 | 2d | done | |
 | `M42` | A definition says whether it needs a subject, or refuses one | 3 | ? | todo | |
+| `M45` | A record may not claim a level nobody delivered | 3 | ? | todo | |
 | `M21` | The signed tier and the category gate | 4 | 3d | done | |
 | `M22` | Evidence bundle | 4 | 3d | done | |
 | ~~`M23`~~ | ~~HTML render from the record~~ — the projection is data, `M22`; the markup is an example, `M31` | — | — | **retired, ADR 0016** | |

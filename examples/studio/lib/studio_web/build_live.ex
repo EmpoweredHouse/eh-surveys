@@ -23,13 +23,28 @@ defmodule StudioWeb.BuildLive do
   @doc false
   @impl Phoenix.LiveView
   def mount(_params, _session, socket) do
-    {:ok, assign(reset(socket), refusal: nil)}
+    {:ok, assign(reset(socket), refusal: nil, assurance: "signed")}
   end
 
   @doc false
   @impl Phoenix.LiveView
+  # `phx-value-level` and not `phx-value-value`: LiveView overwrites the `value`
+  # key of the payload with the element's own, so on a `<button>` that name is
+  # always the empty string. Trap 110, and `examples/kiosk` shipped it for two
+  # milestones.
+  def handle_event("level", %{"level" => level}, socket) do
+    if Studio.Catalogue.level?(level) do
+      {:noreply, assign(socket, assurance: level, refusal: nil)}
+    else
+      {:noreply, assign(socket, refusal: %{"error" => "not a level", "given" => level})}
+    end
+  end
+
   def handle_event("create", _params, socket) do
-    body = Map.put(Studio.Catalogue.create(), "version", socket.assigns.next)
+    body =
+      socket.assigns.assurance
+      |> Studio.Catalogue.create()
+      |> Map.put("version", socket.assigns.next)
 
     case Studio.Client.post("/definitions", body) do
       {201, created} ->
@@ -105,6 +120,8 @@ defmodule StudioWeb.BuildLive do
   @doc false
   @impl Phoenix.LiveView
   def render(assigns) do
+    assigns = assign(assigns, :profile, profile(assigns.assurance))
+
     ~H"""
     <main>
       <h1>Studio</h1>
@@ -181,14 +198,59 @@ defmodule StudioWeb.BuildLive do
       </fieldset>
 
       <fieldset>
+        <legend>Assurance level</legend>
+        <p class="hint">
+          Five rungs, and the form's own promises move with them. What each costs is
+          <code>EhSurveys.Assurance.cost_profile/1</code> — read from the library rather
+          than listed here, because a second copy of <code>docs/design.md</code> §1 is a
+          copy that drifts.
+        </p>
+
+        <p class="actions">
+          <button :for={{level, _profile} <- Studio.Catalogue.levels()} phx-click="level" phx-value-level={level} disabled={level == @assurance}>
+            {level}
+          </button>
+        </p>
+
+        <p class="hint">
+          <strong>{@assurance}</strong> — external service:
+          <code>{inspect(@profile.external_service)}</code>, per document:
+          <code>{inspect(@profile.cost_per_document)}</code>, needs configured:
+          <code>{inspect(@profile.config_keys)}</code>.
+        </p>
+
+        <p :if={@profile.config_keys != []} class="warn">
+          Publishing at this level is refused until a host configures
+          {Enum.map_join(@profile.config_keys, ", ", &inspect/1)}. The studio configures
+          neither a timestamp client nor a qualified signer, so publishing here is a
+          refusal rather than a broken button.
+        </p>
+
+        <p :if={@assurance == "qualified"} class="warn">
+          And the refusal is the only thing standing there. <code>:qualified_signer</code>
+          names <strong>no behaviour</strong>, so any module at all satisfies it — after
+          which the definition publishes and every record seals
+          <strong>claiming <code>qualified</code></strong> with nothing qualified behind
+          it. <code>docs/design.md</code> §6 calls this "seam only"; it is an unattended
+          door rather than a locked one, and <code>mix demo</code> walks through it.
+        </p>
+
+        <p :if={@assurance in ["plain", "sealed"]} class="hint">
+          This form asks for a signature, and below <code>signed</code> a record cannot
+          prove one — so its <code>signature_required</code> drops to <code>none</code>
+          and the question stays. Lowering the level is not a setting, it is a different
+          promise.
+        </p>
+      </fieldset>
+
+      <fieldset>
         <legend>3. Publish it</legend>
         <p class="hint">
           Turns the draft into <strong>the version people answer</strong>. Three things
           happen: no fill can be opened against a draft, so until this runs the form
           does not exist for a respondent; the version is frozen from here on; and the
           library checks what the assurance level promises — this form is
-          <code>signed</code>, so it is refused unless it declares a signature nobody
-          can skip.
+          <code>{@assurance}</code>, and what that costs is above.
         </p>
         <button phx-click="publish" disabled={is_nil(@posted)}>Publish</button>
         <p :if={is_nil(@posted)} class="hint">Post something in step 1 first.</p>
@@ -209,6 +271,18 @@ defmodule StudioWeb.BuildLive do
       <p :if={@refusal} class="error">{inspect(@refusal)}</p>
     </main>
     """
+  end
+
+  # The library's own answer about a level, never this screen's opinion of it.
+  # Total rather than a match: `handle_event/3` refuses a level the catalogue
+  # does not know, and a `render/1` that could still raise would move the crash
+  # from the event to the draw, where it is harder to see and takes the page
+  # with it.
+  defp profile(assurance) do
+    case Enum.find(Studio.Catalogue.levels(), fn {level, _} -> level == assurance end) do
+      {_level, profile} -> profile
+      nil -> %{external_service: :unknown, cost_per_document: :unknown, config_keys: []}
+    end
   end
 
   # The round trip compares what a builder would edit: the questions and the

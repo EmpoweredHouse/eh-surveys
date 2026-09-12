@@ -101,6 +101,27 @@ A guard that splits a page is refused by name. And two warnings come back
 question unanswered and a form that cannot express a refusal either loses it or
 lies about it.
 
+**The whole assurance ladder, published for real.** `docs/design.md` §1
+describes five levels and this example used to publish at one of them. The
+builder now offers all five and reads what each costs from
+`EhSurveys.Assurance.cost_profile/1` rather than restating it. Three publish
+with nothing configured; `:timestamped` and `:qualified` are refused naming the
+key they want.
+
+And then `:qualified` **publishes**, given any module at all as its signer —
+because that key names no behaviour for the library to check, which
+`EhSurveys.Config` says outright rather than pretending. A record then seals
+claiming `qualified` with nothing qualified behind it, and `canon-v1` puts the
+level inside the signed bytes. `docs/design.md` §6's "No qualified seals in v1
+— seam only" is an unattended door rather than a locked one, and `mix demo`
+walks through it. Whether the library should stop that is `M45`, reserved and
+deliberately not taken here: an example does not change a package.
+
+Dropping the form to `:plain` moves its own promise too. `signature_required`
+is the definition saying a handwritten signature will be provable, and the
+library refuses that pair below `:signed` — so the body drops to `"none"` and
+the `signature` question stays. Lowering a level is not a setting.
+
 **Three roles in one application, and the refusals between them.** The author
 builds and reads nothing; the respondent fills and reads nothing back,
 including their own answers once sealed; a third party reads the record. The

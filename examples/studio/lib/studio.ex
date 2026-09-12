@@ -29,15 +29,20 @@ defmodule Studio do
   4. **Published, with a warning that does not block** — a terminal is
      reachable with `notes` unanswered, which is what `:required` without
      `:blocking` means and is deliberate.
-  5. **Filled**, all fifteen types, through `EhSurveys.Fill` exactly as
+  5. **All five assurance levels, published for real.** Three need nothing
+     configured, two are refused naming the key they want — and `:qualified`,
+     given any module at all, **publishes**, because that key names no
+     behaviour for this library to check. A record then seals claiming a level
+     nothing delivered, which is what `docs/design.md` §6 means by "seam only".
+  6. **Filled**, all fifteen types, through `EhSurveys.Fill` exactly as
      `StudioWeb.FillLive` does.
-  6. **Sealed and verified**, and then **mutated and verified again**, because
+  7. **Sealed and verified**, and then **mutated and verified again**, because
      `:ok` from a verifier that checks nothing looks identical.
-  7. **The signature redrawn** at two sizes, neither of them the one it was
+  8. **The signature redrawn** at two sizes, neither of them the one it was
      captured at.
-  8. **Two refusals**: the author cannot read the record back, and the
+  9. **Two refusals**: the author cannot read the record back, and the
      respondent cannot author.
-  9. **A timestamp**, or the refusal that stands in for one when no authority
+  10. **A timestamp**, or the refusal that stands in for one when no authority
      is configured. Never a skip.
   """
 
@@ -55,6 +60,7 @@ defmodule Studio do
     |> refuse_unsigned()
     |> author()
     |> publish()
+    |> ladder()
     |> fill()
     |> read_back()
     |> refusals()
@@ -141,9 +147,167 @@ defmodule Studio do
     )
   end
 
+  # ── the ladder ─────────────────────────────────────────────────────────────
+  #
+  # `docs/design.md` §1 describes five levels and this example published at one
+  # of them. What a reader cannot see from a single rung is the two things that
+  # make it a ladder: a level can demand configuration, and a form's own
+  # promises constrain which rungs it can stand on.
+  defp ladder(checks) do
+    say("\n4. The five assurance levels, each published for real.")
+
+    results =
+      for {level, _profile} <- Studio.Catalogue.levels(), into: %{} do
+        slug = "ladder_#{level}"
+        body = Map.put(Studio.Catalogue.create(level), "slug", slug)
+
+        {201, _draft} = Studio.Client.post("/definitions", body)
+        {status, answered} = Studio.Client.post("/definitions/#{slug}/1/publish", %{})
+
+        say("  #{String.pad_trailing(level, 12)} #{status}")
+        {level, {status, answered}}
+      end
+
+    free = for l <- ~w(plain sealed signed), do: elem(Map.fetch!(results, l), 0)
+    {_, timestamped} = Map.fetch!(results, "timestamped")
+    {_, qualified} = Map.fetch!(results, "qualified")
+
+    checks
+    |> check("three levels publish with nothing configured", free, [200, 200, 200])
+    |> check(
+      ":timestamped is refused, and the refusal names the key it wants",
+      inspect(timestamped["errors"]) =~ "timestamp_client",
+      true
+    )
+    |> check(
+      ":qualified is refused the same way, naming its own key",
+      inspect(qualified["errors"]) =~ "qualified_signer",
+      true
+    )
+    |> plain_warns(Map.fetch!(results, "plain"))
+    |> qualified_publishes()
+  end
+
+  # Criterion 5. `:plain` stores an answer and proves nothing about it, and
+  # this form asks somebody to consent and to sign — so publication says so.
+  # A screen that swallowed the warning would hide the one thing a reader
+  # choosing `:plain` most needs to read.
+  defp plain_warns(checks, {200, answered}) do
+    warnings = answered["warnings"] || []
+    text = inspect(warnings)
+
+    say("  plain warns: #{length(warnings)}")
+
+    checks
+    |> check("publishing at :plain warns rather than refusing", length(warnings) > 0, true)
+    |> check(
+      "and the warning names the questions that asked for consent and a signature",
+      text =~ "consent" and text =~ "signature",
+      true
+    )
+  end
+
+  # The rung this library cannot climb, and it does **not** stop you.
+  #
+  # `:qualified_signer` names no behaviour — `EhSurveys.Config` says so rather
+  # than pretending — so any module at all satisfies it and the definition
+  # publishes. Nothing then produces a qualified signature, and `canon-v1`
+  # §6.2 puts the level inside the payload "so that a record states its own
+  # level". The record therefore **claims** what nothing delivered.
+  #
+  # `docs/design.md` §6's "No qualified seals in v1 — seam only" is that, and
+  # it is an unattended door rather than a locked one. The studio configures no
+  # signer of its own; this check constructs one and says what it is.
+  defp qualified_publishes(checks) do
+    say("  and with a signer configured, :qualified publishes:")
+
+    opts =
+      Studio.Options.for(Studio.Access.author())
+      |> Keyword.put(
+        :config,
+        EhSurveys.Config.resolve(access: Studio.Access, qualified_signer: __MODULE__)
+      )
+
+    slug = "qualified_seam"
+
+    {:ok, _draft} = EhSurveys.Authoring.create_definition(seam_body(slug), opts)
+    {:ok, published, _warnings} = EhSurveys.Authoring.publish_definition(slug, 1, opts)
+
+    say("  published #{slug} at #{published.assurance} with #{inspect(__MODULE__)} as the signer")
+
+    # Two questions rather than fifteen: what is being shown is the level a
+    # record claims, and the fifteen are step 5's business.
+    id = Studio.Ids.mint()
+    record_id = Studio.Ids.mint()
+    fill_opts = Keyword.put(opts, :context, Studio.Access.respondent(@subject))
+
+    {:ok, _descriptor} =
+      EhSurveys.Fill.open(slug, Keyword.merge(fill_opts, id: id, ttl: {:hours, 1}))
+
+    {:ok, _} = EhSurveys.Fill.answer(id, "agree", "true", fill_opts)
+    {:ok, ink} = Studio.Pad.capture(strokes())
+    {:ok, _} = EhSurveys.Fill.sign(id, "sign", ink, fill_opts)
+
+    {:ok, record} =
+      EhSurveys.Fill.complete(
+        id,
+        fill_opts |> Keyword.put(:id, record_id) |> Keyword.put(:signer_role, "subject")
+      )
+
+    say("  sealed #{Submission.digest(record)} claiming #{Submission.assurance(record)}")
+
+    checks
+    |> check(
+      "a module that implements nothing satisfies :qualified_signer",
+      published.assurance,
+      :qualified
+    )
+    |> check(
+      "because the key names no behaviour for this library to check",
+      EhSurveys.Config.contract(:qualified_signer),
+      :none
+    )
+    |> check(
+      "so a record seals claiming :qualified, with nothing qualified behind it",
+      Submission.assurance(record),
+      :qualified
+    )
+    |> check(
+      "and the claim is inside the signed bytes, not beside them",
+      Submission.bytes(record) =~ "qualified",
+      true
+    )
+  end
+
+  # The smallest definition that reaches a signature: consent, sign, done.
+  defp seam_body(slug) do
+    %{
+      "slug" => slug,
+      "kind" => "consent",
+      "assurance" => "qualified",
+      "signature_required" => "handwritten",
+      "validity" => 180,
+      "retention" => 8,
+      "entry" => "agree",
+      "questions" => [
+        %{
+          "key" => "agree",
+          "label" => "Do you agree?",
+          "type" => "consent",
+          "gate" => "blocking"
+        },
+        %{"key" => "sign", "label" => "Sign here.", "type" => "signature", "gate" => "blocking"}
+      ],
+      "edges" => %{
+        "agree" => [%{"target" => %{"node" => "sign"}}],
+        "sign" => [%{"target" => %{"terminal" => "recorded"}}]
+      }
+    }
+  end
+
   # ── 5 and 6 ────────────────────────────────────────────────────────────────
   defp fill(checks) do
-    say("\n4. Filled, all fifteen types, the way the LiveView fills it.")
+    say("\n5. Filled, all fifteen types, the way the LiveView fills it.")
 
     id = Studio.Ids.mint()
     opts = respondent_opts(id)
@@ -217,7 +381,7 @@ defmodule Studio do
 
   # ── 6, 7 ───────────────────────────────────────────────────────────────────
   defp read_back(checks) do
-    say("\n5. Read back by a third party, verified, then mutated and verified again.")
+    say("\n6. Read back by a third party, verified, then mutated and verified again.")
 
     id = Process.get(:studio_record_id)
     reference = Process.get(:studio_reference)
@@ -266,7 +430,7 @@ defmodule Studio do
 
   # ── 8 ──────────────────────────────────────────────────────────────────────
   defp refusals(checks) do
-    say("\n6. Two refusals, and both are the point rather than the leftovers.")
+    say("\n7. Two refusals, and both are the point rather than the leftovers.")
 
     id = Process.get(:studio_record_id)
 
@@ -317,7 +481,7 @@ defmodule Studio do
 
   # ── 9 ──────────────────────────────────────────────────────────────────────
   defp timestamp(checks) do
-    say("\n7. A timestamp, or the refusal that stands in for one.")
+    say("\n8. A timestamp, or the refusal that stands in for one.")
 
     case Studio.Timestamps.configured?() do
       false ->

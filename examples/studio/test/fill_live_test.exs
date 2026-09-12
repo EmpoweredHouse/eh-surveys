@@ -277,6 +277,30 @@ defmodule StudioWeb.FillLiveTest do
     refute html =~ "You are looking at a page you have already answered"
   end
 
+  # `M44`. The assurance level reaches `Studio.Catalogue` from a
+  # `phx-value-level`, which means from a browser — so a page a deploy old, or
+  # anything typed into a console, must be refused rather than raise.
+  # `String.to_existing_atom/1` on it raised `ArgumentError` until
+  # `/code-review` caught it, which is trap 90 and the warning this example
+  # already carries in `StudioWeb.FillLive`.
+  test "a level the catalogue does not know is refused rather than raising" do
+    refute Studio.Catalogue.level?("nonsense_level")
+    assert Studio.Catalogue.level?("qualified")
+
+    # The body still builds, and promises nothing it cannot keep.
+    assert Studio.Catalogue.create("nonsense_level")["signature_required"] == "none"
+  end
+
+  test "the levels come from the library, with what each one costs" do
+    levels = Studio.Catalogue.levels()
+
+    assert Enum.map(levels, &elem(&1, 0)) ==
+             Enum.map(EhSurveys.Assurance.levels(), &Atom.to_string/1)
+
+    {_level, qualified} = Enum.find(levels, fn {level, _} -> level == "qualified" end)
+    assert qualified.config_keys == [:qualified_signer]
+  end
+
   defp respondent, do: Studio.Options.for(Studio.Access.respondent("subject_from_the_host"))
 
   defp page_value(id, key) do

@@ -59,15 +59,72 @@ defmodule Studio.Catalogue do
   def keys, do: Enum.map(questions(), & &1["key"])
 
   @doc """
-  The create body: fifteen questions, four pages, one guard, at `:signed`.
+  Whether `assurance` is one of the five levels, as a string.
+
+  A level reaches this module from a screen, which means from a browser, so it
+  is checked before it is used rather than trusted.
   """
-  @spec create() :: map()
-  def create do
+  @spec level?(String.t()) :: boolean()
+  def level?(assurance), do: Enum.any?(levels(), fn {level, _profile} -> level == assurance end)
+
+  # Below `:signed` the library refuses a definition that promises a captured
+  # signature, so the promise moves with the level rather than the question.
+  #
+  # The comparison converts the library's atoms **to** strings and never the
+  # other way. `String.to_existing_atom/1` raises for a string that is not
+  # already an atom, and this value came from a `phx-value-level` on a page
+  # that may be a deploy old — which is the mistake `StudioWeb.FillLive` warns
+  # about two files away, citing trap 90.
+  defp signature_required(assurance) do
+    proving =
+      Enum.filter(EhSurveys.Assurance.levels(), fn level ->
+        EhSurveys.Assurance.rank(level) >= EhSurveys.Assurance.rank(:signed)
+      end)
+
+    if assurance in Enum.map(proving, &Atom.to_string/1), do: "handwritten", else: "none"
+  end
+
+  @doc """
+  The five levels, each with what `EhSurveys.Assurance` says it costs.
+
+  Read from the library rather than listed here. `docs/design.md` §1 already
+  carries this table and a second copy in an example is the thing `M38` spent a
+  milestone removing: `cost_profile/1` is the one place that knows, so the
+  screen asks it.
+  """
+  @spec levels() :: [{String.t(), map()}]
+  def levels do
+    for level <- EhSurveys.Assurance.levels() do
+      {Atom.to_string(level), EhSurveys.Assurance.cost_profile(level)}
+    end
+  end
+
+  @doc """
+  The create body: fifteen questions, four pages, one guard.
+
+  `assurance` defaults to `"signed"`, the level this example was written at.
+
+  ## The form's promises move with the level, and that is the lesson
+
+  `signature_required` is **not** the signature question's gate. It is the
+  definition promising that a handwritten signature will be captured and
+  provable, and `EhSurveys.Definition.publish/2` refuses the pair below
+  `:signed`: *"`:plain` cannot capture a signature; `:handwritten` needs at
+  least `:signed`"*. So a reader who drops this form to `:plain` is not
+  lowering a setting, they are offering a **different promise**, and the body
+  says so by dropping to `"none"`.
+
+  The `signature` question stays and stays `:blocking` at every level. A form
+  that asks for a signature asks for one whether or not the record can prove
+  it; what changes is what the record claims about it afterwards.
+  """
+  @spec create(String.t()) :: map()
+  def create(assurance \\ "signed") do
     %{
       "slug" => @slug,
       "kind" => "consent",
-      "assurance" => "signed",
-      "signature_required" => "handwritten",
+      "assurance" => assurance,
+      "signature_required" => signature_required(assurance),
       # Plain integers over JSON: `Authoring.Params` tags them itself, `:days`
       # for one and `:statutory` for the other. They are different vocabularies
       # because they are different obligations, and `{:statutory, 2920}` would
