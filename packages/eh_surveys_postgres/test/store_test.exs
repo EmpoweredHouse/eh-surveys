@@ -165,6 +165,27 @@ defmodule EhSurveys.Postgres.StoreTest do
       assert read.subject_required == :either
     end
 
+    # `EhSurveys.Store.Definition.t()` permits `nil` here, because the column is
+    # nullable and absent means `:either`. Writing it with `Atom.to_string/1`
+    # would put the string "nil" in the column and trip its own CHECK, so the
+    # write would fail with a raw Postgrex error rather than storing an
+    # absence.
+    test "a definition carrying no rule at all is stored as an absence", context do
+      definition = %{Fixtures.definition(slug: "carries_nil") | subject_required: nil}
+
+      assert {:ok, _stored} = Store.put_definition(definition, context.opts)
+
+      assert [[nil]] =
+               sql(
+                 "SELECT subject_required FROM #{table(context.prefix, "definitions")}
+                   WHERE slug = $1",
+                 ["carries_nil"]
+               ).rows
+
+      assert {:ok, read} = Store.fetch_definition("carries_nil", 1, context.opts)
+      assert read.subject_required == :either
+    end
+
     test "a classification this node does not know is a validation error", context do
       definition = Fixtures.definition(slug: "unknown_kind")
       {:ok, _stored} = Store.put_definition(definition, context.opts)

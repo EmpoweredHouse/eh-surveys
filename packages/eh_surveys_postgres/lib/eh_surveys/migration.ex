@@ -213,9 +213,14 @@ defmodule EhSurveys.Migration do
   # version 1 created, and dropping a column destroys a fact about rows that an
   # index never holds: the author's declaration about the respondent's
   # identity. So the emptiness test is asked of the column rather than of a
-  # table. `NULL` means `:either`, which is the declaration a definition
-  # written before the column carries anyway, so a row that never used it loses
-  # nothing by the drop.
+  # table.
+  #
+  # It asks for a declaration that is not the **default**, and not merely for a
+  # value. `NULL` and `'either'` say the same thing — the author did not
+  # constrain the respondent's identity — and the store writes `'either'`
+  # rather than `NULL` for such a definition, so a test for presence alone
+  # would refuse the rollback for every database this library has ever written
+  # to. Only `'required'` and `'forbidden'` are facts the drop would destroy.
   defp removable(host_repo, schema, 6) do
     table = schema <> ".eh_surveys_definitions"
 
@@ -224,7 +229,8 @@ defmodule EhSurveys.Migration do
     declared =
       query(
         host_repo,
-        "SELECT EXISTS (SELECT 1 FROM #{table} WHERE subject_required IS NOT NULL)"
+        "SELECT EXISTS (SELECT 1 FROM #{table}
+           WHERE subject_required IS NOT NULL AND subject_required <> 'either')"
       )
 
     if declared.rows == [[true]],

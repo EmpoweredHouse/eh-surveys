@@ -1288,8 +1288,20 @@ defmodule EhSurveys.Postgres.MigrationTest do
     test "comes back off while nobody declared one, and puts the marker back", %{p: p} do
       assert :ok = Ecto.Migrator.up(Repo, 6, ToV6, prefix: p, log: false)
 
-      definition = definition(p, "plain")
-      publish(p, definition)
+      # Two rows that both mean "the author did not say", written the two ways
+      # a row can say it: `NULL`, which is how a definition stored before
+      # version 6 reads, and `'either'`, which is what the store writes for a
+      # definition whose author declared nothing. A check that refused on
+      # presence alone would pass this test on the first row and refuse every
+      # real database on the second.
+      older = definition(p, "plain", "wrote_nothing")
+      publish(p, older)
+
+      current = definition(p, "plain", "declared_either")
+
+      sql("UPDATE #{table(p, "definitions")} SET subject_required='either' WHERE id=$1", [current])
+
+      publish(p, current)
 
       assert :ok = Ecto.Migrator.down(Repo, 6, ToV6, prefix: p, log: false)
 

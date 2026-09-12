@@ -262,7 +262,7 @@ defmodule EhSurveys.Postgres.Store do
       Atom.to_string(rows.kind),
       Atom.to_string(rows.assurance),
       Atom.to_string(rows.signature_required),
-      Atom.to_string(rows.subject_required),
+      subject_required(rows.subject_required),
       rows.validity_days,
       rows.retention_years,
       rows.entry_key,
@@ -271,6 +271,13 @@ defmodule EhSurveys.Postgres.Store do
       rows.checksum
     ]
   end
+
+  # `EhSurveys.Store.Definition.t()` permits `nil` here, because the column is
+  # nullable and absent means `:either`. `Atom.to_string/1` would write the
+  # string "nil" and trip the column's own CHECK, so the absence is carried
+  # through as SQL NULL and read back by `from_rows/2` as `:either`.
+  defp subject_required(nil), do: nil
+  defp subject_required(rule), do: Atom.to_string(rule)
 
   # Sections go in before questions and come out after them, because
   # `questions.section_position` is a foreign key into them. Both directions
