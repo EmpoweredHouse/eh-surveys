@@ -1,6 +1,6 @@
 # M44 — The studio offers the ladder, including the rung it cannot climb
 
-Phase: 8 · Estimate: 1d · Status: todo · Depends on: M37 for the studio, M30
+Phase: 8 · Estimate: 1d · Status: done, second review outstanding · Depends on: M37 for the studio, M30
 for the timestamp client, M21 for the signed tier
 
 > This file is a **reservation**: a goal, the settled constraints, and no
@@ -195,4 +195,66 @@ beneath it. This milestone makes the ladder visible; it does not move a rung.
 
 ## Decisions taken
 
-None yet.
+**The criteria were wrong about `:plain`, and the tree corrected them.**
+Criterion 1 expected three levels to publish with nothing configured, measured
+against the **conformance fixture**. Against *this* form they did not:
+`Studio.Catalogue` promises `"signature_required" => "handwritten"`, and
+publication refuses that below `:signed` — *"`:plain` cannot capture a
+signature; `:handwritten` needs at least `:signed`"*.
+
+So `create/1` moves the promise with the level: `"none"` below `:signed`,
+`"handwritten"` at and above it, and the `signature` question stays `:blocking`
+throughout. That is a better thing to demonstrate than the criteria asked for:
+**lowering a level is not a setting, it is a different promise**, and a form
+that asks for a signature keeps asking whether or not the record can prove one.
+The screen says so when `:plain` or `:sealed` is chosen.
+
+**`:qualified` is shown publishing, which is what the reservation's own
+correction predicted.** With `Studio` itself as the signer — a module that
+implements nothing — the definition publishes and a two-question fill seals
+claiming `qualified`. The check reads the claim out of `Submission.bytes/1` as
+well as `Submission.assurance/1`, because `canon-v1` puts the level inside the
+signed bytes and a member read beside them would prove less.
+
+**`M45` is reserved and not taken.** Criterion 7 asked for exactly that. Its
+file argues four shapes — refuse at publish, name a behaviour, leave it and say
+so loudly, or something narrower — and picks none, because all four change a
+package and `docs/adr/0032` says an example does not. It also records what
+makes this an argument rather than an oversight: `EhSurveys.Config` is explicit
+that it checks nothing there, and chose honesty at the API over a check.
+
+**The screen reads `cost_profile/1` rather than restating §1.** A hard-coded
+table would be the fourth copy of `docs/design.md` §1, and `M38` is a milestone
+about what copies do.
+
+**`/code-review high` found the example contradicting its own lesson.** The
+level arrives from a `phx-value-level` — from a browser — and reached
+`String.to_existing_atom/1`, which raises for a string that is not already an
+atom. Executed: `Studio.Catalogue.create("nonsense_level")` raised
+`ArgumentError`, so a page one deploy old would have killed the builder.
+`StudioWeb.FillLive` carries the warning against this exact call two files
+away, citing trap 90. The comparison now converts the library's atoms **to**
+strings and never the reverse, `handle_event/3` refuses an unknown level, and
+`profile/1` is total — an unknown value must not move the crash into
+`render/1`, where it takes the page with it and is harder to see.
+
+### The qualifier, and what lifts it
+
+**CodeRabbit could not be run, and the status says so rather than the record
+claiming a review that did not happen.** Three attempts over `60d6d07..fd6bf5b`
+on 2026-09-12, each ending the same way:
+
+    {"type":"error","errorType":"connection",
+     "message":"Connection failed: WebSocket closed"}
+
+The first two dropped during setup and the third during `reviewing`, so the
+service was reachable and did not finish. A run that ends in a transport error
+reports zero findings, and zero findings from a review that did not run looks
+exactly like a clean one — which is the defect class this repository spends its
+gates on, arriving in its own tooling.
+
+So `M44` carries `done, second review outstanding`, the shape `M34` and `M40`
+already use. **What lifts it:** `coderabbit review --committed --base-commit
+60d6d07 --agent -c CLAUDE.md`, every finding fixed or answered here, and the
+qualifier removed in the same commit. Everything else in the Definition of done
+is met and was verified.
