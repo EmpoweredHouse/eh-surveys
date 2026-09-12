@@ -116,11 +116,30 @@ defmodule EhSurveys.Web.RouterTest do
       # The round trip is the point: a builder edits what it was handed.
       round_tripped =
         first
-        |> Map.take(~w(slug kind assurance signature_required entry questions edges sections))
+        |> Map.take(
+          ~w(slug kind assurance signature_required subject_required entry questions edges sections)
+        )
         |> Map.put("slug", "intake_two")
 
       assert %{status: 201, body: second} = request(mount, :post, "/definitions", round_tripped)
       assert Map.delete(second, "slug") == Map.delete(first, "slug")
+    end
+
+    test "a declared subject rule is written, read back and accepted again", %{mount: mount} do
+      body = Map.put(definition_body(), "subject_required", "forbidden")
+
+      assert %{status: 201, body: created} = request(mount, :post, "/definitions", body)
+      assert created["subject_required"] == "forbidden"
+
+      assert %{status: 200, body: read} = request(mount, :get, "/definitions/intake/1")
+      assert read["subject_required"] == "forbidden"
+    end
+
+    test "a definition that declares nothing reads back as either", %{mount: mount} do
+      assert %{status: 201, body: created} =
+               request(mount, :post, "/definitions", definition_body())
+
+      assert created["subject_required"] == "either"
     end
 
     test "edits a draft in place", %{mount: mount} do
@@ -143,7 +162,7 @@ defmodule EhSurveys.Web.RouterTest do
                request(mount, :post, "/definitions/intake/1/publish")
 
       assert body["definition"]["status"] == "published"
-      assert String.starts_with?(body["definition"]["checksum"], "d3-sha256:")
+      assert String.starts_with?(body["definition"]["checksum"], "d4-sha256:")
       assert body["definition"]["published_by"] == "staff_7"
       assert body["warnings"] == []
     end

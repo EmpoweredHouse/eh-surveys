@@ -181,6 +181,17 @@ configured, every action is refused. Anonymous is legal, and mutually exclusive
 with the signed tiers, because a signature whose signatory cannot be identified
 is not a documentary-form signature.
 
+**A form can demand a subject, or refuse one** — `subject_required`, beside
+`signature_required` and meaning the same kind of thing: what the form's own
+rule insists on, not what the library can prove. A whistleblowing channel
+declares `:forbidden` and a fill carrying a subject is refused; publication
+refuses `:forbidden` at `:signed` or above, which contradicts a level that
+already demands a signatory. The check is **presence** — the library sees
+whether a reference is there and nothing about whether it names anybody — so it
+is a demand recorded in the definition and inside its checksum, not a security
+control. `docs/adr/0040` says why that is worth having anyway, on the same
+grounds as a demand for wet ink that no level can satisfy.
+
 **Erasure against an append-only store** is the one place two obligations point
 in opposite directions. A sealed record cannot be redacted: altering the
 content breaks the digest, destroying the property the record exists for. So

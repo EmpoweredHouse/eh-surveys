@@ -90,6 +90,24 @@ defmodule Kiosk do
       lowered(),
       :refused
     )
+    # The form says nothing about the respondent's identity, and `:either` is
+    # what saying nothing means. It does not need to say anything: `:signed`
+    # already refuses an anonymous grant, which is the rule this consent
+    # depends on.
+    |> check(
+      "a form that declares nothing about identity carries the default",
+      definition.subject_required,
+      :either
+    )
+    # And the combination that contradicts itself: a consent at `:signed`
+    # cannot also promise anonymity, because the level demands a signatory
+    # this library can name. Refused while somebody is still authoring it,
+    # rather than at the counter with a patient waiting.
+    |> check(
+      "a form demanding anonymity at :signed is refused at publication",
+      anonymous_consent(),
+      :refused
+    )
   end
 
   # ── 2 ──────────────────────────────────────────────────────────────────────
@@ -337,6 +355,31 @@ defmodule Kiosk do
            | questions: without_signature,
              entry: "leaflet",
              edges: edges
+         }) do
+      {:error, _errors} -> :refused
+      {:ok, _published, _warnings} -> :published
+    end
+  end
+
+  # The same form, asking to be anonymous. Everything else about it is legal
+  # and it is refused for the one thing that is not: `:signed` needs a
+  # signatory this library can name, so a promise of anonymity contradicts the
+  # level rather than merely being unenforceable.
+  defp anonymous_consent do
+    {:ok, draft} =
+      EhSurveys.Definition.new(
+        slug: "treatment_consent_anonymous",
+        kind: :consent,
+        assurance: :signed,
+        signature_required: :handwritten,
+        subject_required: :forbidden
+      )
+
+    case EhSurveys.Definition.publish(%{
+           draft
+           | questions: Kiosk.Form.questions(),
+             entry: "leaflet",
+             edges: Kiosk.Form.edges()
          }) do
       {:error, _errors} -> :refused
       {:ok, _published, _warnings} -> :published

@@ -18,6 +18,10 @@ defmodule EhSurveys.GrantTest do
     definition
   end
 
+  defp definition(assurance, subject_required) do
+    %{definition(assurance) | subject_required: subject_required}
+  end
+
   describe "what a grant carries" do
     test "an anonymous one is legal, and says so by having no subject" do
       assert {:ok, grant} = Grant.new(identity_method: "public")
@@ -139,6 +143,89 @@ defmodule EhSurveys.GrantTest do
 
       assert Grant.check(grant, :plain) == :ok
       assert {:error, _errors} = Grant.check(grant, :signed)
+    end
+
+    # The rule below the ladder's, and asserted on its own: it is the one a
+    # host depends on today, and the way to break it is to fold it into
+    # `subject_required` and call that a simplification. A `:signed`
+    # definition that declares nothing about a subject still refuses an
+    # anonymous grant, for its own reason and with its own message.
+    test "the ladder's refusal survives a definition that declares :either" do
+      {:ok, grant} = Grant.new(identity_method: "public")
+
+      assert {:error, [subject_ref: {message, options}]} =
+               Grant.check(grant, definition(:signed, :either))
+
+      assert message =~ "needs a signatory this library can name"
+      assert options[:level] == :signed
+      refute options[:member] == :subject_required
+    end
+
+    test "a definition declaring :required refuses an anonymous grant below the ladder" do
+      {:ok, grant} = Grant.new(identity_method: "public")
+
+      for level <- [:plain, :sealed] do
+        assert Grant.check(grant, definition(level, :either)) == :ok
+
+        assert {:error, [subject_ref: {message, options}]} =
+                 Grant.check(grant, definition(level, :required))
+
+        assert message =~ "declares %{member} %{rule}"
+        assert options[:member] == :subject_required
+        assert options[:rule] == :required
+      end
+    end
+
+    test "a definition declaring :forbidden refuses a grant that names somebody" do
+      {:ok, grant} = Grant.new(subject_ref: "u_1", identity_method: "badge")
+
+      for level <- [:plain, :sealed] do
+        assert Grant.check(grant, definition(level, :either)) == :ok
+
+        assert {:error, [subject_ref: {message, options}]} =
+                 Grant.check(grant, definition(level, :forbidden))
+
+        assert message =~ "promised anonymity"
+        assert options[:member] == :subject_required
+        assert options[:rule] == :forbidden
+      end
+    end
+
+    test ":forbidden admits the anonymous grant it was declared for" do
+      {:ok, grant} = Grant.new(identity_method: "public")
+
+      assert Grant.check(grant, definition(:plain, :forbidden)) == :ok
+    end
+
+    test ":required admits a grant that carries a subject" do
+      {:ok, grant} = Grant.new(subject_ref: "u_1", identity_method: "badge")
+
+      assert Grant.check(grant, definition(:plain, :required)) == :ok
+    end
+
+    # A presence check is the whole of it, and the documentation says so rather
+    # than leaving a reader to discover it. Asserted so that nobody later
+    # "fixes" the check into something that reads the string.
+    test ":required is a presence check and nothing more" do
+      {:ok, grant} = Grant.new(subject_ref: "anonymous", identity_method: "public")
+
+      assert Grant.check(grant, definition(:plain, :required)) == :ok
+    end
+
+    # `one_per: :subject` needs no rule of its own against `:forbidden`,
+    # because a grant cannot be built that way in the first place.
+    test ":forbidden needs no rule about one_per, which refuses itself" do
+      assert {:error, [one_per: _]} = Grant.new(identity_method: "public", one_per: :subject)
+    end
+
+    # A bare level declares nothing about a subject, so the two new rules
+    # cannot fire on one.
+    test "a level alone carries no declaration, so only the ladder's rule applies" do
+      {:ok, anonymous} = Grant.new(identity_method: "public")
+      {:ok, named} = Grant.new(subject_ref: "u_1", identity_method: "badge")
+
+      assert Grant.check(anonymous, :plain) == :ok
+      assert Grant.check(named, :plain) == :ok
     end
   end
 

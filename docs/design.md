@@ -665,6 +665,22 @@ the way in — after which two different grants produce one record and reading i
 back means turning a column into an atom. ADR 0015 records the correction to
 the example this paragraph used to show.
 
+**Anonymous stays legal, and a form may now say whether it is legal *here*.**
+`EhSurveys.Definition` carries `subject_required` — `:required`, `:forbidden`
+or `:either` — beside `signature_required` and meaning the same kind of thing:
+what the form's own rule insists on, not what the library can prove. `:either`
+is the default and is what every definition written before the member meant.
+`publish/2` refuses `:forbidden` at `:signed` or above, which contradicts a
+level that already demands a signatory; `Grant.check/2` refuses an anonymous
+grant against `:required` and a named one against `:forbidden`.
+
+The check is **presence and nothing else**, because the table above still holds
+and the library still owns no identity: it sees whether a `subject_ref` is
+there and sees nothing about whether it names anybody. It is recorded for the
+reason `signature_required` is — a demand that is not written down is a demand
+that gets forgotten, and one inside the checksum cannot be read two ways by two
+hosts. It is not a security control. ADR 0040 prices the alternatives.
+
 An externally-authenticated survey is then, in full: the host authenticates with
 whatever it already uses and returns `subject_ref` and `identity_method`. The
 library records it and never learns what the mechanism was. **This costs nothing

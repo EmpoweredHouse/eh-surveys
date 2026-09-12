@@ -39,7 +39,8 @@ defmodule EhSurveys.DefinitionTest do
     publish: 2,
     published?: 1,
     restore: 2,
-    signature_rules: 0
+    signature_rules: 0,
+    subject_rules: 0
   ]
 
   describe "construction" do
@@ -62,6 +63,30 @@ defmodule EhSurveys.DefinitionTest do
       assert definition.status == :draft
       assert definition.validity == nil
       assert definition.retention == nil
+      assert definition.subject_required == :either
+    end
+
+    test "subject_required defaults rather than being enforced, unlike the four" do
+      # The enforced keys are enforced because none has a defensible default.
+      # `:either` is one: it is a real answer — the author did not constrain
+      # the respondent's identity — and it is what every definition written
+      # before the member existed meant.
+      {:ok, definition} = Definition.new(Keyword.delete(@plain, :subject_required))
+
+      assert definition.subject_required == :either
+      assert :either in Definition.subject_rules()
+    end
+
+    test "subject_required is one of three, and anything else is refused" do
+      assert Definition.subject_rules() == [:required, :forbidden, :either]
+
+      for rule <- Definition.subject_rules() do
+        assert {:ok, _} = Definition.new(Keyword.put(@plain, :subject_required, rule))
+      end
+
+      assert {:error, errors} = Definition.new(Keyword.put(@plain, :subject_required, :maybe))
+      assert {"must be one of %{rules}", [rules: rules]} = errors[:subject_required]
+      assert rules == [:required, :forbidden, :either]
     end
 
     test "assurance is a field on the definition, not global configuration" do
@@ -171,6 +196,59 @@ defmodule EhSurveys.DefinitionTest do
 
       assert DateTime.diff(DateTime.utc_now(), published.published_at, :second) <= 5
       assert published.published_by == nil
+    end
+
+    # The one combination that is incoherent rather than merely unenforceable,
+    # and the case the reservation named as the one this milestone must answer.
+    # Checked here by ADR 0027's rule: a property of the form is checked while
+    # the author can still fix it, not with a respondent waiting at a desk.
+    test "refuses a form demanding anonymity at a level that demands a signatory" do
+      for level <- [:signed, :timestamped] do
+        attrs =
+          @signed
+          |> Keyword.put(:assurance, level)
+          |> Keyword.put(:subject_required, :forbidden)
+
+        {:ok, draft} = Definition.new(attrs)
+
+        assert {:error, errors} = Definition.publish(draft)
+        assert {message, options} = errors[:subject_required]
+        assert message =~ "needs a signatory this library can name"
+        assert options[:rule] == :forbidden
+        assert options[:level] == level
+      end
+    end
+
+    # Both fixes are legitimate and the library does not know which the author
+    # meant, so the message names the two halves and prescribes neither.
+    test "the refusal names both halves, because either is a legitimate fix" do
+      {:ok, draft} = Definition.new(Keyword.put(@signed, :subject_required, :forbidden))
+
+      assert {:error, errors} = Definition.publish(draft)
+      assert {message, _options} = errors[:subject_required]
+      assert message =~ "publish below"
+      assert message =~ "drop the demand for anonymity"
+    end
+
+    test "permits anonymity below the signed tiers, which is what it is for" do
+      attrs =
+        @plain
+        |> Keyword.put(:subject_required, :forbidden)
+
+      {:ok, draft} = Definition.new(attrs)
+
+      assert {:ok, published, _warnings} = Definition.publish(draft)
+      assert published.subject_required == :forbidden
+    end
+
+    test "permits a demand for a subject at any level, which contradicts none of them" do
+      for {attrs, level} <- [{@plain, :plain}, {@signed, :signed}] do
+        {:ok, draft} = Definition.new(Keyword.put(attrs, :subject_required, :required))
+
+        assert {:ok, published, _warnings} = Definition.publish(draft)
+        assert published.assurance == level
+        assert published.subject_required == :required
+      end
     end
 
     test "refuses to publish an already published version, naming the way forward" do
@@ -540,6 +618,19 @@ defmodule EhSurveys.DefinitionTest do
       assert Definition.checksum(published) == published.checksum
     end
 
+    # The reservation's third symptom: two hosts running one published version,
+    # disagreeing about what it demands, with nothing to tell them apart. It is
+    # answered only if the member is inside the serialisation.
+    test "checksum/1 tells two versions apart by subject_required alone" do
+      {:ok, either} = Definition.new(@plain)
+      {:ok, required} = Definition.new(Keyword.put(@plain, :subject_required, :required))
+      {:ok, forbidden} = Definition.new(Keyword.put(@plain, :subject_required, :forbidden))
+
+      checksums = Enum.map([either, required, forbidden], &Definition.checksum/1)
+
+      assert length(Enum.uniq(checksums)) == 3
+    end
+
     test "the public surface is exactly what the freezing test covers" do
       exported =
         Definition.__info__(:functions)
@@ -667,7 +758,7 @@ defmodule EhSurveys.DefinitionTest do
       {:ok, draft} = Definition.new(@plain)
 
       assert Definition.checksum(draft) == Definition.checksum(draft)
-      assert ["d3", "sha256", digest] = String.split(Definition.checksum(draft), ["-", ":"])
+      assert ["d4", "sha256", digest] = String.split(Definition.checksum(draft), ["-", ":"])
       assert String.length(digest) == 64
       assert digest =~ ~r/^[0-9a-f]{64}$/
     end

@@ -78,6 +78,7 @@ defmodule EhSurveys.Store.Conformance.Fixtures do
         kind: Keyword.get(opts, :kind, :survey),
         assurance: assurance,
         signature_required: Keyword.get(opts, :signature_required, :none),
+        subject_required: Keyword.get(opts, :subject_required, :either),
         validity: {:days, 30},
         retention: Keyword.get(opts, :retention, {:statutory, 7}),
         questions: questions(assurance),

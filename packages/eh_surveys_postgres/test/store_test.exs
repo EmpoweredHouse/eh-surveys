@@ -138,6 +138,33 @@ defmodule EhSurveys.Postgres.StoreTest do
       assert message =~ "unknown field type"
     end
 
+    test "subject_required survives the round trip, all three of it", context do
+      for rule <- [:required, :forbidden, :either] do
+        definition = Fixtures.definition(slug: "declares_#{rule}", subject_required: rule)
+        {:ok, _stored} = Store.put_definition(definition, context.opts)
+
+        assert {:ok, read} = Store.fetch_definition(definition.slug, 1, context.opts)
+        assert read.subject_required == rule
+      end
+    end
+
+    # The column is nullable and `NULL` means `:either` — the declaration a
+    # definition written before version 6 carries. A store that has not
+    # migrated reads the same as one whose author said nothing.
+    test "a row written before the column reads back as :either", context do
+      definition = Fixtures.definition(slug: "before_the_column")
+      {:ok, _stored} = Store.put_definition(definition, context.opts)
+
+      sql(
+        "UPDATE #{table(context.prefix, "definitions")} SET subject_required = NULL
+          WHERE slug = $1",
+        [definition.slug]
+      )
+
+      assert {:ok, read} = Store.fetch_definition(definition.slug, 1, context.opts)
+      assert read.subject_required == :either
+    end
+
     test "a classification this node does not know is a validation error", context do
       definition = Fixtures.definition(slug: "unknown_kind")
       {:ok, _stored} = Store.put_definition(definition, context.opts)

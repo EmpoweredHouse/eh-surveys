@@ -139,10 +139,30 @@ defmodule EhSurveys.Grant do
   @doc """
   Whether this grant may fill this definition.
 
-  One rule, and it is the one a grant cannot check alone: an **anonymous**
-  grant against a definition at `:signed` or above. `EhSurveys.Assurance`
-  decides what "or above" means, so the rule follows the ladder rather than a
-  second list of levels that could drift from it.
+  Three rules, and they are the ones a grant cannot check alone because each
+  needs the definition.
+
+  The first is the ladder's: an **anonymous** grant against a definition at
+  `:signed` or above. `EhSurveys.Assurance` decides what "or above" means, so
+  the rule follows the ladder rather than a second list of levels that could
+  drift from it.
+
+  The other two are the form's own demand, `subject_required`
+  (`EhSurveys.Definition`): `:required` refuses a grant with no `subject_ref`,
+  and `:forbidden` refuses one that carries a `subject_ref`, because the form
+  promised anonymity and the record would identify somebody it promised not
+  to. They are here rather than anywhere else because this is already the
+  place both `EhSurveys.Draft.new/1` and `EhSurveys.Submission.complete/2`
+  ask, so a declaration is checked when a fill opens and again when it
+  completes without a third rule existing.
+
+  `:forbidden` at `:signed` or above never reaches here: it contradicts the
+  level and `EhSurveys.Definition.publish/2` refuses it while the author can
+  still fix it.
+
+  A presence check is all this is. `subject_ref: "anonymous"` passes
+  `:required`, and `EhSurveys.Definition` says at length why the member is
+  worth having anyway.
 
   Everything else about whether a fill is permitted was already answered by the
   host when it produced the grant. This is not a second authorisation.
@@ -160,17 +180,41 @@ defmodule EhSurveys.Grant do
   def check(%__MODULE__{} = grant, definition) do
     level = Assurance.level!(definition)
 
-    if is_nil(grant.subject_ref) and Assurance.satisfies?(level, :signed) do
-      {:error,
-       [
-         subject_ref:
-           {"is absent, and a %{level} record needs a signatory this library can name; " <>
-              "anonymous is legal below %{signed}", [level: level, signed: :signed]}
-       ]}
-    else
-      :ok
+    cond do
+      is_nil(grant.subject_ref) and Assurance.satisfies?(level, :signed) ->
+        {:error,
+         [
+           subject_ref:
+             {"is absent, and a %{level} record needs a signatory this library can name; " <>
+                "anonymous is legal below %{signed}", [level: level, signed: :signed]}
+         ]}
+
+      is_nil(grant.subject_ref) and subject_required(definition) == :required ->
+        {:error,
+         [
+           subject_ref:
+             {"is absent, and this definition declares %{member} %{rule}",
+              [member: :subject_required, rule: :required]}
+         ]}
+
+      not is_nil(grant.subject_ref) and subject_required(definition) == :forbidden ->
+        {:error,
+         [
+           subject_ref:
+             {"is present, and this definition declares %{member} %{rule}: the form " <>
+                "promised anonymity and the record would name somebody",
+              [member: :subject_required, rule: :forbidden]}
+         ]}
+
+      true ->
+        :ok
     end
   end
+
+  # `check/2` takes a level as well as a definition, because the ladder rule
+  # needs no more than one. A bare level declares nothing about a subject.
+  defp subject_required(%Definition{subject_required: rule}), do: rule
+  defp subject_required(_level), do: :either
 
   @doc """
   The attribution a draft opens with: the references and the scope, and nothing

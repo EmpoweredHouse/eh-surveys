@@ -96,6 +96,7 @@ defmodule EhSurveys.Store.Conformance do
     {"the latest published version is what a fill opens against", :published_latest},
     {"deleting a draft removes it, and a published version conflicts", :definition_delete},
     {"deleting an absent definition is not found", :definition_delete_absent},
+    {"a declared subject rule round-trips, all three of it", :definition_subject_required},
     {"a section round-trips with the questions it groups", :definition_sections},
     {"a question in a section nobody declared is a validation error", :definition_dangling_section},
     {"an edge pointing at no question is a validation error", :definition_dangling_edge},
@@ -234,6 +235,23 @@ defmodule EhSurveys.Store.Conformance do
 
     types = Enum.map(fetched.questions, & &1.type)
     same!(types, Enum.map(definition.questions, & &1.type), "every field type must survive")
+  end
+
+  # `definition_round_trip` covers `:either` because the fixture defaults to it.
+  # This covers the two an author has to write, so a store that dropped the
+  # column on the way through is caught rather than passing on the default.
+  defp run(:definition_subject_required, ctx) do
+    for rule <- Definition.subject_rules() do
+      definition = Fixtures.definition(slug: "declares_#{rule}", subject_required: rule)
+      _stored = ok!(store(ctx, :put_definition, [definition]))
+      fetched = ok!(store(ctx, :fetch_definition, [definition.slug, definition.version]))
+
+      same!(
+        fetched.subject_required,
+        rule,
+        "a declared subject rule must come back as it went in"
+      )
+    end
   end
 
   defp run(:definition_replaced, ctx) do

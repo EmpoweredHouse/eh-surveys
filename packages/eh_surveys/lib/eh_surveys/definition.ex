@@ -30,7 +30,11 @@ defmodule EhSurveys.Definition do
 
   `:validity` and `:retention` do default, to `nil`, and `nil` has a defined
   meaning in both cases: no validity period, and no statutory retention. Those
-  are the common cases and they are not silent.
+  are the common cases and they are not silent. `:subject_required` defaults
+  for the same reason: `:either` is a real answer rather than a missing one —
+  the author did not constrain the respondent's identity and the host decides
+  per fill — and it is what every definition written before the member existed
+  meant.
 
   ## Assurance and the legal gate are two questions
 
@@ -56,6 +60,36 @@ defmodule EhSurveys.Definition do
   A form at `:plain` that holds a `consent` or a `signature` question is
   **warned** about rather than refused, because nobody declared what the form
   is for and this library is not the arbiter of which forms are evidential.
+
+  ## What the form demands about who answered
+
+  `subject_required` is the third question of the same kind. `assurance` is
+  what this library provides, `signature_required` is what the governing rule
+  demands about a signature, and `subject_required` is what it demands about
+  the respondent's identity: `:required`, `:forbidden`, or `:either`, which is
+  the default and means the author did not say.
+
+  **It is a recorded demand and not a security control**, and the difference
+  matters because the second is a guarantee nobody can honour here. This
+  library owns no identity: it can see whether a `subject_ref` is present and
+  it can see nothing whatever about whether that string names a person, so
+  `subject_ref: "anonymous"` satisfies `:required` and a host determined to
+  defeat the declaration will defeat it. What the member buys is the same thing
+  `signature_required` buys — a demand for wet ink cannot be enforced either.
+  The demand travels with the published version, sits inside its checksum, and
+  two hosts running one version cannot quietly disagree about what it asks for.
+  A demand nobody wrote down is a demand that gets forgotten.
+
+  It governs `subject_ref` and nothing else. `operator_ref` and `device_ref`
+  are not the respondent — the staff member who unlocked a kiosk is not the
+  person answering — and `identity_method` stays required at every level,
+  because a form that admits anonymous respondents still records how it
+  admitted them.
+
+  Publication refuses the one combination that contradicts itself: `:forbidden`
+  at `:signed` or above, where the level already demands a signatory the
+  library can name. The two fill-time rules are `EhSurveys.Grant.check/2`'s,
+  where the level's own refusal already lives.
 
   ## Content and publication
 
@@ -99,6 +133,7 @@ defmodule EhSurveys.Definition do
     status: :draft,
     validity: nil,
     retention: nil,
+    subject_required: :either,
     questions: [],
     entry: nil,
     edges: %{},
@@ -107,13 +142,15 @@ defmodule EhSurveys.Definition do
 
   @signature_rules [:none, :electronic, :handwritten, :wet_ink]
 
+  @subject_rules [:required, :forbidden, :either]
+
   # The two field types that make a form one which asks somebody to agree or to
   # sign. This is a structural signal, deliberately, and never `kind`: `kind` is
   # a host classification this library does not interpret, and a rule keyed on
   # it would miss every host that names the same thing differently.
   @asking [FieldType.Consent, FieldType.Signature]
 
-  @checksum_serialisation "d3"
+  @checksum_serialisation "d4"
 
   @checksum_algorithm "sha256"
 
@@ -130,6 +167,18 @@ defmodule EhSurveys.Definition do
       this, and publishing refuses it rather than implying otherwise.
   """
   @type signature_rule :: :none | :electronic | :handwritten | :wet_ink
+
+  @typedoc """
+  What the form demands about the respondent's identity. Not a claim about who
+  a `subject_ref` names, which this library cannot see.
+
+    * `:required` — a fill must carry a `subject_ref`.
+    * `:forbidden` — a fill must not. The form promised anonymity.
+    * `:either` — the author did not say, and the host decides per fill. The
+      default, and what every definition written before this member meant.
+
+  """
+  @type subject_rule :: :required | :forbidden | :either
 
   @typedoc "How long a completed fill stays valid. `nil` means indefinitely."
   @type validity :: nil | {:days, pos_integer()}
@@ -158,6 +207,7 @@ defmodule EhSurveys.Definition do
           status: status(),
           validity: validity(),
           retention: retention(),
+          subject_required: subject_rule(),
           questions: [EhSurveys.Question.t()],
           entry: String.t() | nil,
           edges: map(),
@@ -175,6 +225,18 @@ defmodule EhSurveys.Definition do
   """
   @spec signature_rules() :: [signature_rule()]
   def signature_rules, do: @signature_rules
+
+  @doc """
+  Every subject rule a definition may declare.
+
+  ## Examples
+
+      iex> EhSurveys.Definition.subject_rules()
+      [:required, :forbidden, :either]
+
+  """
+  @spec subject_rules() :: [subject_rule()]
+  def subject_rules, do: @subject_rules
 
   @doc """
   Builds a draft.
@@ -285,7 +347,7 @@ defmodule EhSurveys.Definition do
       iex> question = %EhSurveys.Question{key: "a", label: "A", gate: :optional, type: %EhSurveys.FieldType.Boolean{}}
       iex> draft = %{draft | questions: [question], entry: "a", edges: %{"a" => [%{target: {:terminal, "done"}}]}}
       iex> {:ok, published, []} = EhSurveys.Definition.publish(draft)
-      iex> {published.status, String.starts_with?(published.checksum, "d3-sha256:")}
+      iex> {published.status, String.starts_with?(published.checksum, "d4-sha256:")}
       {:published, true}
 
       iex> {:ok, draft} = EhSurveys.Definition.new(
@@ -319,6 +381,7 @@ defmodule EhSurveys.Definition do
           validate_configured(definition, config) ++
           validate_gate_satisfiable(definition) ++
           validate_level_satisfiable(definition) ++
+          validate_subject_declarable(definition) ++
           validate_previous(definition, previous)
 
       case errors do
@@ -452,15 +515,17 @@ defmodule EhSurveys.Definition do
 
   It is **not** the `canon-v1` encoding. That encoding is for payloads, is
   frozen, and implemented in `M11`; this serialisation is internal, which is why
-  the checksum names it: `d3-sha256:<hex>`. M14 changed the tag when content
-  joined the serialisation and M36 changed it again when sections did. Old d1
-  and d2 checksums remain identified by their own tags, which is what makes the
-  scheme additive: a version published last year still says what it was hashed
-  with, and still verifies under it.
+  the checksum names it: `d4-sha256:<hex>`. M14 changed the tag when content
+  joined the serialisation, M36 changed it again when sections did, and M42
+  again for `subject_required`. Old d1, d2 and d3 checksums remain identified
+  by their own tags, which is what makes the scheme additive: a version
+  published last year still says what it was hashed with, and still verifies
+  under it.
 
   Covered: `slug`, `version`, `kind`, `assurance`, `signature_required`,
-  `validity`, `retention`, `questions` (including field configuration and each
-  one's section), `entry`, ordered `edges` and ordered `sections`. Encoding is
+  `subject_required`, `validity`, `retention`, `questions` (including field
+  configuration and each one's section), `entry`, ordered `edges` and ordered
+  `sections`. Encoding is
   deterministic Erlang external term format, internal to this library; it is
   not a cross-language canon. Not covered: `status`, `published_at`,
   `published_by`, and the checksum itself — publication circumstances are not
@@ -500,6 +565,7 @@ defmodule EhSurveys.Definition do
         :kind,
         :assurance,
         :signature_required,
+        :subject_required,
         :validity,
         :retention,
         :questions,
@@ -619,6 +685,7 @@ defmodule EhSurveys.Definition do
       validate_kind(definition),
       validate_assurance(definition),
       validate_signature_required(definition),
+      validate_subject_required(definition),
       validate_validity(definition),
       validate_retention(definition),
       validate_sections(definition)
@@ -661,6 +728,14 @@ defmodule EhSurveys.Definition do
       []
     else
       [signature_required: {"must be one of %{rules}", [rules: @signature_rules]}]
+    end
+  end
+
+  defp validate_subject_required(%__MODULE__{subject_required: rule}) do
+    if rule in @subject_rules do
+      []
+    else
+      [subject_required: {"must be one of %{rules}", [rules: @subject_rules]}]
     end
   end
 
@@ -861,6 +936,29 @@ defmodule EhSurveys.Definition do
        "needs %{gate}",
      [level: level, type: "signature", gates: Enum.sort(Enum.uniq(gates)), gate: :blocking]}
   end
+
+  # The one combination that is incoherent rather than merely unenforceable:
+  # `:signed` and above already demand a signatory this library can name
+  # (`EhSurveys.Grant.check/2`), so a form promising anonymity at one of those
+  # levels contradicts itself. Checked here, by ADR 0027's rule, because it is
+  # a property of the form and this is the last moment the author can fix it;
+  # at fill time it would surface with a respondent already waiting.
+  defp validate_subject_declarable(%__MODULE__{subject_required: :forbidden} = definition) do
+    level = definition.assurance
+
+    if Assurance.level?(level) and Assurance.satisfies?(level, :signed) do
+      [
+        subject_required:
+          {"is %{rule}, and %{level} needs a signatory this library can name; " <>
+             "either publish below %{signed} or drop the demand for anonymity",
+           [rule: :forbidden, level: level, signed: :signed]}
+      ]
+    else
+      []
+    end
+  end
+
+  defp validate_subject_declarable(%__MODULE__{}), do: []
 
   defp validate_previous(%__MODULE__{}, nil), do: []
 

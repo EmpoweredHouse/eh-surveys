@@ -122,6 +122,7 @@ defmodule EhSurveys.Store.Definition do
           kind: atom(),
           assurance: EhSurveys.Assurance.level(),
           signature_required: Definition.signature_rule(),
+          subject_required: Definition.subject_rule() | nil,
           validity_days: pos_integer() | nil,
           retention_years: pos_integer() | nil,
           entry_key: String.t() | nil,
@@ -167,6 +168,7 @@ defmodule EhSurveys.Store.Definition do
          kind: definition.kind,
          assurance: definition.assurance,
          signature_required: definition.signature_required,
+         subject_required: definition.subject_required,
          validity_days: validity_days,
          retention_years: retention_years,
          entry_key: definition.entry,
@@ -209,6 +211,7 @@ defmodule EhSurveys.Store.Definition do
              Definition.signature_rules(),
              :signature_required
            ),
+         {:ok, subject_rule} <- subject_required_from_rows(rows),
          {:ok, status} <- Normalize.member(rows.status, [:draft, :published], :status),
          {:ok, sections} <- sections_from_rows(rows.sections),
          {:ok, questions} <- questions_from_rows(rows.questions, loaders),
@@ -224,6 +227,7 @@ defmodule EhSurveys.Store.Definition do
         kind: kind,
         assurance: assurance,
         signature_required: rule,
+        subject_required: subject_rule,
         validity: pack(:days, rows.validity_days),
         retention: pack(:statutory, rows.retention_years),
         questions: questions,
@@ -237,6 +241,19 @@ defmodule EhSurveys.Store.Definition do
 
   def from_rows(_rows, _opts) do
     {:error, [definition: {"must be the stored rows of a definition", []}]}
+  end
+
+  # `subject_required` arrives from a **nullable** column added after the first
+  # release, so absent and `nil` mean the same thing and both mean `:either` —
+  # the declaration a definition written before the member existed carries. A
+  # store that has not migrated reads the same as one whose author said
+  # nothing, which is the honest answer in both cases. Anything else present is
+  # normalised like every other member, so a bad string is still refused.
+  defp subject_required_from_rows(rows) do
+    case Map.get(rows, :subject_required) do
+      nil -> {:ok, :either}
+      value -> Normalize.member(value, Definition.subject_rules(), :subject_required)
+    end
   end
 
   # `Definition.new/1` refuses publication fields, because a definition becomes

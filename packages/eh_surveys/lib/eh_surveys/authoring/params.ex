@@ -59,8 +59,8 @@ defmodule EhSurveys.Authoring.Params do
   @typedoc "An error in the shape the rest of the library uses."
   @type error :: {atom() | String.t(), {String.t(), keyword()}}
 
-  @definition_members ~w(slug kind assurance signature_required version validity retention
-    questions entry edges sections)
+  @definition_members ~w(slug kind assurance signature_required subject_required version
+    validity retention questions entry edges sections)
 
   @question_members ~w(key label hint gate type config section)
 
@@ -144,6 +144,7 @@ defmodule EhSurveys.Authoring.Params do
         {:assurance, enumeration(attrs, "assurance", Assurance.levels(), mode)},
         {:signature_required,
          enumeration(attrs, "signature_required", Definition.signature_rules(), mode)},
+        {:subject_required, subject_required(attrs)},
         {:version, version(attrs)},
         {:validity, validity(attrs)},
         {:retention, retention(attrs)},
@@ -316,6 +317,24 @@ defmodule EhSurveys.Authoring.Params do
   end
 
   defp one_of(permitted), do: {"must be one of %{options}", [options: permitted]}
+
+  # Optional in **both** modes, unlike `signature_required`, which is a
+  # decision with no defensible default. `:either` is one, so an absent member
+  # is an answer — the author did not constrain the respondent's identity —
+  # rather than an omission a creating caller has to be told about. `null`
+  # says the same thing explicitly, the way it does for the nullable column
+  # this member is stored in.
+  defp subject_required(attrs) do
+    rules = Definition.subject_rules()
+
+    case fetch(attrs, "subject_required") do
+      :error -> {:ok, :absent}
+      {:ok, nil} -> {:ok, :either}
+      {:ok, value} when is_atom(value) -> member(value, rules, "subject_required")
+      {:ok, value} when is_binary(value) -> named(value, rules, "subject_required")
+      {:ok, _other} -> {:error, [subject_required: one_of(rules)]}
+    end
+  end
 
   # `{:days, n}` and `{:statutory, n}` are tuples, which JSON has no term for,
   # so they arrive as the number and the unit is the member's own. `null` is

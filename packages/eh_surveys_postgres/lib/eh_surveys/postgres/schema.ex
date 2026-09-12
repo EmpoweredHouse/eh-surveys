@@ -17,9 +17,15 @@ defmodule EhSurveys.Postgres.Schema do
 
   A version may add no table and no function: version 4 adds an index, which
   `M35`'s unversioned page needs in order to read a slug in `submitted_at`
-  order without sorting the whole slug first. It still has its own file and its
-  own step, because "what this release installs" has to be answerable by
-  version rather than by reading the SQL.
+  order without sorting the whole slug first, and version 6 adds one nullable
+  column for `subject_required`. Both still have their own file and their own
+  step, because "what this release installs" has to be answerable by version
+  rather than by reading the SQL.
+
+  Version 6 is additive in the sense `CLAUDE.md` requires of a change reaching
+  rows a trigger protects: the column is nullable and `NULL` means `:either`,
+  so no existing row is rewritten, backfilled or read differently than it was
+  written.
   """
 
   @versions %{
@@ -33,7 +39,8 @@ defmodule EhSurveys.Postgres.Schema do
     2 => %{tables: ~w(invitations), functions: []},
     3 => %{tables: ~w(tombstones), functions: ~w(protect_tombstone)},
     4 => %{tables: [], functions: []},
-    5 => %{tables: ~w(submission_timestamps), functions: ~w(protect_timestamp)}
+    5 => %{tables: ~w(submission_timestamps), functions: ~w(protect_timestamp)},
+    6 => %{tables: [], functions: []}
   }
 
   @latest @versions |> Map.keys() |> Enum.max()
@@ -44,7 +51,7 @@ defmodule EhSurveys.Postgres.Schema do
   ## Examples
 
       iex> EhSurveys.Postgres.Schema.latest()
-      5
+      6
 
   """
   @spec latest() :: pos_integer()
@@ -56,7 +63,7 @@ defmodule EhSurveys.Postgres.Schema do
   ## Examples
 
       iex> EhSurveys.Postgres.Schema.versions()
-      [1, 2, 3, 4, 5]
+      [1, 2, 3, 4, 5, 6]
 
   """
   @spec versions() :: [pos_integer()]

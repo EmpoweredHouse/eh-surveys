@@ -217,6 +217,43 @@ true = Keyword.has_key?(errors, :signer_role)
 "person_41" = Submission.context(record).subject_ref
 ```
 
+## A form can demand a subject, or refuse one
+
+The level decides this for you from `:signed` upwards: a signature whose
+signatory cannot be named is not a documentary-form signature, so an anonymous
+grant is refused there. Below that, both answers are legal and the form says
+which it wants — `subject_required`, beside `signature_required` and meaning
+the same kind of thing.
+
+```elixir
+{:ok, whistleblowing, _warnings} =
+  Definition.publish(%{form.(:sealed, :none, [], %{}) | subject_required: :forbidden})
+
+{:ok, named} = Grant.new(identity_method: "oauth", subject_ref: "person_41")
+{:error, errors} = Grant.check(named, whistleblowing)
+true = Keyword.has_key?(errors, :subject_ref)
+
+{:ok, nobody} = Grant.new(identity_method: "public")
+:ok = Grant.check(nobody, whistleblowing)
+```
+
+Demanding anonymity at `:signed` or above contradicts the level, so publication
+refuses it while you can still choose which half to change:
+
+```elixir
+{:error, errors} =
+  Definition.publish(%{form.(:signed, :handwritten, signature, signature_edges)
+                       | subject_required: :forbidden})
+
+true = Keyword.has_key?(errors, :subject_required)
+```
+
+The check is **presence**. The library sees whether a `subject_ref` is there
+and nothing about whether it names anybody, so `subject_ref: "anonymous"`
+satisfies `:required`. It is a demand recorded in the definition — inside its
+checksum, so two hosts cannot read one published version two ways — and not a
+security control. ADR 0040 says why that is still worth having.
+
 ## A missing configuration is caught at authoring, not at the desk
 
 `:timestamped` needs a timestamp client, and the time to find out that nobody

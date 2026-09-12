@@ -66,7 +66,8 @@ defmodule EhSurveys.Postgres.Store do
   alias EhSurveys.Timestamp
 
   @definition_columns ~w(slug version status kind assurance signature_required
-    validity_days retention_years entry_key published_at published_by checksum)
+    subject_required validity_days retention_years entry_key published_at published_by
+    checksum)
 
   @submission_columns ~w(id definition_id definition_slug definition_version assurance
     state subject_ref operator_ref device_ref scope channel identity_method signer_role
@@ -261,6 +262,7 @@ defmodule EhSurveys.Postgres.Store do
       Atom.to_string(rows.kind),
       Atom.to_string(rows.assurance),
       Atom.to_string(rows.signature_required),
+      Atom.to_string(rows.subject_required),
       rows.validity_days,
       rows.retention_years,
       rows.entry_key,
@@ -376,6 +378,7 @@ defmodule EhSurveys.Postgres.Store do
         kind: fields["kind"],
         assurance: fields["assurance"],
         signature_required: fields["signature_required"],
+        subject_required: fields["subject_required"],
         validity_days: fields["validity_days"],
         retention_years: fields["retention_years"],
         entry_key: fields["entry_key"],

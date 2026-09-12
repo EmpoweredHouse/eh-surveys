@@ -208,6 +208,31 @@ defmodule EhSurveys.Migration do
     :ok
   end
 
+  # Version 6 adds no table, so `empty!/3` would check nothing and pass — which
+  # would look like a check and be none. It adds one nullable column to a table
+  # version 1 created, and dropping a column destroys a fact about rows that an
+  # index never holds: the author's declaration about the respondent's
+  # identity. So the emptiness test is asked of the column rather than of a
+  # table. `NULL` means `:either`, which is the declaration a definition
+  # written before the column carries anyway, so a row that never used it loses
+  # nothing by the drop.
+  defp removable(host_repo, schema, 6) do
+    table = schema <> ".eh_surveys_definitions"
+
+    _locked = query(host_repo, "LOCK TABLE #{table} IN ACCESS EXCLUSIVE MODE")
+
+    declared =
+      query(
+        host_repo,
+        "SELECT EXISTS (SELECT 1 FROM #{table} WHERE subject_required IS NOT NULL)"
+      )
+
+    if declared.rows == [[true]],
+      do: raise(Ecto.MigrationError, "cannot remove eh_surveys schema containing data")
+
+    :ok
+  end
+
   defp removable(_host_repo, _schema, version) do
     raise Ecto.MigrationError,
           "removing eh_surveys schema version #{version} is not implemented"

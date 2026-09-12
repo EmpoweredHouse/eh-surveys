@@ -502,6 +502,33 @@ defmodule EhSurveys.Authoring.ParamsTest do
 
       assert {:error, [signature_required: _reason]} =
                Params.changes(%{"signature_required" => "x"})
+
+      assert {:error, [subject_required: _reason]} =
+               Params.changes(%{"subject_required" => "sometimes"})
+    end
+
+    test "subject_required is optional where signature_required is not" do
+      # `signature_required` is one of the four a creating caller must answer.
+      # `subject_required` is not, because `:either` is a defensible default
+      # and an absent member is an answer rather than an omission.
+      assert {:ok, attributes} = Params.definition(whole())
+      refute Keyword.has_key?(attributes, :subject_required)
+
+      assert {:ok, attributes} =
+               Params.definition(whole(%{"subject_required" => "forbidden"}))
+
+      assert attributes[:subject_required] == :forbidden
+    end
+
+    test "a null subject_required says :either, as the nullable column does" do
+      assert {:ok, attributes} = Params.definition(whole(%{"subject_required" => nil}))
+      assert attributes[:subject_required] == :either
+    end
+
+    test "a misspelt subject_required is refused rather than silently dropped" do
+      assert {:error, errors} = Params.definition(whole(%{"subject_requried" => "required"}))
+      assert [{:definition, {message, _options}}] = errors
+      assert message =~ "does not have the member"
     end
 
     test "something that is not attributes is still not attributes" do

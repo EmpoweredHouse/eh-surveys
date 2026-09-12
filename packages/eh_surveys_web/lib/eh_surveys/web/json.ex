@@ -51,6 +51,7 @@ defmodule EhSurveys.Web.Json do
       "kind" => Atom.to_string(definition.kind),
       "assurance" => Atom.to_string(definition.assurance),
       "signature_required" => Atom.to_string(definition.signature_required),
+      "subject_required" => Atom.to_string(definition.subject_required),
       "validity" => tagged(definition.validity),
       "retention" => tagged(definition.retention),
       "checksum" => definition.checksum,

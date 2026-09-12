@@ -324,7 +324,7 @@ minutes, look at `pg_stat_activity`.
 
 **74. Adding a schema version moves
 `packages/eh_surveys_postgres/test/migration_test.exs`.**
-The schema is at version 5, and every version's SQL is frozen byte for byte
+The schema is at version 6, and every version's SQL is frozen byte for byte
 once it ships.
 
 **75. In `migration_test.exs`, assert `Schema.latest/0` rather than a literal.**

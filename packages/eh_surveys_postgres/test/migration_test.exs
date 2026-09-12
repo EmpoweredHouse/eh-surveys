@@ -348,7 +348,7 @@ defmodule EhSurveys.Postgres.MigrationTest do
           [prefix: nil],
           [prefix: "a\";DROP SCHEMA public;--"],
           [prefix: String.duplicate("a", 64)],
-          [version: 6],
+          [version: Schema.latest() + 1],
           [version: "1"],
           [unknown: true],
           [prefix: "a", prefix: "b"],
@@ -616,6 +616,12 @@ defmodule EhSurveys.Postgres.MigrationTest do
     use Ecto.Migration
     def up, do: EhSurveys.Migration.up(version: 5, prefix: prefix() || "public")
     def down, do: EhSurveys.Migration.down(version: 4, prefix: prefix() || "public")
+  end
+
+  defmodule ToV6 do
+    use Ecto.Migration
+    def up, do: EhSurveys.Migration.up(version: 6, prefix: prefix() || "public")
+    def down, do: EhSurveys.Migration.down(version: 5, prefix: prefix() || "public")
   end
 
   defmodule ToV2 do
@@ -1220,6 +1226,104 @@ defmodule EhSurveys.Postgres.MigrationTest do
           Repo.rollback(:done)
         end)
         |> then(fn {:error, :done} -> {:ok, :done} end)
+    end
+  end
+
+  describe "schema version 6" do
+    setup %{p: p} do
+      # The shared setup installs the newest version; these want the step.
+      sql("DROP SCHEMA \"#{p}\" CASCADE")
+      sql("CREATE SCHEMA \"#{p}\"")
+      assert :ok = Ecto.Migrator.up(Repo, 5, ToV5, prefix: p, log: false)
+      :ok
+    end
+
+    test "is reached from version 5 by one nullable column, and touches no row", %{p: p} do
+      definition = definition(p, "sealed")
+      publish(p, definition)
+      record(p, definition, "kept")
+
+      assert :ok = Ecto.Migrator.up(Repo, 6, ToV6, prefix: p, log: false)
+
+      assert [[6]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+      assert [["CHECK ((version = ANY (ARRAY[1, 2, 3, 4, 5, 6])))"]] = marker_checks(p)
+      assert [["kept"]] = sql("SELECT id FROM #{table(p, "submissions")}").rows
+    end
+
+    # `CLAUDE.md` requires a schema change against protected rows to be
+    # additive, with a nullable column and a defined "absent means". A row
+    # written before the column exists keeps whatever it said and reads back as
+    # `:either`, which is the declaration it always carried.
+    test "a definition published before the column keeps its row and means :either", %{p: p} do
+      definition = definition(p, "sealed")
+      publish(p, definition)
+
+      assert :ok = Ecto.Migrator.up(Repo, 6, ToV6, prefix: p, log: false)
+
+      assert [[nil]] =
+               sql("SELECT subject_required FROM #{table(p, "definitions")} WHERE id=$1", [
+                 definition
+               ]).rows
+    end
+
+    test "the column admits the three rules and refuses a fourth", %{p: p} do
+      assert :ok = Ecto.Migrator.up(Repo, 6, ToV6, prefix: p, log: false)
+
+      for rule <- ["required", "forbidden", "either"] do
+        id = definition(p, "plain", "form_#{rule}")
+
+        sql("UPDATE #{table(p, "definitions")} SET subject_required=$1 WHERE id=$2", [rule, id])
+
+        assert [[^rule]] =
+                 sql("SELECT subject_required FROM #{table(p, "definitions")} WHERE id=$1", [id]).rows
+      end
+
+      id = definition(p, "plain", "form_bad")
+
+      assert_raise Postgrex.Error, ~r/subject_required/, fn ->
+        sql("UPDATE #{table(p, "definitions")} SET subject_required='maybe' WHERE id=$1", [id])
+      end
+    end
+
+    test "comes back off while nobody declared one, and puts the marker back", %{p: p} do
+      assert :ok = Ecto.Migrator.up(Repo, 6, ToV6, prefix: p, log: false)
+
+      definition = definition(p, "plain")
+      publish(p, definition)
+
+      assert :ok = Ecto.Migrator.down(Repo, 6, ToV6, prefix: p, log: false)
+
+      assert [[5]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+      assert [["CHECK ((version = ANY (ARRAY[1, 2, 3, 4, 5])))"]] = marker_checks(p)
+
+      assert :ok = Ecto.Migrator.up(Repo, 6, ToV6, prefix: p, log: false)
+      assert [[6]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+    end
+
+    # Version 6 adds no table, so the table-shaped emptiness check would pass
+    # vacuously — which would look like a check and be none. Dropping the
+    # column destroys a fact an index never holds: what the author declared
+    # about the respondent's identity. So the question is asked of the column.
+    test "refuses to come off while a definition declares one", %{p: p} do
+      assert :ok = Ecto.Migrator.up(Repo, 6, ToV6, prefix: p, log: false)
+
+      id = definition(p, "plain")
+      sql("UPDATE #{table(p, "definitions")} SET subject_required='forbidden' WHERE id=$1", [id])
+      publish(p, id)
+
+      assert_raise Ecto.MigrationError, ~r/containing data/, fn ->
+        Ecto.Migrator.down(Repo, 6, ToV6, prefix: p, log: false)
+      end
+    end
+
+    test "a fresh database reaches it in one call", %{p: p} do
+      sql("DROP SCHEMA \"#{p}\" CASCADE")
+      sql("CREATE SCHEMA \"#{p}\"")
+
+      assert :ok = Ecto.Migrator.up(Repo, 7, ToV6, prefix: p, log: false)
+
+      assert [[6]] = sql("SELECT version FROM #{table(p, "schema_version")}").rows
+      assert Schema.latest() == 6
     end
   end
 
