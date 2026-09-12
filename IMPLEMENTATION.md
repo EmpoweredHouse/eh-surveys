@@ -50,7 +50,7 @@ id: `M35` is a phase-3 milestone and is listed among them.
 | `M39` | The descriptor carries `config`, because two field types cannot be drawn without it | 3 | 1d | done | |
 | `M40` | A definition can be read back, because two documents say it already can | 3 | 1d | done | |
 | `M41` | A respondent can go back, which `flow-v1` already assumes they can | 3 | 2d | done | |
-| `M42` | A definition says whether it needs a subject, or refuses one | 3 | ? | **→ current** | |
+| `M42` | A definition says whether it needs a subject, or refuses one | 3 | 2d | done | |
 | `M45` | A record may not claim a level nobody delivered | 3 | 1d | done | |
 | `M21` | The signed tier and the category gate | 4 | 3d | done | |
 | `M22` | Evidence bundle | 4 | 3d | done | |
@@ -77,6 +77,12 @@ asserts all of that on every commit, before rather than after. What is left is
 one command, and it is the only action in this plan that cannot be undone:
 `CONTRIBUTING.md` has it, with what it does that is permanent. A row saying
 `done` without that sentence would imply a release exists.
+
+**The plan is complete again, and the table says so by carrying no `→ current`
+at all.** `M42` was the last reservation and it is done. What is left is
+`M34`'s one command, which is the maintainer's and is the only action in this
+plan that cannot be undone — the pointer does not move to it, because a row
+that is waiting on a person is not work in progress.
 
 **`M37` and `M38` reopen a plan that was complete**, and the table said so by
 carrying no `→ current` at all. Both are reservations rather than work orders,

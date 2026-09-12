@@ -1,6 +1,6 @@
 # M42 — A definition says whether it needs a subject, or refuses one
 
-Phase: 3 · Estimate: 2d · Status: in-progress · Depends on: M08, M18, and M21
+Phase: 3 · Estimate: 2d · Status: done · Depends on: M08, M18, and M21
 for the rule it extends
 
 > This file **was** a reservation: a goal, the constraints that were already
@@ -318,4 +318,79 @@ milestone that needed a vector edited would have changed what a record says.
 
 ## Decisions taken
 
-None yet.
+**1. The member is `subject_required`, not `identity_required`.** It governs
+the presence of `subject_ref` and nothing else, and `CLAUDE.md` reserves
+identity for what this library does not own. A name that promised more would
+be the first sentence a reader believed. `docs/adr/0040` records the shape and
+prices the three it rejected.
+
+**2. It defaults and is not enforced.** The four enforced keys are enforced
+because none has a defensible default; `:either` is one. The counter-argument
+— that silence is the dangerous default for the whistleblowing case this
+milestone exists to serve — is answered by the fact that an author who needs a
+form to be anonymous is the author who will say so, while making every author
+of a satisfaction survey answer a question about anonymity turns the field into
+noise.
+
+**3. The estimate moved from unknown to 2d, and criterion 7 is why.** The
+member is not only a struct member: `EhSurveys.Postgres.Store`'s
+`@definition_columns` names every one of them, so the PostgreSQL package took
+schema version 6 and every version's SQL is frozen once it ships. This is the
+argument the reservation predicted it would miss, and it was found before the
+criteria were written rather than during the work.
+
+**4. The HTTP layer was in scope and the descriptor was not.** A host driving
+the library over JSON could not have declared the member at all without
+`EhSurveys.Authoring.Params` and `EhSurveys.Web.Json` carrying it, which would
+have defeated the milestone for that host — and `M40`'s property, *what comes
+back is what a second POST would accept*, would have quietly round-tripped a
+declaration to its default. The descriptor is the other way: by the time a fill
+has one, the declaration has been enforced at draft open and there is nothing
+left for it to decide.
+
+**5. Version 6's `down` asks its question of the column.** Version 6 adds no
+table, so the table-shaped emptiness check would have passed vacuously — a
+check that looks like one and is none.
+
+## What the two reviews found
+
+Both ran. `/code-review` found two; CodeRabbit completed on the first attempt
+— `{"type":"complete","status":"review_completed","findings":2}` — and found
+two more. Nothing repeated.
+
+**Fixed — the version 6 `down` refused every database this library had written
+to.** It asked whether any row carried a non-NULL `subject_required`, but the
+store writes `'either'` for a definition whose author declared nothing, so one
+ordinary definition was enough. It now asks for a declaration that is not the
+default. **Its test had passed because the fixture inserts the row with raw SQL
+that omits the column**, leaving `NULL` — the one shape that cannot exercise
+the check. The test now writes both shapes an undeclared row can have.
+
+**Fixed — `Atom.to_string(nil)` wrote the string `"nil"`.**
+`EhSurveys.Store.Definition.t()` permits `nil` for the member, because the
+column is nullable and absent means `:either`; the Postgres store then tripped
+the column's own CHECK with a raw `Postgrex.Error` instead of storing an
+absence.
+
+**Answered, not fixed — CodeRabbit asked for `d1`, `d2` and `d3` serialisers
+alongside `d4`, so that old definitions stay verifiable.** They are not
+verified. `EhSurveys.Definition.checksum/1`'s own documentation says the
+checksum is **not load-bearing**: a record carries its own question text
+(`spec/canon-v1.md` §6.5.1) and is verifiable without the definition it was
+made against, and the only comparison in the tree recomputes a definition
+published in the same run. An old tag identifies what a checksum *was hashed
+with*; it has never meant that a later release can reproduce it. `M14` and
+`M36` made the same bump and neither added a legacy serialiser. And `M34` is
+`publication outstanding`, so no `d1`, `d2` or `d3` checksum exists outside
+this repository's history.
+
+**Answered, not fixed — CodeRabbit asked `Store.Definition.to_rows/2` to
+validate `subject_required` before the row reaches the database.** Measured on
+2026-09-13 against PostgreSQL: a hand-built definition carrying
+`signature_required: :maybe` and one carrying `subject_required: :maybe` both
+raise `Postgrex.Error` on `put_definition/2`. This is a pre-existing property
+of that write path shared by every enumerated member, not something this
+milestone introduced. Validating one of them would imply its neighbours are
+validated when they are not, which is worse than an inconsistency that is at
+least uniform. It belongs to a change that validates all of them, and that is
+not this one's.
