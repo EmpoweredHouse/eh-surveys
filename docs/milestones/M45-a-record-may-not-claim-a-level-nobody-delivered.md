@@ -1,14 +1,15 @@
 # M45 — A record may not claim a level nobody delivered
 
-Phase: 3 · Estimate: ? · Status: todo · Depends on: M08 for the ladder, M21 for
+Phase: 3 · Estimate: 1d · Status: in-progress · Depends on: M08 for the ladder, M21 for
 the signed tier, M44 for the demonstration
 
-> This file is a **reservation**: a goal, what is settled, and no Definition of
-> done. `M44` raised it and deliberately did not take it, because both honest
-> answers change a package and `docs/adr/0032` says an example does not.
+> `M44` raised this and deliberately did not take it, because every honest
+> answer changes a package and `docs/adr/0032` says an example does not.
 >
-> Do **not** start this by writing code. The shape of the answer is the whole
-> question, and it is argued below rather than decided.
+> **The shape was agreed on 2026-09-12 and is shape 1 below: refuse.** The four
+> shapes and their costs are left standing rather than trimmed to the winner,
+> because the argument is the thing a reader will want when they ask why the
+> top rung cannot be published.
 
 ## The defect, measured
 
@@ -69,6 +70,35 @@ is the option this repository's own rules are least comfortable with.
 warns; or `:qualified` permitted only when the host also passes something
 naming what produced the seal. Neither is worked out.
 
+## The shape, agreed
+
+**Shape 1: `EhSurveys.Definition.publish/2` refuses `:qualified`.** Not "refuses
+it unless configured" — refuses it, because configuring the key is not a remedy
+for a seal the library does not produce.
+
+Three reasons, in the order they carried the decision:
+
+1. **The damage is permanent and lands in the record.** `spec/canon-v1.md` §6.2
+   puts the level inside the signed payload and the specs are frozen, so a
+   record sealed claiming `:qualified` verifies as `:qualified` for as long as
+   it is kept. Every other defect in this repository is fixable afterwards.
+   This one is not.
+2. **The window costs nothing exactly once.** `M34` is `publication
+   outstanding`; nothing is on hex, so nobody has configured the key. After the
+   first publish the same change breaks a real host, and the argument for
+   making it gets weaker every release.
+3. **The document already says it.** `docs/design.md` §6: *"No qualified seals
+   in v1 — seam only."* Today that describes an intention the code does not
+   enforce. This makes the code agree with the sentence rather than the
+   sentence describe a hope.
+
+What the other three cost is below and does not change. Shape 4's precedent —
+`Definition.unproven/1` warns rather than refusing — was the closest call, and
+it does not transfer: that warning exists where the library *cannot know what a
+form is for*, and its own comment says so. A satisfaction survey at `:plain`
+asking for consent is a real form somebody meant. Nobody means "claim
+`:qualified` and produce nothing".
+
 ## What is settled
 
 **1. `spec/` is not edited.** The level is in the payload by `canon-v1` §6.2
@@ -96,7 +126,86 @@ lines and is the fastest way to see it.
 
 ## Definition of done
 
-To be written when the work starts, and after the shape is agreed.
+Written after the shape was agreed and before any of the code, in a commit
+touching this file alone.
+
+**1. Publishing at `:qualified` is refused, configured or not.** Both halves
+asserted separately, because today they differ: with nothing configured it is
+already refused (for the wrong reason), and **with a module configured it
+publishes** — which is the behaviour this milestone exists to remove.
+
+**2. The refusal says what is true and does not offer a remedy that is not
+one.** Today's message is *"level %{level} needs %{key} configured; configure
+it or drop to %{drop_to}"*. After this, configuring the key is not a remedy, so
+the message must not suggest it: it says this library does not produce a
+qualified seal, and names what to drop to.
+
+**3. A record already sealed at `:qualified` still loads and verifies.**
+Settled constraint 2, and it has to be tested by a route that does not publish
+— after this change there is no such route. `spec/` is untouched, the corpus is
+green with no vector edited, and the schema version does not move.
+
+**4. The five levels stay five.** `EhSurveys.Assurance.levels/0`,
+`docs/design.md` §1's table and `spec/canon-v1.md` all describe a ladder of
+five and this does not shorten it. The top rung is declared, described, and
+refused at publication — a level that exists and cannot be reached is a
+different thing from a level that does not exist.
+
+**5. `:qualified_signer`'s fate is decided in writing.** If the key stays, it
+is a seam that publication now refuses, and `EhSurveys.Config`'s moduledoc —
+which currently explains at length why nothing is checked there — says so, or
+the two documents disagree about the same key. If it goes, `Assurance`'s
+`config_keys` for the level goes with it and `examples/studio`'s screen stops
+naming it. Either is fine; leaving the question unanswered is not.
+
+**6. An ADR, and `docs/design.md` corrected in the same commit.** §6's "No
+qualified seals in v1 — seam only" becomes a sentence about what is enforced
+rather than intended, and §1's row is checked for the same. `CLAUDE.md` requires
+both together when a decision narrows that document.
+
+**7. `examples/studio` follows, and `M44`'s record is not edited.** The demo's
+step 4 currently walks through the open door and seals a record claiming
+`:qualified`; after this it shows the refusal. `M44`'s file keeps its text —
+**a closed record keeps its text**, and it is a true account of what was true
+when it was written, the way `docs/adr/0021` and `0027` keep sentences
+`docs/design.md` §1.1 has since corrected. This file is where the supersession
+is recorded. `scripts/examples.sh`'s studio floor moves by however many checks
+change, and by no more.
+
+**8. Trap 110's neighbour is considered.** Nothing here is about
+`phx-value-value`, but `docs/traps.md` gains an entry if this costs a day —
+and the likeliest candidate is a reader asking why a level in the ladder cannot
+be published, which is exactly what criterion 2's message exists to answer in
+place of a trap.
+
+**9. All gates green, locally and in CI**: `mix gates` in every package, then
+`neutrality.sh`, `core-only.sh`, `conformance.sh`, `tsa.sh`, `examples.sh`,
+`guides.sh`, `docs.sh`, `adopt.sh`, `vector-coverage.py --check` and
+`adr-index.py --check`; then `gh run list` and `gh run view <id> --json jobs`,
+read job by job. Kill anything on 4041 and 4042 first.
+
+**10. `/code-review` over the changes, then CodeRabbit over the same range**,
+every finding fixed or answered in writing under "Decisions taken". CodeRabbit
+failed three times during `M44` before succeeding on the fourth and finding
+two things — so a transport error is retried rather than recorded as a clean
+review.
+
+**11. `M45` is marked done here and in `IMPLEMENTATION.md`, and the pointer
+moves to `M42`** — the last reservation, whose shape must be agreed before any
+of its code, the same way this one's was.
+
+## What this milestone deliberately does not do
+
+**Build a qualified signer.** That is shape 2 and it stays refused for the
+reason `docs/design.md` §4 gives: a behaviour whose only implementations would
+live outside the library, for a service nobody here has talked to. `M29` is the
+precedent for spiking before naming one, and no spike has happened.
+
+**Touch a record that already exists.** Sealed rows are never updated, and
+anything sealed at `:qualified` keeps verifying under the version it was
+written with.
+
+**Remove the level.** Criterion 4.
 
 ## Decisions taken
 
