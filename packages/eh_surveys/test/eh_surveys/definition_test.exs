@@ -248,12 +248,74 @@ defmodule EhSurveys.DefinitionTest do
       refute missing_message == wrong_message
     end
 
-    test "refuses :qualified with no signer, naming its own key" do
+    # `M45`, and the pair is the whole of it. This level was refused for want of
+    # `:qualified_signer` and **published** once any module at all was named
+    # there, because the key names no behaviour to check — after which every
+    # completed fill sealed a record claiming a level nothing delivered, inside
+    # the signed payload where `canon-v1` freezes it. `docs/adr/0039`.
+    test "refuses :qualified whatever is configured, because the seal is not produced" do
       {:ok, draft} = Definition.new(Keyword.merge(@signed, assurance: :qualified))
 
-      assert {:error, errors} = Definition.publish(draft, config: Config.resolve())
-      assert {_message, opts} = errors[:assurance]
-      assert opts[:key] == :qualified_signer
+      for config <- [Config.resolve(), Config.resolve(qualified_signer: __MODULE__)] do
+        assert {:error, errors} = Definition.publish(draft, config: config)
+
+        assert {"%{level} promises a seal this library does not produce, so no " <>
+                  "configuration reaches it; publish at %{instead} or lower",
+                opts} = errors[:assurance]
+
+        assert opts == [level: :qualified, instead: :timestamped]
+      end
+    end
+
+    # The refusal must not offer a remedy that is not one: naming the key would
+    # send an author to configure their way out of something configuration does
+    # not reach, which is exactly what the old message did.
+    test "and the refusal neither names the key nor tells anybody to configure it" do
+      {:ok, draft} = Definition.new(Keyword.merge(@signed, assurance: :qualified))
+
+      assert {:error, [assurance: {message, opts}]} =
+               Definition.publish(draft, config: Config.resolve(qualified_signer: __MODULE__))
+
+      refute message =~ "configured"
+      refute opts[:key] == :qualified_signer
+      assert length(Definition.publish(draft, config: Config.resolve()) |> elem(1)) == 1
+    end
+
+    # `M45` criterion 3 asked that a record already sealed at `:qualified` still
+    # load and verify, "by a route that does not publish". There is no such
+    # route and there is no longer any route at all: `Draft.new/1` refuses a
+    # definition that is not published, `freeze/2` is private, and publication
+    # now refuses the level — so the state cannot be reached, which is the
+    # milestone working rather than a gap in it. The milestone file records the
+    # criterion as unmeetable and says why.
+    #
+    # What is asserted instead is the thing the criterion was protecting: the
+    # refusal lives in `publish/2` and the sealing path does not consult it.
+    # `EhSurveys.Submission` and `EhSurveys.Integrity` are untouched by `M45`,
+    # the frozen corpus still passes unchanged, and a record at the highest
+    # level this library **does** produce still seals and verifies.
+    test "sealing is untouched at the highest level this library produces" do
+      definition =
+        EhSurveys.Store.Conformance.Fixtures.definition(
+          assurance: :signed,
+          signature_required: :handwritten
+        )
+
+      {:ok, published, _warnings} = Definition.publish(definition, config: Config.resolve())
+      record = EhSurveys.Store.Conformance.Fixtures.record(published)
+
+      assert EhSurveys.Submission.assurance(record) == :signed
+      assert EhSurveys.Submission.verify(record) == :ok
+    end
+
+    # The rung stays in the ladder. `spec/canon-v1.md` describes five levels and
+    # a record sealed at this one before the refusal existed keeps verifying as
+    # one — declared and unreachable is not the same as absent.
+    test "the level is still one of the five, and still describes what it would cost" do
+      assert :qualified in EhSurveys.Assurance.levels()
+      refute EhSurveys.Assurance.produced?(:qualified)
+      assert EhSurveys.Assurance.produced?(:timestamped)
+      assert EhSurveys.Assurance.cost_profile(:qualified).external_service == :trust_provider
     end
 
     test "the error carries interpolation values, not a formatted string" do

@@ -69,6 +69,15 @@ defmodule EhSurveys.Assurance do
 
   @ranks @levels |> Enum.with_index() |> Map.new()
 
+  # An allow-list, and the direction is the point. `produced?/1` written as
+  # "not `:qualified`" would grant every rung added later without anybody
+  # deciding to, which is the shape `M45` exists to remove: `:qualified`
+  # published because nothing had to opt it in. `EhSurveys.Access` refuses by
+  # allow-list for the same reason. A sixth level is therefore refused at
+  # publication until it is named here, which is a line in a diff rather than
+  # a silence.
+  @produced [:plain, :sealed, :signed, :timestamped]
+
   @profiles %{
     plain: %{external_service: :none, cost_per_document: :zero, config_keys: []},
     sealed: %{external_service: :none, cost_per_document: :zero, config_keys: []},
@@ -236,6 +245,37 @@ defmodule EhSurveys.Assurance do
   """
   @spec cost_profile(level()) :: cost_profile()
   def cost_profile(level), do: Map.fetch!(@profiles, level!(level))
+
+  @doc """
+  Whether this library produces what the level promises.
+
+  True at every rung but the top. `:qualified` promises a qualified electronic
+  signature and nothing here makes one — `docs/design.md` §6's "No qualified
+  seals in v1 — seam only" — so `EhSurveys.Definition.publish/2` refuses it,
+  and no configuration reaches it.
+
+  It is a separate question from `free?/1`. A level can cost money and still be
+  produced (`:timestamped`, once a client is configured); this one asks whether
+  the seal exists to be had at all. `docs/adr/0039` records why the answer is a
+  refusal rather than a warning, and `docs/milestones/M45` what the other three
+  shapes would have cost.
+
+  The rung stays in the ladder. `spec/canon-v1.md` describes five levels and a
+  record sealed at `:qualified` before this refusal existed keeps verifying as
+  one — a rung that is declared and cannot be reached is a different thing from
+  a rung that does not exist.
+
+  ## Examples
+
+      iex> EhSurveys.Assurance.produced?(:timestamped)
+      true
+
+      iex> EhSurveys.Assurance.produced?(:qualified)
+      false
+
+  """
+  @spec produced?(level()) :: boolean()
+  def produced?(level), do: level!(level) in @produced
 
   @doc """
   Whether a level needs no external service and no configuration.

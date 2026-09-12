@@ -108,14 +108,15 @@ builder now offers all five and reads what each costs from
 with nothing configured; `:timestamped` and `:qualified` are refused naming the
 key they want.
 
-And then `:qualified` **publishes**, given any module at all as its signer —
-because that key names no behaviour for the library to check, which
-`EhSurveys.Config` says outright rather than pretending. A record then seals
-claiming `qualified` with nothing qualified behind it, and `canon-v1` puts the
-level inside the signed bytes. `docs/design.md` §6's "No qualified seals in v1
-— seam only" is an unattended door rather than a locked one, and `mix demo`
-walks through it. Whether the library should stop that is `M45`, reserved and
-deliberately not taken here: an example does not change a package.
+`:qualified` is refused for a different reason from `:timestamped`, and the
+difference is the whole of `M45`. It **used to publish**, given any module at
+all as its signer, because that key names no behaviour for the library to
+check — and a record then sealed claiming `qualified` with nothing qualified
+behind it, inside the signed bytes where `canon-v1` freezes it. This example is
+what found that. `docs/adr/0039` shut the door: publication refuses the level
+whatever is configured, because configuring a key is not a remedy for a seal
+that is not produced. The demo now shows the refusal holding against a
+configured signer.
 
 Dropping the form to `:plain` moves its own promise too. `signature_required`
 is the definition saying a handwritten signature will be provable, and the

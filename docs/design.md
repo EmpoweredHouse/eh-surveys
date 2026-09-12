@@ -55,7 +55,7 @@ legitimately runs a `plain` satisfaction survey beside a `signed` consent.
 | `:sealed` | canonical bytes, tagged digest, append-only, immutable versions | the content has not changed since it was recorded | none | zero |
 | `:signed` | a captured signature with `signer_role` and `identity_method` | a declaration of intent, attributable through the host's identity process | none | zero |
 | `:timestamped` | an RFC 3161 token over the digest, with archived certificate chain | the content existed no later than a stated moment, within a stated tolerance — and **not** that the authority was in good standing at that moment; a legal presumption where the authority is a qualified one, and ordering evidence otherwise | a timestamp authority | **non-zero** |
-| `:qualified` | a qualified electronic signature | written form under eIDAS | a trust provider | non-zero, seam only |
+| `:qualified` | a qualified electronic signature | written form under eIDAS | a trust provider | non-zero, **seam only and refused at publication** (§6, ADR 0039) |
 
 `:plain` through `:signed` are entirely free, and entirely in the core: nothing
 about signing is an optional package (ADR 0018). Only the top two cost money, and
@@ -989,7 +989,12 @@ reviewer filing it as a defect.
   no standing to decide whether a store is content-addressed or what deletion
   means. Put the file where your infrastructure already puts files and hand back
   the string. ADR 0035.
-- **No qualified seals in v1** — seam only.
+- **No qualified seals in v1** — seam only, and **refused at publication**.
+  `EhSurveys.Definition.publish/2` declines `:qualified` whatever is configured,
+  because `:qualified_signer` names no behaviour and so any module satisfied it —
+  after which a record sealed claiming a level nothing delivered, permanently,
+  inside the signed payload. This bullet described an intention the code did not
+  enforce until `docs/adr/0039`.
 - **No authentication or identity model.** §3.
 - **No component library, and no components at all.** The contract is data. A
   LiveView reference implementation lives in `examples/kiosk`, where it carries

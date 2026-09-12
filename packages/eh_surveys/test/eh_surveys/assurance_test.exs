@@ -168,4 +168,28 @@ defmodule EhSurveys.AssuranceTest do
       assert_raise ArgumentError, fn -> Assurance.below_current(:sealed, [%{id: 1}]) end
     end
   end
+
+  # `M45`, and `/code-review` made it an allow-list rather than "not
+  # `:qualified`". The direction is the point: a rung added later must be
+  # refused at publication until somebody names it produced, because the defect
+  # this milestone closed was a level publishing that nothing had opted in.
+  describe "produced?/1" do
+    test "every level answers, and only the top rung is unproduced" do
+      produced = Enum.filter(EhSurveys.Assurance.levels(), &EhSurveys.Assurance.produced?/1)
+
+      assert produced == [:plain, :sealed, :signed, :timestamped]
+      refute EhSurveys.Assurance.produced?(:qualified)
+    end
+
+    test "it is a separate question from free?/1" do
+      # `:timestamped` costs money and is still produced; the two predicates
+      # would agree if either were a rename of the other.
+      assert EhSurveys.Assurance.produced?(:timestamped)
+      refute EhSurveys.Assurance.free?(:timestamped)
+    end
+
+    test "a term that is not a level raises rather than answering true" do
+      assert_raise ArgumentError, fn -> EhSurveys.Assurance.produced?(:notarised) end
+    end
+  end
 end

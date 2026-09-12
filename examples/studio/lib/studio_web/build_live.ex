@@ -239,12 +239,14 @@ defmodule StudioWeb.BuildLive do
         </p>
 
         <p :if={@assurance == "qualified"} class="warn">
-          And the refusal is the only thing standing there. <code>:qualified_signer</code>
-          names <strong>no behaviour</strong>, so any module at all satisfies it — after
-          which the definition publishes and every record seals
+          And this one is refused <strong>whatever you configure</strong>. The seal is
+          not produced: <code>:qualified_signer</code> names no behaviour, so until
+          <code>docs/adr/0039</code> any module at all satisfied it — after which the
+          definition published and every record sealed
           <strong>claiming <code>qualified</code></strong> with nothing qualified behind
-          it. <code>docs/design.md</code> §6 calls this "seam only"; it is an unattended
-          door rather than a locked one, and <code>mix demo</code> walks through it.
+          it, inside the signed bytes where <code>canon-v1</code> freezes it.
+          <code>docs/design.md</code> §6's "seam only" is now enforced rather than
+          intended.
         </p>
 
         <p :if={@assurance in ["plain", "sealed"]} class="hint">

@@ -315,6 +315,7 @@ defmodule EhSurveys.Definition do
           validate_publishable(definition) ++
           validate(definition) ++
           validate_options(opts) ++
+          validate_level_produced(definition) ++
           validate_configured(definition, config) ++
           validate_gate_satisfiable(definition) ++
           validate_level_satisfiable(definition) ++
@@ -731,7 +732,11 @@ defmodule EhSurveys.Definition do
   # at the moment a record was owed a token, which is the discovery this gate
   # exists to move earlier.
   defp validate_configured(%__MODULE__{assurance: assurance}, %Config{} = config) do
-    if Assurance.level?(assurance) do
+    # A level this library does not produce is refused by
+    # `validate_level_produced/1`, and asking for its key as well would put two
+    # errors on one definition — one of them telling the author to configure
+    # their way out of something configuration does not reach.
+    if Assurance.level?(assurance) and Assurance.produced?(assurance) do
       Enum.flat_map(
         Assurance.cost_profile(assurance).config_keys,
         &configured_key(config, assurance, &1)
@@ -766,6 +771,32 @@ defmodule EhSurveys.Definition do
 
     {"level %{level} needs %{key} to implement %{behaviour}, and %{given} does not",
      [level: assurance, key: key, behaviour: behaviour, given: given]}
+  end
+
+  # What the level promises, against what this library **produces** — as opposed
+  # to `validate_level_satisfiable/1`, which asks what the *definition*
+  # declares. `:qualified` promises a qualified electronic signature and
+  # nothing here makes one, so it is refused at publication for `:wet_ink`'s
+  # reason below: a promise nothing can keep should fail while somebody is
+  # still authoring the form.
+  #
+  # Refused **whatever is configured**, which is the change `M45` made.
+  # `:qualified_signer` names no behaviour, so until now any module at all
+  # satisfied it and the definition published — after which every completed
+  # fill sealed a record claiming a level nothing delivered. `canon-v1` §6.2
+  # puts that claim inside the signed payload, where it is permanent and where
+  # the frozen spec means it can never be corrected. `docs/adr/0039`.
+  defp validate_level_produced(%__MODULE__{assurance: assurance}) do
+    if Assurance.level?(assurance) and not Assurance.produced?(assurance) do
+      [
+        assurance:
+          {"%{level} promises a seal this library does not produce, so no configuration " <>
+             "reaches it; publish at %{instead} or lower",
+           [level: assurance, instead: :timestamped]}
+      ]
+    else
+      []
+    end
   end
 
   # The one relation between what the rule demands and what the library

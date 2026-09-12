@@ -30,8 +30,12 @@ defmodule EhSurveys.SignedTest do
   end
 
   describe "publish/2 and what the level promises" do
+    # `:qualified` is not in the list, and its absence is the point: `M45` made
+    # publication refuse it before any question of the form is reached, because
+    # the level promises a seal this library does not produce. What that level
+    # does now is `EhSurveys.DefinitionTest`'s, beside the rest of the ladder.
     test "refuses a level that promises a signature over a form that declares none" do
-      for level <- [:signed, :timestamped, :qualified] do
+      for level <- [:signed, :timestamped] do
         draft = draft!(assurance: level, questions: [consent("agree")])
 
         assert {:error, errors} = Definition.publish(draft, config: configured())

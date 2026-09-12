@@ -121,6 +121,15 @@ defmodule EhSurveys.Config do
   this says so by answering the same as `configured?/2` rather than by
   pretending.
 
+  **That honesty was not enough on its own, and `M45` is why.** Answering
+  truthfully here meant any module at all satisfied the key, so a definition
+  published at `:qualified` and every completed fill sealed a record claiming a
+  level nothing had delivered — inside the signed payload, where `canon-v1`
+  §6.2 freezes it. `EhSurveys.Definition.publish/2` now refuses `:qualified`
+  outright and never reaches this key for it. The key is kept because it still
+  describes what the level would need if somebody built one; it is a seam
+  publication declines to cross, not a switch. `docs/adr/0039`.
+
   ## Examples
 
       iex> EhSurveys.Config.usable?(EhSurveys.Config.resolve([]), :timestamp_client)

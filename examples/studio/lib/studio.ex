@@ -30,10 +30,12 @@ defmodule Studio do
      reachable with `notes` unanswered, which is what `:required` without
      `:blocking` means and is deliberate.
   5. **All five assurance levels, published for real.** Three need nothing
-     configured, two are refused naming the key they want — and `:qualified`,
-     given any module at all, **publishes**, because that key names no
-     behaviour for this library to check. A record then seals claiming a level
-     nothing delivered, which is what `docs/design.md` §6 means by "seam only".
+     configured; `:timestamped` is refused naming the key it wants; and
+     `:qualified` is refused for a different reason — the seal is not
+     produced, and no configuration reaches it. Until `docs/adr/0039` it
+     published against any module at all and sealed records claiming a level
+     nothing delivered, which is what `docs/design.md` §6 means by "seam only"
+     and is why the demo now shows the refusal holding.
   6. **Filled**, all fifteen types, through `EhSurveys.Fill` exactly as
      `StudioWeb.FillLive` does.
   7. **Sealed and verified**, and then **mutated and verified again**, because
@@ -180,12 +182,12 @@ defmodule Studio do
       true
     )
     |> check(
-      ":qualified is refused the same way, naming its own key",
-      inspect(qualified["errors"]) =~ "qualified_signer",
+      ":qualified is refused for a different reason: the seal is not produced",
+      inspect(qualified["errors"]) =~ "does not produce",
       true
     )
     |> plain_warns(Map.fetch!(results, "plain"))
-    |> qualified_publishes()
+    |> qualified_refused()
   end
 
   # Criterion 5. `:plain` stores an answer and proves nothing about it, and
@@ -207,19 +209,21 @@ defmodule Studio do
     )
   end
 
-  # The rung this library cannot climb, and it does **not** stop you.
+  # The rung this library cannot climb, and until `M45` it did not stop you.
   #
   # `:qualified_signer` names no behaviour — `EhSurveys.Config` says so rather
-  # than pretending — so any module at all satisfies it and the definition
-  # publishes. Nothing then produces a qualified signature, and `canon-v1`
-  # §6.2 puts the level inside the payload "so that a record states its own
-  # level". The record therefore **claims** what nothing delivered.
+  # than pretending — so **any module at all** satisfied the key, the
+  # definition published, and every completed fill sealed a record claiming a
+  # level nothing had delivered. `canon-v1` §6.2 puts that claim inside the
+  # signed payload, where the frozen spec means it can never be corrected.
+  # This demo walked through that door and sealed such a record.
   #
-  # `docs/design.md` §6's "No qualified seals in v1 — seam only" is that, and
-  # it is an unattended door rather than a locked one. The studio configures no
-  # signer of its own; this check constructs one and says what it is.
-  defp qualified_publishes(checks) do
-    say("  and with a signer configured, :qualified publishes:")
+  # `docs/adr/0039` shut it: publication refuses the level whatever is
+  # configured, because configuring a key is not a remedy for a seal that is
+  # not produced. What is demonstrated now is that the door is shut and that
+  # configuration is not the handle.
+  defp qualified_refused(checks) do
+    say("  and configuring a signer does not open it:")
 
     opts =
       Studio.Options.for(Studio.Access.author())
@@ -229,80 +233,31 @@ defmodule Studio do
       )
 
     slug = "qualified_seam"
+    body = Map.put(Studio.Catalogue.create("qualified"), "slug", slug)
 
-    {:ok, _draft} = EhSurveys.Authoring.create_definition(seam_body(slug), opts)
-    {:ok, published, _warnings} = EhSurveys.Authoring.publish_definition(slug, 1, opts)
+    {:ok, _draft} = EhSurveys.Authoring.create_definition(body, opts)
+    {:error, {:validation, errors}} = EhSurveys.Authoring.publish_definition(slug, 1, opts)
 
-    say("  published #{slug} at #{published.assurance} with #{inspect(__MODULE__)} as the signer")
-
-    # Two questions rather than fifteen: what is being shown is the level a
-    # record claims, and the fifteen are step 5's business.
-    id = Studio.Ids.mint()
-    record_id = Studio.Ids.mint()
-    fill_opts = Keyword.put(opts, :context, Studio.Access.respondent(@subject))
-
-    {:ok, _descriptor} =
-      EhSurveys.Fill.open(slug, Keyword.merge(fill_opts, id: id, ttl: {:hours, 1}))
-
-    {:ok, _} = EhSurveys.Fill.answer(id, "agree", "true", fill_opts)
-    {:ok, ink} = Studio.Pad.capture(strokes())
-    {:ok, _} = EhSurveys.Fill.sign(id, "sign", ink, fill_opts)
-
-    {:ok, record} =
-      EhSurveys.Fill.complete(
-        id,
-        fill_opts |> Keyword.put(:id, record_id) |> Keyword.put(:signer_role, "subject")
-      )
-
-    say("  sealed #{Submission.digest(record)} claiming #{Submission.assurance(record)}")
+    message = inspect(errors)
+    say("  #{message}")
 
     checks
     |> check(
-      "a module that implements nothing satisfies :qualified_signer",
-      published.assurance,
-      :qualified
-    )
-    |> check(
-      "because the key names no behaviour for this library to check",
-      EhSurveys.Config.contract(:qualified_signer),
-      :none
-    )
-    |> check(
-      "so a record seals claiming :qualified, with nothing qualified behind it",
-      Submission.assurance(record),
-      :qualified
-    )
-    |> check(
-      "and the claim is inside the signed bytes, not beside them",
-      Submission.bytes(record) =~ "qualified",
+      "a module that implements nothing no longer buys the level",
+      message =~ "does not produce",
       true
     )
-  end
-
-  # The smallest definition that reaches a signature: consent, sign, done.
-  defp seam_body(slug) do
-    %{
-      "slug" => slug,
-      "kind" => "consent",
-      "assurance" => "qualified",
-      "signature_required" => "handwritten",
-      "validity" => 180,
-      "retention" => 8,
-      "entry" => "agree",
-      "questions" => [
-        %{
-          "key" => "agree",
-          "label" => "Do you agree?",
-          "type" => "consent",
-          "gate" => "blocking"
-        },
-        %{"key" => "sign", "label" => "Sign here.", "type" => "signature", "gate" => "blocking"}
-      ],
-      "edges" => %{
-        "agree" => [%{"target" => %{"node" => "sign"}}],
-        "sign" => [%{"target" => %{"terminal" => "recorded"}}]
-      }
-    }
+    |> check(
+      "and the refusal does not send the author to configure their way out",
+      message =~ "configure" or message =~ "qualified_signer",
+      false
+    )
+    |> check(
+      "the rung is still one of the five, and still says what it would cost",
+      {:qualified in EhSurveys.Assurance.levels(), EhSurveys.Assurance.produced?(:qualified),
+       EhSurveys.Assurance.cost_profile(:qualified).external_service},
+      {true, false, :trust_provider}
+    )
   end
 
   # ── 5 and 6 ────────────────────────────────────────────────────────────────
