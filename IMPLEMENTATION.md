@@ -66,7 +66,7 @@ id: `M35` is a phase-3 milestone and is listed among them.
 | `M37` | A fifth example: the studio, where a definition is built and then filled | 8 | 5d | done | |
 | `M38` | One command for a database, and one for the app | 8 | 1d | done | |
 | `M43` | The kiosk looks finished, and the two examples still share no code | 8 | 1d | done | |
-| `M44` | The studio offers the ladder, including the rung it cannot climb | 8 | 1d | done, **second review outstanding** | |
+| `M44` | The studio offers the ladder, including the rung it cannot climb | 8 | 1d | done | |
 | `M32` | The guide ladder | 8 | 2d | done | |
 | `M33` | README, `LEGAL.md`, ADR set, `CONTRIBUTING.md` | 8 | 2d | done | |
 | `M34` | Hex publish and the adoption test | 8 | 1d | done, **publication outstanding** | |

@@ -207,9 +207,21 @@ defmodule StudioWeb.BuildLive do
         </p>
 
         <p class="actions">
-          <button :for={{level, _profile} <- Studio.Catalogue.levels()} phx-click="level" phx-value-level={level} disabled={level == @assurance}>
+          <button
+            :for={{level, _profile} <- Studio.Catalogue.levels()}
+            phx-click="level"
+            phx-value-level={level}
+            disabled={level == @assurance or not is_nil(@posted)}
+          >
             {level}
           </button>
+        </p>
+
+        <p :if={@posted} class="hint">
+          The level is fixed once a draft is posted: step 1 sent this body at
+          <code>{@assurance}</code>, and the buttons would otherwise let this screen name
+          a level the draft does not carry. Publish it, and the choice opens again for
+          the next version.
         </p>
 
         <p class="hint">

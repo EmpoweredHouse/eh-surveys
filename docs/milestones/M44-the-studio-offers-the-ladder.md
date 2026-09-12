@@ -1,6 +1,6 @@
 # M44 — The studio offers the ladder, including the rung it cannot climb
 
-Phase: 8 · Estimate: 1d · Status: done, second review outstanding · Depends on: M37 for the studio, M30
+Phase: 8 · Estimate: 1d · Status: done · Depends on: M37 for the studio, M30
 for the timestamp client, M21 for the signed tier
 
 > This file is a **reservation**: a goal, the settled constraints, and no
@@ -238,23 +238,45 @@ strings and never the reverse, `handle_event/3` refuses an unknown level, and
 `profile/1` is total — an unknown value must not move the crash into
 `render/1`, where it takes the page with it and is harder to see.
 
-### The qualifier, and what lifts it
+### The second review, and the qualifier it cost
 
-**CodeRabbit could not be run, and the status says so rather than the record
-claiming a review that did not happen.** Three attempts over `60d6d07..fd6bf5b`
-on 2026-09-12, each ending the same way:
+**CodeRabbit failed three times before it ran.** Each attempt over
+`60d6d07..fd6bf5b` on 2026-09-12 ended the same way — twice during `setup`,
+once during `reviewing`:
 
     {"type":"error","errorType":"connection",
      "message":"Connection failed: WebSocket closed"}
 
-The first two dropped during setup and the third during `reviewing`, so the
-service was reachable and did not finish. A run that ends in a transport error
-reports zero findings, and zero findings from a review that did not run looks
-exactly like a clean one — which is the defect class this repository spends its
-gates on, arriving in its own tooling.
+The milestone was therefore closed `done, second review outstanding` rather
+than claiming a clean review, because **a run that dies in transport reports
+zero findings** and zero findings from a review that did not happen looks
+exactly like a clean one. That is this repository's own defect class arriving
+in its tooling, and it is worth keeping in the record: the fourth attempt
+succeeded and found two things, so the three failures had been hiding a real
+result rather than an empty one.
 
-So `M44` carries `done, second review outstanding`, the shape `M34` and `M40`
-already use. **What lifts it:** `coderabbit review --committed --base-commit
-60d6d07 --agent -c CLAUDE.md`, every finding fixed or answered here, and the
-qualifier removed in the same commit. Everything else in the Definition of done
-is met and was verified.
+**Fixed — the level buttons stayed live after a draft was posted.** Step 1
+posts the body at whatever `@assurance` holds, and nothing then stopped the
+level being changed: `@posted` still carried the old draft while step 3's text
+said *"this form is `{@assurance}`"*. The screen would have named a level the
+posted draft does not carry, which is a lie about what Publish is about to do.
+The buttons are now disabled once a draft exists, with a line saying why, and
+publishing reopens the choice for the next version — `reset/1` already clears
+`posted`. Confirmed in a browser: before posting only the selected level is
+disabled, after posting all five are.
+
+**Declined — isolating the `qualified_seam` record in a rollback-only store.**
+The finding reads the seam's record as pollution of "the normal shared demo
+database". Two reasons it is not:
+
+  - `Studio.Schema.install/0` is the first thing `run/0` calls and it does
+    `DROP SCHEMA ... CASCADE` before `CREATE SCHEMA`. The whole database is
+    rebuilt on every run, which is what `scripts/postgres.sh` means by asking
+    for "a disposable PostgreSQL test database". Nothing accumulates.
+  - More importantly it would **weaken the demonstration**. The claim being
+    made is that a real record, written through the real store by the ordinary
+    path, seals asserting a level nothing produced. A write that is rolled back
+    does not show that; it shows a rehearsal of it. The record is meant to
+    exist and to be readable, and `mix demo` says what it is as it makes it.
+
+The qualifier is lifted in the same commit.
