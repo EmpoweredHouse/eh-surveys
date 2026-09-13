@@ -4,13 +4,13 @@
     {
       "name": "kiosk",
       "runtimeExecutable": "sh",
-      "runtimeArgs": ["-c", "cd examples/kiosk && mix phx.server"],
+      "runtimeArgs": ["-c", "cd examples/kiosk && mix deps.get && mix phx.server"],
       "port": 4041
     },
     {
       "name": "studio",
       "runtimeExecutable": "sh",
-      "runtimeArgs": ["-c", "cd examples/studio && mix phx.server"],
+      "runtimeArgs": ["-c", "cd examples/studio && mix deps.get && mix phx.server"],
       "port": 4042
     }
   ]
