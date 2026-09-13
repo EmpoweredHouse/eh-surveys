@@ -462,10 +462,22 @@ it sits in, which `render_click/1` also does not reproduce.
 `localhost`.** Same host, different origin: `check_origin` compares the string,
 so a page that renders perfectly never becomes live, clicks do nothing, and the
 only sign is `Could not check origin for Phoenix.Socket transport` in the
-server log — nothing in the browser but a bare WebSocket error. Both example
-endpoints bind `127.0.0.1` and both READMEs say to open `127.0.0.1`; typing
-`localhost` is the natural thing to do anyway. Check the address before
-debugging the page.
+server log — nothing in the browser but a bare WebSocket error.
+
+Both READMEs still say to open `127.0.0.1`, and typing `localhost` is the
+natural thing to do anyway — which is why `M48` stopped punishing it. Both
+examples now set `check_origin: ["//127.0.0.1", "//localhost"]` beside the
+`url:` it is derived from, so either spelling works.
+
+**The trap stays**, because `url:` is the part a host copies and `check_origin`
+is the part it does not: an endpoint configured from these examples' `url:`
+line alone still has the defect. Check the address before debugging the page,
+and check `check_origin` before checking anything else.
+
+This entry is why `M48` is a line of configuration rather than a fourth
+paragraph. It was in the tree, it was read aloud while the first occurrence was
+being diagnosed, and the second happened an hour later to the same person — a
+hazard walked into by somebody holding its documentation is not documented.
 
 **113. A `<button>` inside a LiveView form is a submit button unless it says
 otherwise, and `render_click/1` does not reproduce the submit.** HTML's default
