@@ -32,6 +32,20 @@ defmodule KioskWeb.FillLiveTest do
     %{conn: build_conn(), device: device}
   end
 
+  # One question, one Next — the same event the button sends. Choosing holds;
+  # this is what records and lets the graph route. A text question carries its
+  # value here, the way `examples/studio`'s page submit does.
+  defp next(live, answers \\ %{}) do
+    render_submit(live, "next", %{"answers" => answers})
+  end
+
+  # Choose an option and then move, which is two gestures since `M49` and was
+  # one before it.
+  defp choose(live, value) do
+    live |> element("button[value=#{value}]") |> render_click()
+    next(live)
+  end
+
   test "draws the first question from the descriptor and from nothing else", ctx do
     {:ok, _live, html} = live(ctx.conn, "/devices/#{ctx.device}")
 
@@ -111,7 +125,13 @@ defmodule KioskWeb.FillLiveTest do
     {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
     html = live |> element("button[phx-click=outcome]") |> render_click()
 
-    assert html =~ ~s(<button phx-click="answer" phx-value-question="understood" value="true">)
+    # `M49` renamed the event — choosing holds, `"next"` records — and the
+    # hazard is unchanged: the value has to travel in the button's **own**
+    # `value` attribute, because a browser overwrites `phx-value-value` with
+    # the empty string on any element that has a `value` property.
+    assert html =~ ~s(phx-click="hold")
+    assert html =~ ~s(phx-value-question="understood")
+    assert html =~ ~s(value="true")
     refute html =~ "phx-value-value"
   end
 
@@ -119,7 +139,14 @@ defmodule KioskWeb.FillLiveTest do
     {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
 
     live |> element("button", "I have read this") |> render_click()
-    html = live |> element("button[value=false]") |> render_click()
+
+    # Choosing no longer moves: `M49` made the screen hold the choice so a
+    # mis-tap is not already in the consent. The graph routes on Next.
+    held = live |> element("button[value=false]") |> render_click()
+    assert held =~ "Have you had the chance to ask questions?"
+    assert held =~ ~s(aria-pressed="true")
+
+    html = next(live)
 
     assert html =~ "What would you still like to ask?"
     # `concerns` is `:required` and not `:blocking`, so this one may be declined
@@ -131,7 +158,8 @@ defmodule KioskWeb.FillLiveTest do
     {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
 
     live |> element("button", "I have read this") |> render_click()
-    html = render_click(live, "answer", %{"question" => "understood", "value" => "perhaps"})
+    render_click(live, "hold", %{"question" => "understood", "value" => "perhaps"})
+    html = next(live)
 
     assert html =~ "Have you had the chance to ask questions?"
     assert html =~ "needs to be yes or no"
@@ -141,14 +169,21 @@ defmodule KioskWeb.FillLiveTest do
     {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
 
     live |> element("button", "I have read this") |> render_click()
-    live |> element("button[value=true]") |> render_click()
-    html = live |> element("button[value=true]") |> render_click()
+    choose(live, "true")
+    html = choose(live, "true")
 
     assert html =~ "Please sign here."
     assert html =~ "Nothing but the shape is recorded"
     assert html =~ "no timing, no speed."
 
-    html = render_click(live, "sign", signature())
+    held = render_click(live, "sign", signature())
+
+    # Held, not recorded: `M49` stopped the first lift of a finger from ending
+    # the signature, so the screen is still asking for one.
+    assert held =~ "Please sign here."
+    assert held =~ "Captured. Sign again to replace it"
+
+    html = next(live)
 
     assert html =~ "Submit"
 
@@ -158,12 +193,47 @@ defmodule KioskWeb.FillLiveTest do
     assert html =~ "sha256:"
   end
 
+  # The defect the user found by signing: the pad pushes on **every**
+  # pointer-up, so the first lift of a finger recorded the signature and the
+  # screen moved on. A name in two strokes, a crossed `t`, a dotted `i` — all
+  # cut short, with nothing to see and no way to redo. Measured on 2026-09-13
+  # against the running screen, then closed by holding the ink.
+  test "a signature survives the lift of a finger between two strokes", ctx do
+    {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
+
+    live |> element("button", "I have read this") |> render_click()
+    choose(live, "true")
+    choose(live, "true")
+
+    first =
+      render_click(live, "sign", %{
+        "question" => "signature",
+        "strokes" => [[[0.1, 0.4], [0.3, 0.5]]],
+        "w" => 640,
+        "h" => 200
+      })
+
+    assert first =~ "Please sign here."
+
+    second =
+      render_click(live, "sign", %{
+        "question" => "signature",
+        "strokes" => [[[0.1, 0.4], [0.3, 0.5]], [[0.5, 0.4], [0.8, 0.6]]],
+        "w" => 640,
+        "h" => 200
+      })
+
+    assert second =~ "Please sign here."
+
+    assert next(live) =~ "Submit"
+  end
+
   test "a capture in pixels is refused on the screen rather than in the encoder", ctx do
     {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
 
     live |> element("button", "I have read this") |> render_click()
-    live |> element("button[value=true]") |> render_click()
-    live |> element("button[value=true]") |> render_click()
+    choose(live, "true")
+    choose(live, "true")
 
     html =
       render_click(live, "sign", %{

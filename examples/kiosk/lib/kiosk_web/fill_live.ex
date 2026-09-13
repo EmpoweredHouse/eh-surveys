@@ -71,8 +71,23 @@ defmodule KioskWeb.FillLive do
   # and every boolean, consent and select_one question in this example was
   # unanswerable in a browser. Trap 110. Do not "tidy" these back into
   # `phx-value-value`.
-  def handle_event("answer", %{"question" => key, "value" => value}, socket) do
-    {:noreply, moved(socket, Kiosk.Session.answer(socket.assigns.device_ref, key, value))}
+  # Choosing an answer **selects** it. It used to record and therefore move, so
+  # a mis-tap was in the consent before the respondent's finger had left the
+  # glass and the only way back was a button that did not exist until `M49`.
+  # Now the screen holds it, shows it chosen, and `"next"` is what records.
+  def handle_event("hold", %{"question" => key, "value" => value}, socket) do
+    {:noreply,
+     assign(socket, held: Map.put(socket.assigns.held, key, {:answer, value}), errors: %{})}
+  end
+
+  # Records everything held for the question on screen, in one move, and lets
+  # the graph decide what comes next. The text field carries its value in the
+  # submit; every other type has already put its choice in `held`.
+  def handle_event("next", params, socket) do
+    [field | _rest] = asking(socket.assigns.descriptor, socket.assigns.viewing)
+    typed = get_in(params, ["answers", field.key])
+
+    {:noreply, socket |> moved(record(socket, field, typed)) |> clear(field.key)}
   end
 
   # The three outcomes this screen can send, mapped by hand. Never
@@ -80,19 +95,37 @@ defmodule KioskWeb.FillLive do
   # string that is not already an atom, so a stale page kept open across a
   # deploy, or anything at all typed into a console, would kill the LiveView
   # mid-fill rather than be refused.
+  # Held like an answer, and for the same reason: a screen where one control
+  # writes on click and the rest wait is the shape `M49` exists to remove.
+  def handle_event("outcome", %{"question" => key, "outcome" => "refused"}, socket) do
+    held = socket.assigns.held
+
+    toggled =
+      if Map.get(held, key) == :refused,
+        do: Map.delete(held, key),
+        else: Map.put(held, key, :refused)
+
+    {:noreply, assign(socket, held: toggled, errors: %{})}
+  end
+
   def handle_event("outcome", %{"question" => key, "outcome" => outcome}, socket) do
     case outcome do
       "presented" -> {:noreply, recorded(socket, key, :presented)}
       "skipped" -> {:noreply, recorded(socket, key, :skipped)}
-      "refused" -> {:noreply, recorded(socket, key, :refused)}
       _unknown -> {:noreply, assign(socket, errors: %{key => [{"is not an outcome", []}]})}
     end
   end
 
+  # The pad pushes on **every** pointer-up, so recording here ended a signature
+  # at the first lift of the finger: a name written in two strokes, a crossed
+  # `t`, a dotted `i` — the first gap submitted and the screen moved on, with no
+  # way to see or redo what had been captured. Measured on 2026-09-13. The ink
+  # is held and recorded by `"next"`, which is what `examples/studio` has always
+  # done and says so in the same words.
   def handle_event("sign", %{"question" => key} = payload, socket) do
     case Kiosk.Pad.capture(payload) do
       {:ok, ink} ->
-        {:noreply, moved(socket, Kiosk.Session.sign(socket.assigns.device_ref, key, ink))}
+        {:noreply, assign(socket, ink: Map.put(socket.assigns.ink, key, ink), errors: %{})}
 
       # `EhSurveys.Descriptor.keyed/1` turns the library's error shape —
       # `[{key, {message, opts}}]`, the one a changeset uses — into the map this
@@ -172,11 +205,17 @@ defmodule KioskWeb.FillLive do
         <p class="hint">{@descriptor.section.description}</p>
       </section>
 
-      <.field
-        :for={field <- asking(@descriptor, @viewing)}
-        field={field}
-        errors={Map.get(@errors, field.key, [])}
-      />
+      <form :if={asking(@descriptor, @viewing) != []} phx-submit="next">
+        <.field
+          :for={field <- asking(@descriptor, @viewing)}
+          field={field}
+          errors={Map.get(@errors, field.key, [])}
+          held={@held}
+          captured={@ink}
+        />
+
+        <button :if={not statement?(@descriptor, @viewing)} type="submit">Next</button>
+      </form>
 
       <button :if={previous(@descriptor)} type="button" phx-click="back">Back</button>
 
@@ -201,7 +240,12 @@ defmodule KioskWeb.FillLive do
       <p>{@field.label}</p>
       <p :if={@field.hint} class="hint">{@field.hint}</p>
       <.errors errors={@errors} />
-      <button phx-click="outcome" phx-value-question={@field.key} phx-value-outcome="presented">
+      <button
+        type="button"
+        phx-click="outcome"
+        phx-value-question={@field.key}
+        phx-value-outcome="presented"
+      >
         I have read this
       </button>
     </fieldset>
@@ -214,9 +258,25 @@ defmodule KioskWeb.FillLive do
       <legend>{@field.label}</legend>
       <p :if={@field.hint} class="hint">{@field.hint}</p>
       <.errors errors={@errors} />
-      <button phx-click="answer" phx-value-question={@field.key} value="true">Yes</button>
-      <button phx-click="answer" phx-value-question={@field.key} value="false">No</button>
-      <.decline field={@field} />
+      <button
+        type="button"
+        aria-pressed={to_string(chosen?(@held, @field, "true"))}
+        phx-click="hold"
+        phx-value-question={@field.key}
+        value="true"
+      >
+        Yes
+      </button>
+      <button
+        type="button"
+        aria-pressed={to_string(chosen?(@held, @field, "false"))}
+        phx-click="hold"
+        phx-value-question={@field.key}
+        value="false"
+      >
+        No
+      </button>
+      <.decline field={@field} held={@held} />
     </fieldset>
     """
   end
@@ -229,13 +289,15 @@ defmodule KioskWeb.FillLive do
       <.errors errors={@errors} />
       <button
         :for={option <- @field.options}
-        phx-click="answer"
+        type="button"
+        aria-pressed={to_string(chosen?(@held, @field, option.value))}
+        phx-click="hold"
         phx-value-question={@field.key}
         value={option.value}
       >
         {option.label}
       </button>
-      <.decline field={@field} />
+      <.decline field={@field} held={@held} />
     </fieldset>
     """
   end
@@ -251,6 +313,9 @@ defmodule KioskWeb.FillLive do
         Sign with a finger or a stylus. Nothing but the shape is recorded: no pressure,
         no timing, no speed.
       </p>
+      <p :if={Map.has_key?(@captured, @field.key)} class="hint">
+        Captured. Sign again to replace it, or press Next to record it.
+      </p>
     </fieldset>
     """
   end
@@ -261,12 +326,8 @@ defmodule KioskWeb.FillLive do
       <legend>{@field.label}</legend>
       <p :if={@field.hint} class="hint">{@field.hint}</p>
       <.errors errors={@errors} />
-      <form phx-submit="answer">
-        <input type="hidden" name="question" value={@field.key} />
-        <input type="text" name="value" value={@field.value} />
-        <button type="submit">Next</button>
-      </form>
-      <.decline field={@field} />
+      <input type="text" name={"answers[#{@field.key}]"} value={@field.value} />
+      <.decline field={@field} held={@held} />
     </fieldset>
     """
   end
@@ -281,7 +342,13 @@ defmodule KioskWeb.FillLive do
 
   defp decline(assigns) do
     ~H"""
-    <button phx-click="outcome" phx-value-question={@field.key} phx-value-outcome="refused">
+    <button
+      type="button"
+      aria-pressed={to_string(declined?(@held, @field))}
+      phx-click="outcome"
+      phx-value-question={@field.key}
+      phx-value-outcome="refused"
+    >
       I would rather not say
     </button>
     """
@@ -307,6 +374,47 @@ defmodule KioskWeb.FillLive do
   end
 
   defp error([{_key, message_and_opts} | _rest]), do: message_and_opts
+
+  # What the screen is holding for one question, recorded as a single move. A
+  # decline beats a typed value for the reason `examples/studio` gives: the
+  # control is visibly chosen, and a chosen control that silently lost to a
+  # stray character would be worse than either rule.
+  defp record(socket, field, typed) do
+    device = socket.assigns.device_ref
+
+    case {Map.get(socket.assigns.held, field.key), Map.get(socket.assigns.ink, field.key), typed} do
+      {:refused, _ink, _typed} ->
+        Kiosk.Session.outcome(device, field.key, :refused)
+
+      {{:answer, value}, _ink, _typed} ->
+        Kiosk.Session.answer(device, field.key, value)
+
+      {nil, ink, _typed} when not is_nil(ink) ->
+        Kiosk.Session.sign(device, field.key, ink)
+
+      {nil, nil, typed} when is_binary(typed) and typed != "" ->
+        Kiosk.Session.answer(device, field.key, typed)
+
+      # Nothing chosen and nothing typed. The graph is asked to record the
+      # empty answer anyway, so a `:blocking` question refuses with its own
+      # message rather than this screen inventing one.
+      {nil, nil, _typed} ->
+        Kiosk.Session.answer(device, field.key, "")
+    end
+  end
+
+  # What was held belonged to the question that has just been recorded.
+  defp clear(socket, key) do
+    assign(socket,
+      held: Map.delete(socket.assigns.held, key),
+      ink: Map.delete(socket.assigns.ink, key)
+    )
+  end
+
+  defp chosen?(held, field, value), do: Map.get(held, field.key) == {:answer, value}
+
+  defp declined?(held, field),
+    do: Map.get(held, field.key) == :refused or field.outcome == :refused
 
   # This medium draws **one** question: the next one the graph has not recorded.
   # That filter is why it had no Back button until `M49` — going back lands on
@@ -337,6 +445,16 @@ defmodule KioskWeb.FillLive do
   defp moved(socket, {:error, reason}),
     do: assign(socket, errors: %{"_" => [{inspect(reason), []}]})
 
+  # A statement's own button is its Next: it means "I have read this" and there
+  # is nothing to choose beside it, so a second button would ask the respondent
+  # to say the same thing twice.
+  defp statement?(descriptor, viewing) do
+    case asking(descriptor, viewing) do
+      [%{type: "statement"} | _rest] -> true
+      _other -> false
+    end
+  end
+
   # The question to go back to: the last step recorded before the one on the
   # screen. This medium shows one question at a time, so "the page" is that
   # question and nothing else.
@@ -363,6 +481,8 @@ defmodule KioskWeb.FillLive do
       errors: %{},
       done: nil,
       viewing: nil,
+      held: %{},
+      ink: %{},
       unavailable: nil
     )
   end
