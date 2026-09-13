@@ -1,6 +1,6 @@
 # M48 — `localhost` is the address people type, so the examples accept it
 
-Phase: 8 · Estimate: 1d · Status: in-progress · Depends on: M31 and M37 for the
+Phase: 8 · Estimate: 1d · Status: done · Depends on: M31 and M37 for the
 two endpoints
 
 > Trap 111 has described this since before the session that opened this
@@ -112,4 +112,50 @@ binds loopback in both. Widening `check_origin` does not widen what listens.
 
 ## Decisions taken
 
-None yet.
+**1. The trigger was evidence, not preference.** `M46` chose documentation
+over a gate for the mermaid diagrams, and that was right because nobody was
+being hurt. The test for flipping to code is whether the written-down hazard is
+losing to the thing people actually do. Here it lost twice in one afternoon,
+once to somebody who had just been told about it by name — so the rule this
+milestone establishes is that **a hazard walked into by somebody holding its
+documentation is not documented**.
+
+**2. The widening is on what is accepted, never on what listens.** Both
+endpoints still bind `{127, 0, 0, 1}` in `config/runtime.exs`. The two
+spellings name one loopback interface, so nothing became reachable that was not
+reachable before, and the comment says so where the question will be asked
+rather than in a file a reader would have to go looking for.
+
+**3. `check_origin: false` was refused and the refusal is in the code.** It
+would have been shorter and it disables the check rather than widening it. An
+example is what people copy, so the wrong shape demonstrated here is the wrong
+shape in somebody's production endpoint.
+
+**4. Trap 111 is amended, not deleted.** It stops being true of these examples
+and stays true of a host that copies `url:` without `check_origin` — which is
+most hosts, because `url:` is the part people copy. Deleting it would have
+removed the warning from exactly the reader who still needs it.
+
+## What the two reviews found
+
+**Fixed — the comment overstated its own evidence by roughly 180 times.** It
+said *"Trap 111 described that for a year"*. The entry went into the tree on
+2026-09-11, two days before this change, in a repository whose first commit is
+2026-09-07 — checkable with `git log -S'111. A LiveView served on' --
+docs/traps.md`. The claim was duplicated in both example configs, and it was
+false in the same breath as arguing that written-down hazards are not enough,
+which is the class `CLAUDE.md` says no gate can read.
+
+The same comment credited the reading to the wrong person: the entry was read
+aloud by the assistant while diagnosing the first occurrence, not by the person
+who then hit it again. Both corrected, and the argument is stronger for it —
+**two days of documentation losing twice** is a sharper number than an invented
+year.
+
+**CodeRabbit: zero findings, on the second attempt.** The first died in
+transport — `{"type":"error","errorType":"connection","message":"Connection
+failed: WebSocket closed"}` and no completion marker — which is the failure
+that looks exactly like a clean review and is why the marker is checked before
+a result is recorded. It is worth noting that the defect this range actually
+contained was caught by the local review and not by CodeRabbit, and that a
+recorded "clean" from the dead first attempt would have shipped it.
