@@ -102,10 +102,6 @@ defmodule StudioWeb.FillLive do
     {:noreply, socket |> moved(result) |> returned(viewing, result) |> nudge(before)}
   end
 
-  def handle_event("answer", %{"question" => key} = params, socket) do
-    {:noreply, moved(socket, answer(socket, key, Map.get(params, "value", "")))}
-  end
-
   # A decline is a **choice on the page**, held here and recorded by the page's
   # submit — which is exactly what `"sign"` below does with ink, for the reason
   # it gives in the same words: the graph is still asking an earlier question,
