@@ -71,7 +71,18 @@ def tracked():
 
 
 def style_blocks(text):
-    return [strip_comments(m) for m in re.findall(r"<style>(.*?)</style>", text, re.S)]
+    """Every `<style>` element's contents, attributes and all.
+
+    `<style>` exactly is what this tree writes today, and a block written
+    `<style type="text/css">` or with a nonce would have been **skipped** by a
+    pattern that insisted on the bare tag — a gate quietly checking less than it
+    did yesterday, which is the failure trap 8 names and the one thing this
+    script must not do. Found by CodeRabbit.
+    """
+    return [
+        strip_comments(m)
+        for m in re.findall(r"<style\b[^>]*>(.*?)</style\s*>", text, re.S | re.I)
+    ]
 
 
 def strip_comments(css):
@@ -207,7 +218,15 @@ def declares_colour(declarations):
 
 def pairs(theme, tokens):
     """Every (selector, foreground, background, where) this theme puts text on."""
-    body = dict(theme).get("body", {})
+    # Every `body` rule, merged in source order. `dict(theme)` would have kept
+    # only the last, so a sheet that sets the page colour in one `body` rule and
+    # its margins in another would lose the colour every container inherits and
+    # report each of them unresolvable. Found by CodeRabbit; it is the same
+    # first-versus-last confusion the local review found in `merge/2`.
+    body = {}
+    for selector, declarations in theme:
+        if selector == "body":
+            body.update(declarations)
     inherited = body.get("color")
     inherited_colour, _reason = resolve(inherited, tokens, None) if inherited else (None, None)
 
@@ -262,7 +281,7 @@ def main():
             text = io.open(path, encoding="utf-8").read()
         except (OSError, UnicodeDecodeError):
             continue
-        if "<style>" not in text:
+        if "<style" not in text:
             continue
         files += 1
         for block in style_blocks(text):

@@ -263,3 +263,25 @@ prevent — a pair checked against a ground it does not sit on, quietly:
 None of the three could fire on the three style blocks in the tree today, which
 is exactly why they were worth fixing now: a gate is written for the sheet
 somebody adds next.
+
+**CodeRabbit found two more, in the same file and the same class**, and ran to a
+`{"type":"complete","status":"review_completed"}` on the first attempt — which
+`M48` is the reason for checking:
+
+  * `style_blocks/1` matched `<style>` exactly, so a block written
+    `<style type="text/css">` or carrying a nonce would have been **skipped
+    entirely**. Not a wrong answer — no answer, reported as green. Demonstrated:
+    with the attribute added to the kiosk's tag and the `M49` pair restored, the
+    old pattern finds 0 blocks in that file and the new one finds 1, and the
+    gate goes back to printing all four 2.52:1 rules;
+  * `pairs/2` read the body rule through `dict(theme)`, which keeps the **last**
+    of a repeated selector, so a sheet setting the page colour in one `body`
+    rule and its margins in another would lose the colour every container
+    inherits and report each of them unresolvable. Every `body` rule is now
+    merged in source order.
+
+The second is the same first-versus-last confusion the local review found in
+`merge/2`, in the place the local review did not look — which is the argument
+`CLAUDE.md` makes for running both. Five defects in one 250-line script, none of
+them reachable from today's stylesheets and all of them reachable from the next
+one.
