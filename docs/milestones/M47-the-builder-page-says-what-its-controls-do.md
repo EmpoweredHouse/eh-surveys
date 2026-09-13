@@ -1,6 +1,6 @@
 # M47 — The builder page says what its controls do, and a decline does not submit it
 
-Phase: 8 · Estimate: 1d · Status: in-progress · Depends on: M37 for the example,
+Phase: 8 · Estimate: 1d · Status: done · Depends on: M37 for the example,
 M44 for the ladder it draws, M46 for the hazard family
 
 > Both defects were found by the user opening the page, which is the third time
@@ -210,4 +210,60 @@ not.
 
 ## Decisions taken
 
-None yet.
+**1. Every button states its type, including the five that are correct.** The
+builder page has no form, so none of its buttons can submit one today. They
+declare `type` anyway, because `decline/1` had no form around it either until
+somebody wrapped that page in one — and a file where three buttons state their
+type and one does not is what produced this milestone.
+
+**2. The assurance picker moved to the cause rather than staying by the
+consequence.** Its placement split the difference: the **choice** belongs to
+the step that posts the definition and the **consequence** — publication
+refused without configuration — belongs to the step that publishes. It now sits
+with the choice and keeps the warning, which is the half the old placement got
+right.
+
+**3. The family is recorded and not gated, and the difference from trap 110 is
+stated.** That attribute is a literal string a grep can refuse. "A button
+inside a form with no type" is a structural property of rendered HEEx, and a
+grep would either miss the nested components these screens are built from or
+refuse the buttons that are already right. Trap 113 says so rather than leaving
+a reader to wonder why one sibling is gated and the other is not.
+
+**4. Criterion 6's read recorded two findings it did not fix.** Both are
+larger than the defects this milestone was opened for — one needs an assign to
+change shape across four handlers — and the criterion existed so the list would
+survive the decision not to act. It also recorded three things checked and
+found sound, because a review that lists only what it disliked cannot be told
+from one that stopped early.
+
+## What the two reviews found
+
+Both ran. CodeRabbit completed on the first attempt with
+`{"type":"complete","status":"review_completed","findings":0}` — the marker
+checked before the result was recorded, which is what `M44` cost four attempts
+to learn.
+
+**Fixed — the page this milestone had just rearranged had no test of any
+kind.** `mix demo` drives the library and the JSON API and never mounts
+`BuildLive`; the example's other two test files cover `fill_live.ex` and a
+field-type count read from disk. A hundred lines moved on a screen nothing
+automated could see is the same bet that lost one file over.
+
+Three tests now assert the numbered order, the sentence naming the step, and
+that every button states its type. They are written against `render/1` rather
+than `live/2`, and **the reason is a finding in itself**: `mount/3` calls
+`reset/2`, which asks this example's own JSON API over a socket — `server:
+false` in the test environment, so mounting raises `:econnrefused`. That is why
+the page had no test, rather than nobody having written one. Starting an
+endpoint for the suite would put a second listener on 4042 while
+`scripts/examples.sh` is already starting one.
+
+Seen red before being kept, the way `M46`'s gate was: a `type` removed from the
+publish button and one legend renumbered turn two of the three red, and both go
+green again when restored.
+
+**The studio floor did not move.** Neither defect is reachable from `mix demo`
+and the new tests are `mix test`'s, so the demo's own check count is unchanged
+— which is criterion 8, and is the measurement that says a gate reading only
+the demo could not have seen either defect.

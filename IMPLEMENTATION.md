@@ -71,7 +71,7 @@ id: `M35` is a phase-3 milestone and is listed among them.
 | `M33` | README, `LEGAL.md`, ADR set, `CONTRIBUTING.md` | 8 | 2d | done | |
 | `M34` | Hex publish and the adoption test | 8 | 1d | done, **publication outstanding** | |
 | `M46` | Two things no gate could see, and only one of them can be gated | 8 | 1d | done | |
-| `M47` | The builder page says what its controls do, and a decline does not submit it | 8 | 1d | **→ current** | |
+| `M47` | The builder page says what its controls do, and a decline does not submit it | 8 | 1d | done | |
 
 **`M34` is done and nothing is published.** The four tarballs build, carry what
 they claim, and a consumer's project builds against each of them — `adopt.sh`
