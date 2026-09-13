@@ -127,6 +127,11 @@ CLAIMS = {
 # regex — number first, cited from commits and from code — is untouched.
 TRAP = re.compile(r"^\*\*(\d+)\. (?:\[(live|closed|theirs)\] )?", re.M)
 
+# One tag, and `TRAP` above would read the first of two and let the rest pass as
+# the lead sentence — an entry counted as `[live]` while it also says `[closed]`
+# is worse than an untagged one, because nothing looks wrong.
+TAGGED_TWICE = re.compile(r"^\*\*(\d+)\. \[(?:live|closed|theirs)\] \[", re.M)
+
 
 def tracked_markdown() -> list[Path]:
     """Every Markdown file the repository keeps, plus anything not yet committed.
@@ -353,13 +358,19 @@ def check_trap_tags() -> list[str]:
 
     Which tag is right is a judgement and this cannot have one — the same limit
     the document states about its own entries. What it does catch is the entry
-    written without a tag, which the three counts above would otherwise absorb
-    in silence: an untagged trap is one this file never asked the question of.
+    written without a tag, or with two, which the three counts above would
+    otherwise absorb in silence: an untagged trap is one this file never asked
+    the question of, and a twice-tagged one is counted as whichever came first.
     """
+    traps = (ROOT / "docs/traps.md").read_text()
+
     return [
         f"docs/traps.md: trap {number} carries no [live], [closed] or [theirs] tag"
-        for number, tag in TRAP.findall((ROOT / "docs/traps.md").read_text())
+        for number, tag in TRAP.findall(traps)
         if not tag
+    ] + [
+        f"docs/traps.md: trap {number} carries more than one tag"
+        for number in TAGGED_TWICE.findall(traps)
     ]
 
 
@@ -373,7 +384,14 @@ def check_trap_tags() -> list[str]:
 # — are not matched and not checked: a pattern loose enough to catch them
 # matches every number in the prose, and a gate with false positives is a gate
 # somebody switches off.
-CITATION = re.compile(r"traps\.md`?\s+(\d+)|\btraps?\s+(\d+(?:(?:,|\s+and)\s+\d+)*)")
+# Case-insensitive, and a list is a list however it is punctuated: "traps 5 and
+# 8", "traps 5, 8", "traps 5, 8, and 99". Both of those were gaps in the first
+# version of this — a sentence starting "Traps 3 and 4" went unchecked entirely,
+# which is this gate making the claim it exists to stop somebody making.
+CITATION = re.compile(
+    r"traps\.md`?\s+(\d+)|\btraps?\s+(\d+(?:(?:,\s*(?:and\s+)?|\s+and\s+)\d+)*)",
+    re.I,
+)
 
 # `trap` is also a shell builtin, and `trap 2` is how a script names a signal.
 # No script here does it today; `adopt.sh` builds a temporary directory that

@@ -55,6 +55,24 @@ fi
 read -r id sha status workflow <<<"$run"
 printf 'CI: %s on %s, run %s at %s\n' "$workflow" "$branch" "$id" "${sha:0:7}"
 
+# The newest run is not necessarily a run about what is on the branch now. Push
+# a commit, ask before CI has started, and the answer is the previous run —
+# green, and about code that is no longer there. That is the M29 failure with a
+# script in front of it, so the head is read from the remote and has to match.
+head=$(git ls-remote origin "refs/heads/$branch" | cut -f1)
+
+if [ -z "$head" ]; then
+  echo "CI: '$branch' is not on origin, so this says nothing about what is pushed." >&2
+  exit 1
+fi
+
+if [ "$sha" != "$head" ]; then
+  printf 'CI: that run is for %s and %s is at %s on origin.\n' \
+    "${sha:0:7}" "$branch" "${head:0:7}" >&2
+  echo "CI:   CI has not answered about the head yet." >&2
+  exit 1
+fi
+
 # One line per job, and the exit code counts the ones that are not `success`.
 # `skipped` counts too: a job that did not run is a gate that did not run, and
 # the point of reading jobs rather than the run is that the run hides both.
