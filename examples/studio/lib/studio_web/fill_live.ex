@@ -526,9 +526,20 @@ defmodule StudioWeb.FillLive do
     """
   end
 
+  # `type="button"`, and it is not decoration. This renders **inside**
+  # `form#page`, and a `<button>` in a form with no `type` is a submit button —
+  # so every decline also submitted the page, which moved nothing because the
+  # page's other questions were still blank, and `nudge/2` then reported the
+  # first unrecorded question. A respondent declining the fourth question saw
+  # "needs an answer" appear on the first.
+  #
+  # `Phoenix.LiveViewTest` does not reproduce it: `render_click/1` sends the
+  # `phx-click` event and does not submit the enclosing form, so this file's
+  # tests were green while the screen misbehaved. Same family as trap 110, and
+  # found the same way — by opening the page.
   defp decline(assigns) do
     ~H"""
-    <button phx-click="outcome" phx-value-question={@field.key} phx-value-outcome="refused">
+    <button type="button" phx-click="outcome" phx-value-question={@field.key} phx-value-outcome="refused">
       I would rather not say
     </button>
     """

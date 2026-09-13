@@ -158,7 +158,55 @@ not worked out and is not claimed.
 
 ## What the read found
 
-To be written under criterion 6.
+Criterion 6. Read cold in a browser on 2026-09-13, against the running page,
+with the two fixes above already in. Two findings, both **recorded rather than
+fixed**, and the reason is the same for each: both are larger than the defects
+this milestone was opened for, and criterion 6 exists so the list survives the
+decision not to act on it.
+
+**1. One error slot at the bottom of the page serves all four steps.**
+`<p :if={@refusal} class="error">` is the last child of `<main>`, and every
+handler that fails assigns `@refusal`. Measured: the "Create version" button
+sits 676 pixels above the end of `<main>`, in a 769-pixel viewport — so a
+refusal from **step 2** renders essentially off-screen. The reader clicks, sees
+nothing happen, and the reason is a screen away.
+
+That is the same family as the defect that opened this milestone: feedback
+arriving somewhere other than where the reader acted. It is recorded and not
+fixed because the honest fix is not cosmetic — `@refusal` would have to carry
+which step set it, which touches four handlers and the shape of an assign.
+**Recommendation:** assign `{step, refusal}` and render it inside that step's
+own fieldset.
+
+**2. The selected level is indicated by disabling its button, and the same
+attribute also means "locked".** `disabled={level == @assurance or not
+is_nil(@posted)}` ORs two different meanings into one signal: *this is your
+current choice* and *the choice is closed because a draft is posted*. A
+disabled control conventionally means unavailable, not selected.
+
+It is not unreadable — the hint below names the level in bold, so the selection
+is recoverable after a draft is posted and all five go grey. **Recommendation:**
+mark the selection with `aria-pressed` and leave `disabled` to mean only the
+lock.
+
+### What the read checked and found sound
+
+Recorded because a review that lists only what it disliked cannot be told from
+one that stopped early.
+
+**The claim that publishing reopens the choice is true.** The
+`:if={@posted}` paragraph promises *"Publish it, and the choice opens again for
+the next version"*, and `reset/2` assigns `posted: nil` on the publish path, so
+the buttons do reopen.
+
+**Step 4's "what that costs is above" still resolves after the move.** It
+pointed at the assurance fieldset when that sat directly above it; the fieldset
+is now further above and the word is still true.
+
+**The level buttons are not run together.** They extract as
+`plainsealedsignedtimestampedqualified` from the text layer and render as five
+separate controls on two rows, which a screenshot settles and a text dump does
+not.
 
 ## Decisions taken
 
