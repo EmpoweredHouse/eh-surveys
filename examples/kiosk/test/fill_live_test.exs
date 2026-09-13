@@ -55,6 +55,44 @@ defmodule KioskWeb.FillLiveTest do
     refute html =~ ">Yes<"
   end
 
+  describe "what the screen holds" do
+    # All three were found by the local review of `M49` and are the same
+    # mistake seen three ways: the screen treated what it was holding as
+    # already spent.
+
+    test "a question reached again with Back shows what the path recorded", ctx do
+      {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
+
+      live |> element("button", "I have read this") |> render_click()
+      choose(live, "true")
+
+      back = live |> element(~s(button[phx-click="back"])) |> render_click()
+
+      assert back =~ "Have you had the chance to ask questions?"
+
+      assert Regex.run(~r{<button[^>]*aria-pressed="([a-z]+)"[^>]*value="true"}, back,
+               capture: :all_but_first
+             ) == ["true"]
+    end
+
+    # Matching `[field | _rest]` on an empty page would raise and kill the
+    # LiveView, which is the failure this file already refuses for an unknown
+    # outcome eight lines above the handler.
+    test "next on a page with nothing on it is refused rather than fatal", ctx do
+      {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
+
+      live |> element("button", "I have read this") |> render_click()
+      choose(live, "true")
+      choose(live, "true")
+      render_click(live, "sign", signature())
+      next(live)
+
+      # The graph has reached a terminal: nothing is being asked.
+      assert render(live) =~ "Submit"
+      assert render_submit(live, "next", %{"answers" => %{}}) =~ "Submit"
+    end
+  end
+
   describe "going back" do
     # `M41` made this possible and only `examples/studio` used it. This medium
     # draws **one** question — the next one the graph has not recorded — and

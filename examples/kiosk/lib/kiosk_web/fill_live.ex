@@ -84,10 +84,31 @@ defmodule KioskWeb.FillLive do
   # the graph decide what comes next. The text field carries its value in the
   # submit; every other type has already put its choice in `held`.
   def handle_event("next", params, socket) do
-    [field | _rest] = asking(socket.assigns.descriptor, socket.assigns.viewing)
-    typed = get_in(params, ["answers", field.key])
+    # Matching `[field | _rest]` would raise when the page has nothing on it,
+    # and this event can arrive when it has: a page left open while the same
+    # device re-attaches elsewhere, a double submit whose first click recorded
+    # the last question, or anything typed into a console. The comment below
+    # refuses exactly that shape for an outcome; a crash here would be the same
+    # defect with a different cause.
+    case asking(socket.assigns.descriptor, socket.assigns.viewing) do
+      [] ->
+        {:noreply, socket}
 
-    {:noreply, socket |> moved(record(socket, field, typed)) |> clear(field.key)}
+      [field | _rest] ->
+        result = record(socket, field, get_in(params, ["answers", field.key]))
+
+        # Cleared only when the move was accepted. A refused move leaves what
+        # the respondent was holding exactly where it was, or the screen would
+        # show a reason to fix something it had already thrown away.
+        #
+        # No test covers this, and the reason is worth writing down rather than
+        # leaving for somebody to find: a refused move **while something is
+        # held** is not reachable through this example's form. Everything that
+        # lands in `held` from a button belongs to a `:blocking` question, which
+        # draws no decline, and the one question that does draw one is never
+        # refused. The guard is for the form this example is copied into.
+        {:noreply, socket |> moved(result) |> clear(field.key, result)}
+    end
   end
 
   # The three outcomes this screen can send, mapped by hand. Never
@@ -403,15 +424,28 @@ defmodule KioskWeb.FillLive do
     end
   end
 
-  # What was held belonged to the question that has just been recorded.
-  defp clear(socket, key) do
+  # What was held belonged to the question that has just been recorded — so it
+  # goes only when the recording happened.
+  defp clear(socket, key, {:ok, _descriptor}) do
     assign(socket,
       held: Map.delete(socket.assigns.held, key),
       ink: Map.delete(socket.assigns.ink, key)
     )
   end
 
-  defp chosen?(held, field, value), do: Map.get(held, field.key) == {:answer, value}
+  defp clear(socket, _key, _refused), do: socket
+
+  # Held first, then the path — the same two sources `declined?/2` reads, and
+  # for the same reason. `clear/3` empties `held` once a move is accepted, so a
+  # question reached again with Back has nothing held and would otherwise draw
+  # as though the respondent had chosen nothing.
+  defp chosen?(held, field, value) do
+    case Map.get(held, field.key) do
+      {:answer, ^value} -> true
+      nil -> not is_nil(field.value) and to_string(field.value) == value
+      _other -> false
+    end
+  end
 
   defp declined?(held, field),
     do: Map.get(held, field.key) == :refused or field.outcome == :refused
