@@ -88,7 +88,7 @@ done
 namespaces='(^|[^A-Za-z0-9_.])(Plain|Branching|Kiosk|Headless|Studio)\.[A-Z]'
 hits=$(git ls-files -z --cached --others --exclude-standard \
   'packages/*.ex' 'packages/*.exs' 'packages/*/mix.exs' 2>/dev/null |
-  xargs -0 grep -nE "$namespaces" 2>/dev/null) || true
+  xargs -0 grep -nE -e "$namespaces" -- 2>/dev/null) || true
 if [ -n "$hits" ]; then
   say "a package names an example's module:"
   printf '%s\n' "$hits"
@@ -132,9 +132,14 @@ done
 # The `=` is what makes the pattern the attribute rather than the prose, so the
 # comments that document the trap — six of them, this one included — do not
 # trip it.
+#
+# `-e` and `--` because git will happily track a file whose name begins with a
+# dash, and `grep -n 'pat' -x.ex` reads `-x` as whole-line-match rather than as
+# a file: the one file nobody would notice is the one that would never be
+# scanned. The namespace grep above takes the same guard for the same reason.
 overwritten=$(git ls-files -z --cached --others --exclude-standard \
   '*.ex' '*.exs' '*.heex' 2>/dev/null |
-  xargs -0 grep -n 'phx-value-value=' 2>/dev/null) || true
+  xargs -0 grep -n -e 'phx-value-value=' -- 2>/dev/null) || true
 if [ -n "$overwritten" ]; then
   say "phx-value-value is overwritten with \"\" by the browser, and Phoenix.LiveViewTest"
   say "does not reproduce it — the test passes and the screen does not work."
