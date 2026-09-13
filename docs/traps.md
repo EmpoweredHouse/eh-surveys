@@ -1,7 +1,7 @@
 # Traps
 
 Things that have already cost somebody a day in this repository. This file
-has 114 traps. Not rules — `CLAUDE.md` has those — and not decisions — `docs/adr/`
+has 115 traps. Not rules — `CLAUDE.md` has those — and not decisions — `docs/adr/`
 has those. Each entry is a place where the obvious thing is wrong and the
 wrongness is quiet: a function that returns something other than its name
 suggests, a gate that passes because it stopped looking, a library that raises
@@ -14,7 +14,7 @@ intended use.
 things of a reader. A tag is not how expensive the trap was. It is what stands
 between you and it today.
 
-`[theirs]` — 47 of them are facts about software this repository does not own:
+`[theirs]` — 48 of them are facts about software this repository does not own:
 OTP, Dialyzer, Hex, PostgreSQL, ExUnit, Plug, LiveView, OpenSSL. Nothing written
 here removes one. A wrapper can reduce it to a single place, and the entry then
 names that place, but the knowing stays yours.
@@ -194,6 +194,25 @@ path.**
 
 **34. [theirs] A package that compiles test support into the application needs
 `plt_add_apps: [:ex_unit]`.**
+
+**115. [theirs] `mix gates` runs Dialyzer in `MIX_ENV=test` and `mix dialyzer`
+by hand runs it in `dev`, so they consult two different PLTs.** Every package
+sets `preferred_cli_env: [gates: :test]`, and `priv/plts/` holds both
+`…_deps-dev.plt` and `…_deps-test.plt`, each with its own `.hash`. Green in one
+says nothing about the other.
+
+What that costs is 30 arriving in disguise. After a core change, `mix gates`
+reported `call_to_missing` — `Call to missing or private function
+EhSurveys.Fill.page_at/3` — for functions that plainly exist, while printing
+**`PLT is up to date!`** in the same run. Checking it the obvious way,
+`mix dialyzer`, came back with `Total errors: 0` because that is the *dev* PLT,
+which makes the failure look like a defect in the gate rather than a stale
+cache. The remedy is 30's, in the environment that is actually failing:
+
+    MIX_ENV=test mix dialyzer --force-check
+
+Read the environment before reading the warnings. 30 and 31 are the staleness
+itself; this entry is why the first thing you try does not clear it.
 
 ## ExUnit and the shape of a test
 
