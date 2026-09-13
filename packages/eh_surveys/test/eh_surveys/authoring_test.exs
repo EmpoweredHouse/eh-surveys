@@ -444,77 +444,17 @@ defmodule EhSurveys.AuthoringTest do
     defmodule Faulty do
       @moduledoc false
       @behaviour EhSurveys.Store
+      use EhSurveys.MemoryStore.Delegating
 
-      # Answers `put_definition/2` and `publish_definition/3` from the real
-      # store, and makes `fetch_definition/3` fail in a way that is neither
-      # "here it is" nor "there is none".
-      @impl EhSurveys.Store
-      def put_definition(definition, opts), do: MemoryStore.put_definition(definition, opts)
-
+      # Everything answers from the real store, and `fetch_definition/3` fails
+      # in a way that is neither "here it is" nor "there is none".
       @impl EhSurveys.Store
       def fetch_definition(slug, version, opts) do
         case Process.get({__MODULE__, :fetch}) do
           {^version, answer} -> answer
-          _otherwise -> MemoryStore.fetch_definition(slug, version, opts)
+          _otherwise -> super(slug, version, opts)
         end
       end
-
-      @impl EhSurveys.Store
-      def fetch_published_definition(slug, opts),
-        do: MemoryStore.fetch_published_definition(slug, opts)
-
-      @impl EhSurveys.Store
-      def publish_definition(slug, version, opts),
-        do: MemoryStore.publish_definition(slug, version, opts)
-
-      @impl EhSurveys.Store
-      def delete_definition(slug, version, opts),
-        do: MemoryStore.delete_definition(slug, version, opts)
-
-      @impl EhSurveys.Store
-      def put_submission(record, opts), do: MemoryStore.put_submission(record, opts)
-
-      @impl EhSurveys.Store
-      def fetch_submission(id, opts), do: MemoryStore.fetch_submission(id, opts)
-
-      @impl EhSurveys.Store
-      def fetch_successor(id, opts), do: MemoryStore.fetch_successor(id, opts)
-
-      @impl EhSurveys.Store
-      def withdraw_submission(id, opts), do: MemoryStore.withdraw_submission(id, opts)
-
-      @impl EhSurveys.Store
-      def erase_submission(id, tombstone, opts),
-        do: MemoryStore.erase_submission(id, tombstone, opts)
-
-      @impl EhSurveys.Store
-      def fetch_tombstone(id, opts), do: MemoryStore.fetch_tombstone(id, opts)
-
-      @impl EhSurveys.Store
-      def put_timestamp(timestamp, opts), do: MemoryStore.put_timestamp(timestamp, opts)
-
-      @impl EhSurveys.Store
-      def list_timestamps(id, opts), do: MemoryStore.list_timestamps(id, opts)
-
-      @impl EhSurveys.Store
-      def list_unstamped(after_id, limit, opts),
-        do: MemoryStore.list_unstamped(after_id, limit, opts)
-
-      @impl EhSurveys.Store
-      def list_seals(after_id, limit, opts), do: MemoryStore.list_seals(after_id, limit, opts)
-
-      @impl EhSurveys.Store
-      def list_references(kind, after_ref, limit, opts),
-        do: MemoryStore.list_references(kind, after_ref, limit, opts)
-
-      @impl EhSurveys.Store
-      def list_submissions(filters, opts), do: MemoryStore.list_submissions(filters, opts)
-
-      @impl EhSurveys.Store
-      def list_answers(filters, opts), do: MemoryStore.list_answers(filters, opts)
-
-      @impl EhSurveys.Store
-      def tally(filters, opts), do: MemoryStore.tally(filters, opts)
     end
 
     test "an error that is neither found nor absent travels back untouched" do

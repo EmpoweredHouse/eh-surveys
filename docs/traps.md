@@ -10,6 +10,24 @@ where its documentation says `false`.
 Read the group that covers what you are about to touch. Front to back is not the
 intended use.
 
+**Every entry carries one of three tags**, because the three ask different
+things of a reader. A tag is not how expensive the trap was. It is what stands
+between you and it today.
+
+`[theirs]` — 45 of them are facts about software this repository does not own:
+OTP, Dialyzer, Hex, PostgreSQL, ExUnit, Plug, LiveView, OpenSSL. Nothing written
+here removes one. A wrapper can reduce it to a single place, and the entry then
+names that place, but the knowing stays yours.
+
+`[closed]` — 26 are defects this tree no longer has. The fix is in, and the entry
+is why the current shape is the shape it is. Read one before tidying something
+that looks odd; otherwise you are not carrying it.
+
+`[live]` — 40 are live: true of this tree today, with nothing but a reader
+between them and the next mistake. Each is either a shape this library chose and
+keeps, or a shape nobody has designed away yet — and this file does not say
+which, because that is an argument for a decision record rather than a tag.
+
 ## How this file works
 
 **Numbers are stable.** They are cited from inside this file and from commit
@@ -25,418 +43,449 @@ file exists here rather than in either of those.
 
 ## Before you trust a gate
 
-**1. Green locally is not green in CI.** Before closing anything:
-`gh run list --branch main --limit 3`, then `gh run view <id> --json jobs`.
-`M29` was closed reporting every gate green on the strength of local runs while
-`main` was red on four jobs, and neither review caught it because both read the
-diff rather than the repository. It has since earned its place twice running:
-the gates in 4 and 93 each passed on a warm checkout and failed on a fresh one.
+**1. [live] Green locally is not green in CI.** Before closing anything:
+`./scripts/ci.sh` — the last run on a branch, job by job, non-zero on any job
+that is not `success`. Still live, because nothing makes you run it. `M29` was
+closed reporting every gate green on the strength of local runs while `main`
+was red on four jobs, and neither review caught it because both read the diff
+rather than the repository. It has since earned its place twice running: the
+gates in 4 and 93 each passed on a warm checkout and failed on a fresh one.
+Read the **jobs**, which is what that script does: a run's own conclusion is
+`success` while a job inside it is red, and a skipped job is a gate that did
+not run.
 
-**2. `git ls-files` sees only tracked files.** A gate meant to catch something
-while it is being written has to use `--cached --others --exclude-standard`,
-because at that moment the file is untracked. `scripts/examples.sh` reported
-"all green" over a package file calling `Kiosk.Form`.
+**2. [theirs] `git ls-files` sees only tracked files.** A gate meant to catch
+something while it is being written has to use
+`--cached --others --exclude-standard`, because at that moment the file is
+untracked. `scripts/examples.sh` reported "all green" over a package file
+calling `Kiosk.Form`.
 
-**3. `path: *"` matches `plt_local_path: "priv/plts"`.** The key is a suffix of
-the other key, so the layering gate spent its whole life checking Dialyzer's PLT
-directory. Anchor on the key, not on its tail.
+**3. [theirs] `path: *"` matches `plt_local_path: "priv/plts"`.** The key is a
+suffix of the other key, so the layering gate spent its whole life checking
+Dialyzer's PLT directory. Anchor on the key, not on its tail.
 
-**4. Resolving a path with `cd` cannot tell "does not exist" from "outside the
-tree".** `priv/plts` exists after the first Dialyzer run and does not exist in a
-fresh clone, so the same script passed locally and failed in CI.
+**4. [theirs] Resolving a path with `cd` cannot tell "does not exist" from
+"outside the tree".** `priv/plts` exists after the first Dialyzer run and does
+not exist in a fresh clone, so the same script passed locally and failed in CI.
 
-**5. `grep` in a command substitution under `set -e` ends the script silently**
-when it matches nothing — and nothing is sometimes the right answer, since the
-core has no dependencies. A gate that exited early looks exactly like a gate
-that passed.
+**5. [theirs] `grep` in a command substitution under `set -e` ends the script
+silently** when it matches nothing — and nothing is sometimes the right answer,
+since the core has no dependencies. A gate that exited early looks exactly like
+a gate that passed.
 
-**6. `:only` in a dependency is not an exemption.** `scripts/core-only.sh` and
-`scripts/tsa.sh` read every `:only` as "not a runtime dependency", so
-`only: [:prod, :test]` — which ships — passed both. What exempts is absence from
-`:prod`, or `runtime: false`.
+**6. [closed] `:only` in a dependency is not an exemption.**
+`scripts/core-only.sh` and `scripts/tsa.sh` read every `:only` as "not a runtime
+dependency", so `only: [:prod, :test]` — which ships — passed both. What exempts
+is absence from `:prod`, or `runtime: false`.
 
-**7. A script that gates on a tool's version has to check that version
+**7. [closed] A script that gates on a tool's version has to check that version
 explicitly.** `packages/eh_surveys_tsa/test/fixtures/generate.sh` needs OpenSSL
 3.5 or newer, and asserts it rather than mentioning it in a comment.
 
-**8. A tool that produces a proof must not filter out what would undermine the
-proof.**
+**8. [live] A tool that produces a proof must not filter out what would
+undermine the proof.**
 
-**9. With `LANG` unset, `IO.puts` escapes everything outside latin1.** A marker
-a gate greps for has to be ASCII, or the gate depends on the locale of whoever
-runs it.
+**9. [theirs] With `LANG` unset, `IO.puts` escapes everything outside latin1.**
+A marker a gate greps for has to be ASCII, or the gate depends on the locale of
+whoever runs it.
 
-**10. `mix run` writes "Compiling N files (.ex)" to stdout.** A shell capturing
-its output has to take `tail -n 1` and check the shape of what it got. See 93.
+**10. [theirs] `mix run` writes "Compiling N files (.ex)" to stdout.** A shell
+capturing its output has to take `tail -n 1` and check the shape of what it got.
+See 93.
 
-**11. `restore-keys` on a cache holding a PLT defeats the hash.** Fixed in
-`04c6c30` for the three packages that reach the core through `path:`: the PLT
+**11. [closed] `restore-keys` on a cache holding a PLT defeats the hash.** Fixed
+in `04c6c30` for the three packages that reach the core through `path:`: the PLT
 has its own cache with no `restore-keys`, while `deps` and `_build` keep the
 prefix. The core's own `dialyzer` job keeps the prefix on its PLT as well, and
 that is the difference rather than an oversight — it has no `path:` dependency,
 so the `mix.lock` its key hashes describes everything the PLT holds.
 
-**12. Retired by `docs/adr/0034`.** It said the `neutrality` job needs a secret
-rather than a patch, and that the gate must not be made to pass by weakening it.
-The denylist still lives outside this repository and is still the only way the
-name half can run — what changed is that nobody is going to write one, so the
-script now runs the scheme half alone and says so instead of failing. The
-warning it carried survives the retirement: weakening a gate to clear a red
-build is still the defect. This was cleared by a decision, recorded before the
-change, with the history searched first.
+**12. [closed] Retired by `docs/adr/0034`.** It said the `neutrality` job needs
+a secret rather than a patch, and that the gate must not be made to pass by
+weakening it. The denylist still lives outside this repository and is still the
+only way the name half can run — what changed is that nobody is going to write
+one, so the script now runs the scheme half alone and says so instead of
+failing. The warning it carried survives the retirement: weakening a gate to
+clear a red build is still the defect. This was cleared by a decision, recorded
+before the change, with the history searched first.
 
-**13. A pull request from a branch cut before fresh commits on `main` shows
-their content as additions.** Check `git merge-base`, and read the SHA rather
-than the branch name.
+**13. [theirs] A pull request from a branch cut before fresh commits on `main`
+shows their content as additions.** Check `git merge-base`, and read the SHA
+rather than the branch name.
 
-**14. Read a review as proposals rather than verdicts** — and then act on them.
-Between `M17` and `M34` the local review and CodeRabbit found more than eighty
-distinct defects between them, and not one repeated. CodeRabbit's best findings,
-four milestones running, were about **claims rather than code**.
+**14. [live] Read a review as proposals rather than verdicts** — and then act on
+them. Between `M17` and `M34` the local review and CodeRabbit found more than
+eighty distinct defects between them, and not one repeated. CodeRabbit's best
+findings, four milestones running, were about **claims rather than code**.
 
 ## Editing this repository with a script
 
-**15. Run `mix format` after every scripted edit.**
+**15. [theirs] Run `mix format` after every scripted edit.**
 
-**16. A substitution run just after `mix format` can miss silently**, because
-the formatter broke the line. Assert the needle is present before every replace.
+**16. [theirs] A substitution run just after `mix format` can miss silently**,
+because the formatter broke the line. Assert the needle is present before every
+replace.
 
-**17. A `python3` block making several substitutions writes nothing at all if
-one of them raises.** After such a block, check with `grep` rather than trusting
-the exit code.
+**17. [theirs] A `python3` block making several substitutions writes nothing at
+all if one of them raises.** After such a block, check with `grep` rather than
+trusting the exit code.
 
-**18. A `python3` block editing two files must assign and write each one
-explicitly.** Reusing `p` after `p.write_text(s)` quietly writes one file's
+**18. [theirs] A `python3` block editing two files must assign and write each
+one explicitly.** Reusing `p` after `p.write_text(s)` quietly writes one file's
 content into the other; that is how a whole `channel.ex` was lost.
 
-**19. Appending `++ if …` to a keyword-form `if` without parentheses does not
-parse.**
+**19. [theirs] Appending `++ if …` to a keyword-form `if` without parentheses
+does not parse.**
 
 ## Elixir and OTP
 
-**20. `put_in(map.a["b"]["c"], v)` returns the whole outer map**, not the branch.
+**20. [theirs] `put_in(map.a["b"]["c"], v)` returns the whole outer map**, not
+the branch.
 
-**21. `%__MODULE__{}` in a function head does not carry the field types from
-`@type t`.**
+**21. [theirs] `%__MODULE__{}` in a function head does not carry the field types
+from `@type t`.**
 
-**22. `for` over `query!` produces `unmatched_return`.** Use `Enum.each` with an
-explicit `_ignored =`.
+**22. [theirs] `for` over `query!` produces `unmatched_return`.** Use
+`Enum.each` with an explicit `_ignored =`.
 
-**23. `Task.async_stream/3` links.** An `exit` inside the task kills the caller.
+**23. [theirs] `Task.async_stream/3` links.** An `exit` inside the task kills
+the caller.
 
-**24. `function_exported?/3` needs the module loaded** — `Code.ensure_loaded!/1`
-first.
+**24. [theirs] `function_exported?/3` needs the module loaded** —
+`Code.ensure_loaded!/1` first.
 
-**25. `Inspect` has to be total.** Reaching through `struct.a.b.c` inside
-`defimpl Inspect` raises on a partially built struct, which is exactly when
-somebody is inspecting one.
+**25. [theirs] `Inspect` has to be total.** Reaching through `struct.a.b.c`
+inside `defimpl Inspect` raises on a partially built struct, which is exactly
+when somebody is inspecting one.
 
-**26. A name ending in `?` has to return a boolean.**
+**26. [theirs] A name ending in `?` has to return a boolean.**
 
-**27. Use `Application.get_application/1`, not path matching against
+**27. [theirs] Use `Application.get_application/1`, not path matching against
 `:code.lib_dir/1`.** `mix compile` consolidates protocols into the *project's*
 directory.
 
-**28. An excluded test is still a compiled test.** `@tag` and
+**28. [theirs] An excluded test is still a compiled test.** `@tag` and
 `ExUnit.start(exclude:)` do not stop the compiler resolving the call, so a
 function absent from one OTP release is a warning — and these packages make
 warnings errors. Reach through `apply/3`.
 
-**29. `String.to_existing_atom/1` for a `kind`, never `to_atom/1`** — and see
-90, because on data from a client the existing-atom version is a trap of its
-own.
+**29. [theirs] `String.to_existing_atom/1` for a `kind`, never `to_atom/1`** —
+and see 90, because on data from a client the existing-atom version is a trap of
+its own.
 
 ## Dialyzer and its PLTs
 
-**30. A PLT in an optional package goes stale after a core change.**
+**30. [theirs] A PLT in an optional package goes stale after a core change.**
 `rm -f packages/<package>/priv/plts/*deps-test.plt*` before trusting Dialyzer.
 
-**31. 30 is about *dependencies*, not about the package's own modules.** A PLT
-does list those, but Dialyzer re-analyses everything in `files:` and that
-shadows the PLT copy. The core is a dependency of the three optional packages,
-so their cache keys hash its sources — including `mix.exs`, which is why the
-version change in `M34` invalidated all three PLTs at once.
+**31. [theirs] 30 is about *dependencies*, not about the package's own
+modules.** A PLT does list those, but Dialyzer re-analyses everything in
+`files:` and that shadows the PLT copy. The core is a dependency of the three
+optional packages, so their cache keys hash its sources — including `mix.exs`,
+which is why the version change in `M34` invalidated all three PLTs at once.
 
-**32. Dialyzer reports `missing_range` when a module named at runtime is
-called.** Put a private helper with an explicit `@spec` at the boundary — and
+**32. [theirs] Dialyzer reports `missing_range` when a module named at runtime
+is called.** Put a private helper with an explicit `@spec` at the boundary — and
 one helper serving two `:ok` shapes corrupts the type of every caller, so split
 them.
 
-**33. `elixirc_paths` pointing outside the project needs an absolute path.**
+**33. [theirs] `elixirc_paths` pointing outside the project needs an absolute
+path.**
 
-**34. A package that compiles test support into the application needs
+**34. [theirs] A package that compiles test support into the application needs
 `plt_add_apps: [:ex_unit]`.**
 
 ## ExUnit and the shape of a test
 
-**35. `assert pattern = expression, message` does not do what it looks like.**
-`assert/2` evaluates its first argument and checks it for truth, so a failed
-match raises `MatchError` and the message never appears. Split them.
+**35. [theirs] `assert pattern = expression, message` does not do what it looks
+like.** `assert/2` evaluates its first argument and checks it for truth, so a
+failed match raises `MatchError` and the message never appears. Split them.
 
-**36. `:code.which/1` returns `:cover_compiled` under `mix test --cover`,** so
-every assertion that reads a beam passes vacuously. `:cover.is_compiled/1` gives
-the file, but `:cover` lives in `tools` — ask it only when `:code.which`
-returned `:cover_compiled`. And assert that the number of modules examined
-equals the number of modules, before asserting anything about the result.
+**36. [theirs] `:code.which/1` returns `:cover_compiled` under
+`mix test --cover`,** so every assertion that reads a beam passes vacuously.
+`:cover.is_compiled/1` gives the file, but `:cover` lives in `tools` — ask it
+only when `:code.which` returned `:cover_compiled`. And assert that the number
+of modules examined equals the number of modules, before asserting anything
+about the result.
 
-**37. A module defined inside `describe` is aliased only lexically, from its
-definition downwards.** Define mocks and `defp` at the top of the file.
+**37. [theirs] A module defined inside `describe` is aliased only lexically,
+from its definition downwards.** Define mocks and `defp` at the top of the file.
 
-**38. A module attribute does not reach a nested `defmodule` in a test file.**
-Write the value out.
+**38. [theirs] A module attribute does not reach a nested `defmodule` in a test
+file.** Write the value out.
 
-**39. `setup` cannot return `{:skip, reason}`** — it raises. Conditional
-skipping is `@describetag` plus `ExUnit.start(exclude: [tag: false])`, and the
-condition gets an assertion of its own.
+**39. [theirs] `setup` cannot return `{:skip, reason}`** — it raises.
+Conditional skipping is `@describetag` plus
+`ExUnit.start(exclude: [tag: false])`, and the condition gets an assertion of
+its own.
 
-**40. Extending `EhSurveys.Store` breaks the mocks.**
-`EhSurveys.Store` has nineteen callbacks, and four mocks implement it in full:
-`packages/eh_surveys/test/support/memory_store.ex`, `AuthoringTest.Faulty`,
-`ResultsTest.Halting` and `Web.RouterTest.Confused`. Count them before you
-start.
+**40. [closed] Extending `EhSurveys.Store` used to break the mocks.**
+`EhSurveys.Store` has nineteen callbacks, and four mocks implement it:
+`packages/eh_surveys/test/support/memory_store.ex` in full, and
+`AuthoringTest.Faulty`, `ResultsTest.Halting` and `Web.RouterTest.Confused`,
+which bend one answer each and take the rest from
+`EhSurveys.MemoryStore.Delegating`. That macro reads the callback list from the
+behaviour itself, so a twentieth callback reaches all three without a file
+being edited — before it, each of them wrote out the other eighteen by hand and
+a new callback broke all three at once.
 
-**41. Warnings at publish multiply.** A `:required` question before a terminal,
-a section holding one question (`:sections`), and a `:plain` definition carrying
-a `consent` or `signature` question (`:assurance`). Assertions shaped
-`{:ok, published, []}` fall over — **filter by key**:
+**41. [live] Warnings at publish multiply.** A `:required` question before a
+terminal, a section holding one question (`:sections`), and a `:plain`
+definition carrying a `consent` or `signature` question (`:assurance`).
+Assertions shaped `{:ok, published, []}` fall over — **filter by key**:
 `for {:sections, w} <- warnings, do: w` — and accept `_warnings` where the
 warning is not what the test is about, with a comment saying why.
 
 ## The core library's own shape
 
-**42. `EhSurveys.Question` has `:section` and no `:position`.** Question order is
-list order.
+**42. [live] `EhSurveys.Question` has `:section` and no `:position`.** Question
+order is list order.
 
-**43. `Position` has `@enforce_keys [:steps, :next, :answers, :page, :section]`.**
+**43. [live] `Position` has
+`@enforce_keys [:steps, :next, :answers, :page, :section]`.**
 
-**44. `Descriptor.for/3` raises `Enum.OutOfBoundsError`** when a page names a
-section outside the list.
+**44. [live] `Descriptor.for/3` raises `Enum.OutOfBoundsError`** when a page
+names a section outside the list.
 
-**45. `Descriptor`'s status is `:asking | :complete`, and its field is
+**45. [live] `Descriptor`'s status is `:asking | :complete`, and its field is
 `questions`, not `fields`.**
 
-**46. `Runner.outcome(state, key, :presented)` is accepted only for a
+**46. [live] `Runner.outcome(state, key, :presented)` is accepted only for a
 `statement`.**
 
-**47. A fill driven through `Runner` without `now:` expires.** The fixture's
-`started_at` is 2026-09-07, so every transition needs `now:`.
+**47. [live] A fill driven through `Runner` without `now:` expires.** The
+fixture's `started_at` is 2026-09-07, so every transition needs `now:`.
 
-**48. A record has to carry the questions of the published definition.** Build
-the draft from `published.questions`.
+**48. [live] A record has to carry the questions of the published definition.**
+Build the draft from `published.questions`.
 
-**49. A definition at `:signed` or above must declare a `signature` question
-with a `:blocking` gate**, or `publish/2` refuses. Ready-made:
+**49. [live] A definition at `:signed` or above must declare a `signature`
+question with a `:blocking` gate**, or `publish/2` refuses. Ready-made:
 `EhSurveys.TestDefinition.signed_content/0` and `new_signed/1`.
 `TestDefinition.content/0` publishes to `:sealed` at most.
 
-**50. A fill at `:signed` needs two things at once**: `subject_ref` on the grant
-*and* `signer_role` at `complete/2`.
+**50. [live] A fill at `:signed` needs two things at once**: `subject_ref` on
+the grant *and* `signer_role` at `complete/2`.
 
-**51. `Definition.warnings/2` has two producers** — `lowered/2` and
+**51. [live] `Definition.warnings/2` has two producers** — `lowered/2` and
 `unproven/1` — both keyed `:assurance`, so `errors[:assurance]` returns the
 first. Assert against the list.
 
-**52. The `:plain` warning has two message variants** depending on `retention`,
-and appears only when the definition has a `consent` or `signature` question. A
-satisfaction survey at `:plain` publishes clean.
+**52. [live] The `:plain` warning has two message variants** depending on
+`retention`, and appears only when the definition has a `consent` or `signature`
+question. A satisfaction survey at `:plain` publishes clean.
 
-**53. `identity_method` is required at every level**, not from `:signed`
+**53. [live] `identity_method` is required at every level**, not from `:signed`
 upwards. `docs/adr/0021` and `docs/adr/0027` carry sentences that are no longer
 true about this, deliberately: a closed record keeps its text and
 `docs/design.md` §1.1 carries the correction. Do not "fix" them — and see 98,
 because the path and count checker skips those directories for the same reason.
 
-**54. A refusal is wrapped.** `Authoring.authorize/2` returns
+**54. [live] A refusal is wrapped.** `Authoring.authorize/2` returns
 `{:error, {:unauthorized, {:denied, reason}}}`.
 `EhSurveys.Access` has ten actions and the set is closed, so an action it does
 not know is refused rather than passed to the host.
 
-**55. Publishing the same slug and version twice** is
+**55. [live] Publishing the same slug and version twice** is
 `{:error, {:conflict, :published_definition}}`.
 
-**56. A fixture pretending to be a version change has to bump `version`.**
+**56. [live] A fixture pretending to be a version change has to bump
+`version`.**
 
-**57. The `canon-v1` §6.5 projection is one function:
+**57. [live] The `canon-v1` §6.5 projection is one function:
 `EhSurveys.Question.snapshot/1`.** There were three copies; `M26` merged them.
 Do not introduce a fourth. Adding a member breaks the 56 canon vectors,
 deliberately.
 
-**58. An error message is not a place for a respondent's content.** Interpolate
-the *configuration*, never the answer.
+**58. [live] An error message is not a place for a respondent's content.**
+Interpolate the *configuration*, never the answer.
 
-**59. A `Regex` inside a struct makes the checksum non-deterministic**
+**59. [live] A `Regex` inside a struct makes the checksum non-deterministic**
 (`docs/adr/0013`).
 
-**60. `Submission.load/1` re-encodes a sealed record and compares it against the
-stored bytes.** To test a degenerate snapshot, use a `:plain` record.
+**60. [live] `Submission.load/1` re-encodes a sealed record and compares it
+against the stored bytes.** To test a degenerate snapshot, use a `:plain`
+record.
 
-**61. `Tombstone.of/3` is positional**: `of(record, ground, erased_at)`.
+**61. [live] `Tombstone.of/3` is positional**: `of(record, ground, erased_at)`.
 
-**62. `Assurance.satisfies?/2` admits `:qualified` where `:timestamped` is
-meant.** For stamping, the level has to *equal* `:timestamped`.
+**62. [live] `Assurance.satisfies?/2` admits `:qualified` where `:timestamped`
+is meant.** For stamping, the level has to *equal* `:timestamped`.
 
-**63. Ink coordinates are normalised to 0..1** (`spec/canon-v1.md` §6.7.1), not
-pixels. `[[0, 0], [10, 10]]` is rejected.
+**63. [live] Ink coordinates are normalised to 0..1** (`spec/canon-v1.md`
+§6.7.1), not pixels. `[[0, 0], [10, 10]]` is rejected.
 
-**64. `retention: {:statutory, n}` counts YEARS; `validity: {:days, n}` counts
-DAYS.** Side by side, `{:statutory, 2920}` reads as eight years and is a
+**64. [live] `retention: {:statutory, n}` counts YEARS; `validity: {:days, n}`
+counts DAYS.** Side by side, `{:statutory, 2920}` reads as eight years and is a
 retention expiring in the year 4946 — and it is the number `erase/2` refuses on.
 
-**65. A stored moment comes back with six fractional digits.** Compare with
-`DateTime.compare/2`, or normalise: `EhSurveys.Timestamp.stored/1` exists
+**65. [live] A stored moment comes back with six fractional digits.** Compare
+with `DateTime.compare/2`, or normalise: `EhSurveys.Timestamp.stored/1` exists
 because a store doing neither called an idempotent retry a conflict. The column
 normalises precision because it must; a verdict keeps the token's own precision
 because it cannot claim more than the token does.
 
 ## The conformance suite and its fixtures
 
-**66. In `Store.Conformance`, the default grant from `filters!/3` carries the
-fixture's scope** (`%{"tenant" => "acme", "site" => 3}`). Without it every read
-comes back empty (`docs/adr/0024`).
+**66. [live] In `Store.Conformance`, the default grant from `filters!/3` carries
+the fixture's scope** (`%{"tenant" => "acme", "site" => 3}`). Without it every
+read comes back empty (`docs/adr/0024`).
 
-**67. `Store.Conformance.Fixtures.definition/1` promotes the `sign` question's
-gate to `:blocking` exactly when the level is `:signed` or above.** The level is
-read once, into a variable, and is meant to stay that way.
+**67. [live] `Store.Conformance.Fixtures.definition/1` promotes the `sign`
+question's gate to `:blocking` exactly when the level is `:signed` or above.**
+The level is read once, into a variable, and is meant to stay that way.
 
-**68. `Fixtures.record/2` sets `flow_version: "flow-v1"` explicitly, including
-at `:plain`.**
+**68. [live] `Fixtures.record/2` sets `flow_version: "flow-v1"` explicitly,
+including at `:plain`.**
 
-**69. `Store.Conformance` publishes `:timestamped` only with configuration**:
+**69. [live] `Store.Conformance` publishes `:timestamped` only with
+configuration**:
 `config: Config.resolve(timestamp_client: EhSurveys.Store.Conformance.Client)`.
 The stub ships in `lib/` because a host running the suite needs it too.
 
-**70. `Store.Definition.from_rows/2` requires the `sections` and
+**70. [live] `Store.Definition.from_rows/2` requires the `sections` and
 `section_position` members** — deliberately.
 
 ## PostgreSQL
 
-**71. `$n::jsonb` is not `$n::text::jsonb`.** Always the second. The same goes
-for `$n::text::numeric`, `$n::text::boolean` and `$n::text::date`.
+**71. [theirs] `$n::jsonb` is not `$n::text::jsonb`.** Always the second. The
+same goes for `$n::text::numeric`, `$n::text::boolean` and `$n::text::date`.
 
-**72. Numbers in `jsonb`**: `1.0e10` comes back as an integer. `Postgres.Json`
-formats floats itself and reads columns as `::text`.
+**72. [theirs] Numbers in `jsonb`**: `1.0e10` comes back as an integer.
+`Postgres.Json` formats floats itself and reads columns as `::text`.
 
-**73. An interrupted run leaves debris in `public`.** If "default public prefix"
-or "migration collision" suddenly fails, clean the schema and
+**73. [theirs] An interrupted run leaves debris in `public`.** If "default
+public prefix" or "migration collision" suddenly fails, clean the schema and
 `DELETE FROM public.schema_migrations WHERE version = 9010001`. Debris also
 slows every later run: if the suite takes a quarter of an hour instead of two
 minutes, look at `pg_stat_activity`.
 
-**74. Adding a schema version moves
+**74. [live] Adding a schema version moves
 `packages/eh_surveys_postgres/test/migration_test.exs`.**
 The schema is at version 6, and every version's SQL is frozen byte for byte
 once it ships.
 
-**75. In `migration_test.exs`, assert `Schema.latest/0` rather than a literal.**
+**75. [closed] In `migration_test.exs`, assert `Schema.latest/0` rather than a
+literal.**
 
-**76. `LEFT JOIN … WHERE r.id IS NULL` is an anti-join only until `r.id` appears
-in the `SELECT`.** Write `NOT EXISTS`.
+**76. [theirs] `LEFT JOIN … WHERE r.id IS NULL` is an anti-join only until
+`r.id` appears in the `SELECT`.** Write `NOT EXISTS`.
 
-**77. A keyset spanning two tables is not sargable.**
+**77. [theirs] A keyset spanning two tables is not sargable.**
 
-**78. The trigger refuses an `UPDATE` even to the schema's owner.** Build a bad
-row for a test with `INSERT`, not `UPDATE`.
+**78. [live] The trigger refuses an `UPDATE` even to the schema's owner.** Build
+a bad row for a test with `INSERT`, not `UPDATE`.
 
-**79. The PostgreSQL gates do not measure coverage** — only the core does
+**79. [live] The PostgreSQL gates do not measure coverage** — only the core does
 (`minimum_coverage: 95`, actually 99.8%). `eh_surveys_tsa` does not gate
 coverage either (actually 95.6%), and neither do the examples or the guides,
 which is a decision with a reason (`docs/adr/0032`).
 
 ## The timestamp package and RFC 3161
 
-**80. `:public_key.verify/4` with an EC key needs `{{:ECPoint, _}, params}`.**
-The point on its own raises `ArgumentError` rather than returning `false`.
+**80. [theirs] `:public_key.verify/4` with an EC key needs
+`{{:ECPoint, _}, params}`.** The point on its own raises `ArgumentError` rather
+than returning `false`.
 
-**81. `:public_key.pkix_path_validation/3` has no "as of" option** and judges
-against `calendar:universal_time()`. It also rejects every TSA certificate as
-`:unknown_critical_extension`.
+**81. [theirs] `:public_key.pkix_path_validation/3` has no "as of" option** and
+judges against `calendar:universal_time()`. It also rejects every TSA
+certificate as `:unknown_critical_extension`.
 
-**82. OTP has no documented CMS decoder.** As an oracle in a test, yes. On the
-critical path, no. See 83.
+**82. [theirs] OTP has no documented CMS decoder.** As an oracle in a test, yes.
+On the critical path, no. See 83.
 
-**83. `CryptographicMessageSyntax-2009` is in `public_key/ebin` on OTP 28 and is
-absent on OTP 27.**
+**83. [theirs] `CryptographicMessageSyntax-2009` is in `public_key/ebin` on OTP
+28 and is absent on OTP 27.**
 
-**84. The first subidentifier of an OID is a base-128 varint, not one octet.**
-And more generally: a fix that stops at the first failing case leaves the second
-one where it was.
+**84. [theirs] The first subidentifier of an OID is a base-128 varint, not one
+octet.** And more generally: a fix that stops at the first failing case leaves
+the second one where it was.
 
-**85. `EhSurveys.Tsa.Der.expect!/3` returns `:ok`, not the value.**
+**85. [closed] `EhSurveys.Tsa.Der.assert_tag!/3` asserts, and answers `:ok`
+rather than the value.** Which is right — eighteen call sites are asserting and
+none of them wants it back — and the name is what was wrong: it was `expect!`,
+which reads like a reader, so `value = expect!(tlv, tag, what)` bound `:ok` and
+nothing complained.
 
-**86. Do not compute a digest inside the six-second window in `generate.sh`.**
-The digest is computed *before* the window, and the elapsed time is asserted.
+**86. [closed] Do not compute a digest inside the six-second window in
+`generate.sh`.** The digest is computed *before* the window, and the elapsed
+time is asserted.
 
 ## The HTTP package, and a host that mounts it
 
-**87. `Plug.Router.forward/2` calls `init/1` at compile time** and stores the
-result in a module attribute — and an anonymous function cannot be escaped into
-one. `EhSurveys.Web.Options.validate!/1` defaulted `:context` to `& &1`, so the
-mount shown in the package's own documentation did not compile, and ninety-five
-tests missed it because every one of them mounts through
+**87. [closed] `Plug.Router.forward/2` calls `init/1` at compile time** and
+stores the result in a module attribute — and an anonymous function cannot be
+escaped into one. `EhSurveys.Web.Options.validate!/1` defaulted `:context` to
+`& &1`, so the mount shown in the package's own documentation did not compile,
+and ninety-five tests missed it because every one of them mounts through
 `Router.call(conn, Router.init(opts))`. Fixed with `&Function.identity/1`;
 `packages/eh_surveys_web/test/mount_test.exs` is a compile-time assertion before
 it is a test.
 
-**88. `Plug.Router` wraps exceptions in `Plug.Conn.WrapperError`** — read
-`error.reason`.
+**88. [theirs] `Plug.Router` wraps exceptions in `Plug.Conn.WrapperError`** —
+read `error.reason`.
 
-**89. A Plug route added after `get "/submissions/:id"` does not collide** — but
-add it next to that one, not at the end of the file.
+**89. [live] A Plug route added after `get "/submissions/:id"` does not
+collide** — but add it next to that one, not at the end of the file.
 
-**107. `EhSurveys.Web.Router` reads the raw body, so a Phoenix host must keep
-`Plug.Parsers` off its path.** Every route with a body calls
+**107. [live] `EhSurveys.Web.Router` reads the raw body, so a Phoenix host must
+keep `Plug.Parsers` off its path.** Every route with a body calls
 `Plug.Conn.read_body/2`, and a body can be read once — so a generated Phoenix
 endpoint, which runs parsers above its router, forwards a conn whose body is
-gone. The answer is `422` listing every required member as missing, about a
-request that carried all of them, which sends you looking at your JSON rather
-than at your pipeline. `examples/headless` never meets it: a bare `Plug.Router`
-has no parsers. ADR 0019's "writes the same `forward` and nothing else changes"
-is true of the forward and not of the endpoint around it.
+gone. The router now says so — a body that reads empty while `conn.body_params`
+holds something is a body somebody else has read, and the answer is `400`
+`body_already_read` rather than the old `422` listing every required member of
+a request that carried all of them. It cannot repair the request: the bytes are
+gone, and a router that helped itself to another plug's parsed params would be
+accepting whatever parser a host happened to mount. So the constraint is still
+live and only the symptom got cheap. `examples/headless` never meets it: a bare
+`Plug.Router` has no parsers. ADR 0019's "writes the same `forward` and nothing
+else changes" is true of the forward and not of the endpoint around it.
 
 ## The examples
 
-**90. `String.to_existing_atom/1` on data from a client raises**, and in
-LiveView that kills the process halfway through a fill. Map the three permitted
-strings explicitly.
+**90. [closed] `String.to_existing_atom/1` on data from a client raises**, and
+in LiveView that kills the process halfway through a fill. Map the three
+permitted strings explicitly.
 
-**91. `render(%{done: digest} = assigns)` in LiveView also matches when `digest`
-is `nil`,** because `assigns` always carries the key. It needs
+**91. [theirs] `render(%{done: digest} = assigns)` in LiveView also matches when
+`digest` is `nil`,** because `assigns` always carries the key. It needs
 `when not is_nil(...)`, or the screen never draws a question.
 
-**92. `Registry` unregisters on the monitor message, which arrives *after* the
-process dies.** `whereis/1` briefly returns a dead pid, and a loop that
-reconnects immediately hears "device busy". `Kiosk.Registry.await_gone/2` is
-that gap.
+**92. [theirs] `Registry` unregisters on the monitor message, which arrives
+*after* the process dies.** `whereis/1` briefly returns a dead pid, and a loop
+that reconnects immediately hears "device busy". `Kiosk.Registry.await_gone/2`
+is that gap.
 
-**108. A LiveView host needs `:protect_from_forgery`, and nothing says so
-until the page flickers.** The root layout's `get_csrf_token/0` hands the page
-a token; `Plug.CSRFProtection` is what puts the matching one in the **session**.
-Without that plug no session is written at all — no `Set-Cookie` on the
-response — so the socket's join cannot be verified, LiveView answers the client
-`stale`, and the client falls back to a full page request. Which renders,
+**108. [closed] A LiveView host needs `:protect_from_forgery`, and nothing says
+so until the page flickers.** The root layout's `get_csrf_token/0` hands the
+page a token; `Plug.CSRFProtection` is what puts the matching one in the
+**session**. Without that plug no session is written at all — no `Set-Cookie` on
+the response — so the socket's join cannot be verified, LiveView answers the
+client `stale`, and the client falls back to a full page request. Which renders,
 connects, is told `stale` again, and reloads: several hundred times a second,
 responding to no click, with **no error in the server log**. `examples/kiosk`
-shipped without it and its README has told readers to click through it since
-the day it was written. The way to find it is `curl -D - <url>` and noticing
-the absent cookie; the console shows `unauthorized live_redirect ... {reason:
-stale}` only once `live_session` exists to make that message accurate.
+shipped without it and its README has told readers to click through it since the
+day it was written. The way to find it is `curl -D - <url>` and noticing the
+absent cookie; the console shows
+`unauthorized live_redirect ... {reason: stale}` only once `live_session` exists
+to make that message accurate.
 
-**109. `render_errors:` names a module that has to exist.** Every generated
-Phoenix `config.exs` names one, and an example that copies the config without
-the module turns every `404` into a stack trace — including the one request a
-browser makes without being asked, `/favicon.ico`. `no "404" html template
-defined` is the log line, and it arrives once per page load, which on top of
-108 is thousands of them. `Phoenix.Controller.status_message_from_template/1`
-is the whole implementation.
+**109. [closed] `render_errors:` names a module that has to exist.** Every
+generated Phoenix `config.exs` names one, and an example that copies the config
+without the module turns every `404` into a stack trace — including the one
+request a browser makes without being asked, `/favicon.ico`.
+`no "404" html template defined` is the log line, and it arrives once per page
+load, which on top of 108 is thousands of them.
+`Phoenix.Controller.status_message_from_template/1` is the whole implementation.
 
-**110. `phx-value-value` on a `<button>` is silently overwritten with `""`.**
-LiveView's `extractMeta` collects every `phx-value-*` attribute into the
+**110. [closed] `phx-value-value` on a `<button>` is silently overwritten with
+`""`.** LiveView's `extractMeta` collects every `phx-value-*` attribute into the
 payload and then does `meta.value = el.value` for any element whose `value`
 property is defined and is not a form — and a `<button>` with no `value`
 attribute has `value === ""`. So the browser sends an empty string where the
-markup plainly says `true`, and the channel answers "needs to be yes or no,
-and this screen sent \"\"". Put the value in the button's **own** `value`
-attribute.
+markup plainly says `true`, and the channel answers "needs to be yes or no, and
+this screen sent \"\"". Put the value in the button's **own** `value` attribute.
 
 What makes it expensive is that **`Phoenix.LiveViewTest` does not reproduce
 it**: `element(...) |> render_click()` reads the `phx-value-*` attributes and
@@ -447,107 +496,123 @@ unusable. `examples/kiosk` shipped this from `M31` until `M43` — every
 `docs/adr/0016` costs and accepts. The guard that is possible is a test
 asserting the **markup**, and `test/fill_live_test.exs` has one.
 
-**111. A LiveView served on `127.0.0.1` refuses a socket opened from
+**111. [closed] A LiveView served on `127.0.0.1` refuses a socket opened from
 `localhost`.** Same host, different origin: `check_origin` compares the string,
 so a page that renders perfectly never becomes live, clicks do nothing, and the
 only sign is `Could not check origin for Phoenix.Socket transport` in the
 server log — nothing in the browser but a bare WebSocket error. Both example
-endpoints bind `127.0.0.1` and both READMEs say to open `127.0.0.1`; typing
-`localhost` is the natural thing to do anyway. Check the address before
-debugging the page.
+endpoints bind `127.0.0.1`, both READMEs say to open `127.0.0.1`, and typing
+the name instead of the number is the natural thing to do anyway — so both
+`config/runtime.exs` now list `check_origin` with both spellings rather than
+leaving it to the default. A host of your own gets to meet this on its own
+terms; a demonstration should not.
 
 ## The guides
 
-**93. `mix run` compiles the project *and its dependencies*** before running the
-script, and one of the core's dev dependencies emits a compiler warning of its
-own. A gate reading `warning:` out of captured output takes it for the guide's.
-Warm the build *before* capturing, and run with `--no-compile`.
+**93. [closed] `mix run` compiles the project *and its dependencies*** before
+running the script, and one of the core's dev dependencies emits a compiler
+warning of its own. A gate reading `warning:` out of captured output takes it
+for the guide's. Warm the build *before* capturing, and run with `--no-compile`.
 
-**94. `MIX_ENV=test` in the core compiles `test/support`,** so a guide written
-under `:test` can reach `EhSurveys.MemoryStore` or `EhSurveys.TestDefinition` —
-`@moduledoc false` modules that are not in the released package. Run in `dev`:
-that is the environment a reader has.
+**94. [closed] `MIX_ENV=test` in the core compiles `test/support`,** so a guide
+written under `:test` can reach `EhSurveys.MemoryStore` or
+`EhSurveys.TestDefinition` — `@moduledoc false` modules that are not in the
+released package. Run in `dev`: that is the environment a reader has.
 
-**95. A ceiling on unexecuted blocks is satisfied by deleting code, and a floor
-on executed ones by moving it.** Count both.
+**95. [closed] A ceiling on unexecuted blocks is satisfied by deleting code, and
+a floor on executed ones by moving it.** Count both.
 
 ## The documents, and the checkers over them
 
-**96. `./scripts/docs.sh` does not start with `scripts/`.** A path checker that
-does not strip `./` was checking no script path at all in `README.md`,
-`CLAUDE.md` or `CONTRIBUTING.md` — the most frequently named paths in the tree.
+**96. [closed] `./scripts/docs.sh` does not start with `scripts/`.** A path
+checker that does not strip `./` was checking no script path at all in
+`README.md`, `CLAUDE.md` or `CONTRIBUTING.md` — the most frequently named paths
+in the tree.
 
-**97. A pattern for a counted claim has to be narrow, and the number needs a
-word boundary.** `{} vector corpus` with a space matches "one vector corpus" —
-the English word rather than a count — and a milestone id written before a
-phrase donated its own digits to the count.
+**97. [closed] A pattern for a counted claim has to be narrow, and the number
+needs a word boundary.** `{} vector corpus` with a space matches "one vector
+corpus" — the English word rather than a count — and a milestone id written
+before a phrase donated its own digits to the count.
 
-**98. `docs/adr/` and `docs/milestones/` are exempt from the path and count
-checks, and that is not a convenience.** A closed record keeps its text and
-**names what was rejected** — `docs/adr/0032` names a package this repository
-deliberately does not contain, and a path checker reading it would demand that
-the package exist. A plan names what has not been built yet.
+**98. [live] `docs/adr/` and `docs/milestones/` are exempt from the path and
+count checks, and that is not a convenience.** A closed record keeps its text
+and **names what was rejected** — `docs/adr/0032` names a package this
+repository deliberately does not contain, and a path checker reading it would
+demand that the package exist. A plan names what has not been built yet.
 
-**99. An ADR header parser has to be tolerant, rather than the records tidy.**
-`docs/adr/0030` writes its status in bold and runs its header over four lines.
-Widen the parser; editing a closed record to suit a tool is the tool deciding
-what the decision said.
+**99. [closed] An ADR header parser has to be tolerant, rather than the records
+tidy.** `docs/adr/0030` writes its status in bold and runs its header over four
+lines. Widen the parser; editing a closed record to suit a tool is the tool
+deciding what the decision said.
 
-**105. A trap number cited from code does not survive this file being
-renumbered.** Four comments in `scripts/examples.sh` and `scripts/guides.sh`
-cited the list a handoff prompt carried before `docs/adr/0033`, and that
-numbering has no successor. Two of them landed on unrelated entries here rather
-than on nothing, which is the worse half: a citation that resolves is not read
-twice. A comment naming a trap is a claim about this file, so changing a number
-means grepping for it. `docs/milestones/` is the exception and keeps its
-`M29`'s trap 57 — a closed record keeps its text (98).
+**105. [closed] A trap number cited from code is checked.** `scripts/docs.sh`
+resolves every `trap N` and every `` `docs/traps.md` N `` in the tree, code as
+well as prose, and fails on one with no entry behind it. Four comments in
+`scripts/examples.sh` and `scripts/guides.sh` once cited the list a handoff
+prompt carried before `docs/adr/0033`, a numbering with no successor, and two
+of them landed on unrelated entries here rather than on nothing — the worse
+half, because a citation that resolves is not read twice. `docs/milestones/` is
+exempt and keeps its `M29`'s trap 57: a closed record keeps its text (98). A
+bare cross-reference inside this file — "see 90" — is not checked, because a
+pattern loose enough to catch one matches every number in the prose.
 
-**106. An ADR may name what does not exist yet; the document it corrects may
-not.** The inverse of trap 98, and the temptation is at its strongest exactly
-where the two meet: `CLAUDE.md` requires a contradiction of `docs/design.md` to
-carry **both** an ADR and a correction to that document, so they get written in
-one sitting — and `docs/adr/` is exempt from the path check while
-`docs/design.md` is not. A correction citing the directory the decision has just
-authorised goes red until the directory exists, and if the checker let it
-through it would be a sentence false from the day it was written, which is the
-defect `docs/adr/0032` recorded about the LiveView sentences. Point the
+**106. [live] An ADR may name what does not exist yet; the document it corrects
+may not.** The inverse of trap 98, and the temptation is at its strongest
+exactly where the two meet: `CLAUDE.md` requires a contradiction of
+`docs/design.md` to carry **both** an ADR and a correction to that document, so
+they get written in one sitting — and `docs/adr/` is exempt from the path check
+while `docs/design.md` is not. A correction citing the directory the decision
+has just authorised goes red until the directory exists, and if the checker let
+it through it would be a sentence false from the day it was written, which is
+the defect `docs/adr/0032` recorded about the LiveView sentences. Point the
 correction at the ADR, and let the milestone that builds the thing add the
 pointer.
 
 ## Publishing
 
-**100. A path dependency is not a hex dependency.** `mix hex.build` **drops**
-it, and says so in a note rather than an error, so each optional package would
-publish declaring no dependency on the core at all. Adding a version requirement
-*beside* the path does not save it: it takes a branch (`EH_SURVEYS_PUBLISH`) and
-a gate that reads the dependency back out of the **built tarball's metadata**.
+**100. [closed] A path dependency is not a hex dependency.** `mix hex.build`
+**drops** it, and says so in a note rather than an error, so each optional
+package would publish declaring no dependency on the core at all. Adding a
+version requirement *beside* the path does not save it: it takes a branch
+(`EH_SURVEYS_PUBLISH`) and a gate that reads the dependency back out of the
+**built tarball's metadata**.
 
-**101. `~>` does not match a pre-release.** `Version.match?("0.1.0-dev", "~> 0.1")`
-is `false`. Four packages at `0.1.0-dev` with a `~> 0.1` requirement are three
-packages a consumer cannot resolve.
+**101. [closed] `~>` does not match a pre-release.**
+`Version.match?("0.1.0-dev", "~> 0.1")` is `false`. Four packages at `0.1.0-dev`
+with a `~> 0.1` requirement are three packages a consumer cannot resolve.
 
-**102. `files: ~w(... priv ...)` packs `priv/plts`** — seven megabytes of
-Dialyzer PLTs. `mix hex.build` packs what is on disk and does not care about
+**102. [closed] `files: ~w(... priv ...)` packs `priv/plts`** — seven megabytes
+of Dialyzer PLTs. `mix hex.build` packs what is on disk and does not care about
 `.gitignore`. List `priv/sql`, not `priv`.
 
-**103. A consumer never builds the package — they build *their* project against
-it**, and Mix does not fetch a dependency's dev dependencies. Compiling the
-unpacked core on its own asks for `credo` and `ex_doc`, which no consumer has.
+**103. [closed] A consumer never builds the package — they build *their* project
+against it**, and Mix does not fetch a dependency's dev dependencies. Compiling
+the unpacked core on its own asks for `credo` and `ex_doc`, which no consumer
+has.
 
-**104. "Four packages versioned together" is a decision, so assert it.** Reading
-the core's version and naming every package's tarball with it fails on a
-divergence with `mv: rename ...: No such file or directory`, which says nothing
-about versions.
+**104. [closed] "Four packages versioned together" is a decision, so assert
+it.** Reading the core's version and naming every package's tarball with it
+fails on a divergence with `mv: rename ...: No such file or directory`, which
+says nothing about versions.
 
 ## What keeps this document honest
 
-`scripts/docs.sh` resolves every repository path named above, and compares five
+`scripts/docs.sh` resolves every repository path named above, and compares eight
 counted claims with what it finds: the nineteen `EhSurveys.Store` callbacks, the
 four mocks implementing it, the ten `EhSurveys.Access` actions, the schema
-version, and the number of traps in this file. The first four are read out of
-the tree, and they are the entries most likely to go quietly stale. The fifth
-compares this document with itself: it catches an entry appended without
-touching the sentence that counts them, and proves nothing about the code.
+version, and four numbers this document states about itself — how many traps it
+holds, and how many carry each of the three tags. The first four are read out of
+the tree, and they are the entries most likely to go quietly stale. The last
+four compare this document with itself: they catch an entry appended, or
+retagged, without touching the sentence that counts it, and prove nothing about
+the code.
+
+Two more things are structural rather than counted. **Every entry carries
+exactly one tag**, so a new trap cannot arrive unclassified and an old one
+cannot lose its tag to a reflow; which tag is *right* is a judgement, and no
+script has one. And **every trap number cited anywhere in the tree resolves to
+an entry** — `trap 58` in a comment, `` `docs/traps.md` 108 `` after the path —
+which is 105, gated.
 
 **Nothing checks that an entry is still true.** Most of them are about somebody
 else's tooling — OTP, Hex, PostgreSQL, Dialyzer, ExUnit — and will outlive this

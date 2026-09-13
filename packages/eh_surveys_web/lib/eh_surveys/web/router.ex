@@ -176,8 +176,14 @@ defmodule EhSurveys.Web.Router do
   A bare `Plug.Router` host meets this never, because it has no parsers. A
   **Phoenix** host meets it immediately, because a generated endpoint runs
   `Plug.Parsers` above its router: skip them for the forwarded path, or give
-  that path an endpoint of its own. `docs/traps.md` carries it as a trap,
-  because the symptom names the wrong cause.
+  that path an endpoint of its own.
+
+  The router says so rather than leaving you to it. A body that reads empty
+  while `conn.body_params` holds something is a body somebody else has already
+  read, and the answer is `400` with `"body_already_read"` — which names the
+  pipeline instead of the JSON. It cannot repair the request: the bytes are
+  gone by then, and a router that guessed at the parsed params would be
+  accepting whatever parser a host happened to mount.
 
   """
 
@@ -423,10 +429,37 @@ defmodule EhSurveys.Web.Router do
   # data.
   defp with_body(conn, continue) do
     case Plug.Conn.read_body(conn, length: @body_limit) do
-      {:ok, "", conn} -> continue.(conn, %{})
+      {:ok, "", conn} -> empty(conn, continue)
       {:ok, raw, conn} -> decoded(conn, raw, continue)
       {:more, _partial, conn} -> send_json(conn, 413, %{"error" => "body_too_large"})
       {:error, _reason} -> send_json(conn, 400, %{"error" => "malformed_body"})
+    end
+  end
+
+  # An empty read is not always an empty body. A parser above this router has
+  # already consumed it, and a body can be read once — so the request arrives
+  # here looking like one that carried nothing, and the answer used to be a
+  # `422` listing every required member of a request that carried all of them.
+  # That names the wrong cause, and `docs/traps.md` 107 is what it cost.
+  #
+  # `body_params` is how the difference is visible: unfetched means nobody read
+  # the body, and a map means somebody did. So the two are told apart here, and
+  # a host that has kept its parsers off this path sees no change.
+  #
+  # The empty map is a **comparison** rather than a pattern, and that is not a
+  # long way round: `%{}` as a pattern matches every map, so tidying the guard
+  # into one would send every parsed body back down the "no body" branch and
+  # quietly restore the 422 this exists to stop.
+  defp empty(conn, continue) do
+    case conn.body_params do
+      %Plug.Conn.Unfetched{} ->
+        continue.(conn, %{})
+
+      params when params == %{} ->
+        continue.(conn, %{})
+
+      _parsed ->
+        send_json(conn, 400, %{"error" => "body_already_read"})
     end
   end
 

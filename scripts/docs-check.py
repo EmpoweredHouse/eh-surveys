@@ -16,11 +16,12 @@ against what the documents write. ``CLAUDE.md`` has said "nineteen" and "ten" an
 typed it. Written-out numbers are read as well as digits, because this project's
 prose spells them.
 
-One of them is not a number about the tree: ``docs/traps.md`` states how many
-traps it holds, and that is compared with the file itself. It catches an entry
-appended without touching the sentence that counts them and nothing else, which
-is said here because a set that mixes the two without saying so is a set nobody
-can reason about.
+Four of them are not numbers about the tree: ``docs/traps.md`` states how many
+traps it holds and how many carry each of its three tags, and those are compared
+with the file itself. They catch an entry appended, or retagged, without
+touching the sentence that counts it and nothing else, which is said here
+because a set that mixes the two without saying so is a set nobody can reason
+about.
 
 What is deliberately **not** here: anything needing a convention inside the
 prose, and anything about whether a sentence is true. The first is a thing to
@@ -104,11 +105,22 @@ CLAIMS = {
     "store mocks": [r"{} mocks implement"],
     "access actions": [r"access` has {} actions"],
     "schema version": [r"schema is at version {}"],
-    # The one claim here that compares a document with itself rather than with
-    # the tree. It catches the entry appended without touching the sentence
-    # that counts them, and proves nothing about the code.
+    # The four claims here that compare a document with itself rather than with
+    # the tree. They catch the entry appended, or retagged, without touching the
+    # sentence that counts it, and prove nothing about the code.
     "traps": [r"has {} traps"],
+    "traps about software this repository does not own": [
+        r"{} of them are facts about software"
+    ],
+    "traps this tree no longer has": [r"{} are defects this tree"],
+    "live traps": [r"{} are live"],
 }
+
+# An entry's tag, which `check_trap_tags` requires and the three counts above
+# then total. The tag sits between the number and the lead sentence so that a
+# reader scanning a group down the left margin sees it, and so that the entry
+# regex — number first, cited from commits and from code — is untouched.
+TRAP = re.compile(r"^\*\*(\d+)\. (?:\[(live|closed|theirs)\] )?", re.M)
 
 
 def tracked_markdown() -> list[Path]:
@@ -120,6 +132,26 @@ def tracked_markdown() -> list[Path]:
     """
     out = subprocess.run(
         ["git", "ls-files", "--cached", "--others", "--exclude-standard", "*.md"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return sorted(
+        ROOT / line
+        for line in out.stdout.splitlines()
+        if line and not line.startswith(UNCHECKED)
+    )
+
+
+def tracked_files() -> list[Path]:
+    """Every file the repository keeps, Markdown or not.
+
+    `check_trap_citations` reads code as well as prose, because the citations
+    that went stale were in shell comments.
+    """
+    out = subprocess.run(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -185,7 +217,7 @@ def counted() -> dict[str, int]:
         for path in ROOT.glob("packages/*/test/**/*.ex*")
     )
 
-    traps = (ROOT / "docs/traps.md").read_text()
+    tags = [tag for _, tag in TRAP.findall((ROOT / "docs/traps.md").read_text())]
 
     # `config.ex`, `loader.ex` and `option.ex` are the protocol's plumbing
     # rather than types a definition may declare.
@@ -223,7 +255,10 @@ def counted() -> dict[str, int]:
             if versions
             else 0
         ),
-        "traps": len(re.findall(r"^\*\*(\d+)\. ", traps, re.M)),
+        "traps": len(tags),
+        "traps about software this repository does not own": tags.count("theirs"),
+        "traps this tree no longer has": tags.count("closed"),
+        "live traps": tags.count("live"),
     }
 
 
@@ -305,6 +340,85 @@ def check_containers(files: list[Path]) -> list[str]:
     return problems
 
 
+def check_trap_tags() -> list[str]:
+    """Every entry in `docs/traps.md` carries exactly one tag.
+
+    Which tag is right is a judgement and this cannot have one — the same limit
+    the document states about its own entries. What it does catch is the entry
+    written without a tag, which the three counts above would otherwise absorb
+    in silence: an untagged trap is one this file never asked the question of.
+    """
+    return [
+        f"docs/traps.md: trap {number} carries no [live], [closed] or [theirs] tag"
+        for number, tag in TRAP.findall((ROOT / "docs/traps.md").read_text())
+        if not tag
+    ]
+
+
+# The two shapes a citation takes in this tree: `trap 58` in a sentence, and
+# `docs/traps.md` 108 after the path. A sentence may cite several — "traps 5 and
+# 8" — and all of them are read, because checking the first number of a list and
+# calling that "every citation" is the claim this gate exists to stop somebody
+# making.
+#
+# Bare numbers inside `docs/traps.md` itself — "see 90", "the gates in 4 and 93"
+# — are not matched and not checked: a pattern loose enough to catch them
+# matches every number in the prose, and a gate with false positives is a gate
+# somebody switches off.
+CITATION = re.compile(r"traps\.md`?\s+(\d+)|\btraps?\s+(\d+(?:(?:,|\s+and)\s+\d+)*)")
+
+# `trap` is also a shell builtin, and `trap 2` is how a script names a signal.
+# No script here does it today; `adopt.sh` builds a temporary directory that
+# will one day want a cleanup trap. A builtin sits at the start of a statement
+# and a citation sits inside a sentence, so a line of shell beginning with the
+# word is not read as prose.
+BUILTIN = re.compile(r"^\s*trap\b")
+
+
+def check_trap_citations(files: list[Path]) -> list[str]:
+    """Every trap number cited anywhere resolves to an entry.
+
+    `docs/traps.md` 105 is this one's own reason: four comments in
+    `scripts/examples.sh` and `scripts/guides.sh` cited a numbering with no
+    successor, and two of them landed on unrelated entries rather than on
+    nothing — which is the worse half, because a citation that resolves is not
+    read twice.
+
+    `docs/milestones/` and `docs/adr/` are already out of `tracked_files`, and
+    that is the same exemption for the same reason: `M29`'s file cites trap 57
+    under the numbering of its day, and a closed record keeps its text.
+    """
+    entries = {
+        int(number)
+        for number, _tag in TRAP.findall((ROOT / "docs/traps.md").read_text())
+    }
+    problems: list[str] = []
+
+    for path in files:
+        try:
+            text = path.read_text()
+        except (UnicodeDecodeError, OSError):
+            continue
+
+        relative = path.relative_to(ROOT)
+
+        prose = path.suffix == ".md"
+
+        for number, line in enumerate(text.splitlines(), start=1):
+            if not prose and BUILTIN.match(line):
+                continue
+
+            for after_path, in_prose in CITATION.findall(line):
+                for cited in re.findall(r"\d+", after_path or in_prose):
+                    if int(cited) not in entries:
+                        problems.append(
+                            f"{relative}:{number}: cites trap {cited}, "
+                            "and `docs/traps.md` has no such entry"
+                        )
+
+    return problems
+
+
 def main() -> int:
     files = tracked_markdown()
 
@@ -312,7 +426,13 @@ def main() -> int:
         print("DOCS: no Markdown was found, so nothing was checked", file=sys.stderr)
         return 1
 
-    problems = check_paths(files) + check_counts(files) + check_containers(files)
+    problems = (
+        check_paths(files)
+        + check_counts(files)
+        + check_containers(files)
+        + check_trap_tags()
+        + check_trap_citations(tracked_files())
+    )
 
     for problem in problems:
         print(f"DOCS: {problem}")
@@ -323,7 +443,8 @@ def main() -> int:
 
     print(
         f"DOCS: {len(files)} documents; every path resolves, every counted claim holds, "
-        "and no document starts a container by hand."
+        "every trap carries one tag, every cited trap number resolves, and no "
+        "document starts a container by hand."
     )
     return 0
 

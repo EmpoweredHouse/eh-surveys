@@ -18,8 +18,10 @@ wrong and fixing it is the first task.
 Then, before touching a part of this tree, read that part's group in
 `docs/traps.md` — the places where the obvious reading of an API, a fixture or a
 gate is wrong. It is a reference rather than a read-through, it is grouped so
-one section is the whole of what you need, and `docs/adr/0033` says why it lives
-there.
+one section is the whole of what you need, and every entry is tagged with what
+stands between you and it: `[theirs]` for somebody else's software, `[closed]`
+for a defect this tree no longer has, `[live]` for one held up by a reader and
+nothing else. `docs/adr/0033` says why it lives there.
 
 A milestone file left as a **reservation** — a goal, the settled constraints, and
 an empty Definition of done — is finished before any code is written, not after.
@@ -75,8 +77,9 @@ is the maintainer's and is taken by no script here.
 repository path any Markdown file names, and compares a **fixed set** of counted
 claims — the vector totals, the examples, the guides, the optional packages, the
 assurance levels, the field types, the `Store` callbacks and the mocks that
-implement them, the `Access` actions, the schema version, and the traps — against
-the tree. Fixed, and therefore not
+implement them, the `Access` actions, the schema version, the traps and how many
+of them carry each of the file's three tags — against the tree. It also resolves
+every trap number cited anywhere in the tree, code as well as prose. Fixed, and therefore not
 every number in the prose: a count nobody added to that set is a count nobody
 checks, and adding one is a line in `scripts/docs-check.py`. `docs/adr/` and `docs/milestones/`
 are exempt for a reason rather than a convenience: **a closed record keeps its
@@ -143,6 +146,7 @@ Localised text is content and belongs in example data or locale files.
 ## Commands
 
     mix gates                                  # format, compile, credo, coverage, dialyzer
+    ./scripts/ci.sh [branch]                   # what CI says, job by job — not a gate, see below
     ./scripts/neutrality.sh                    # client-neutrality over the whole tree
     ./scripts/core-only.sh                     # the core builds with no runtime deps
     ./scripts/conformance.sh                   # both canon and flow corpora must be green
@@ -181,8 +185,11 @@ In this order, and the review is not optional:
    adding a script means editing this line in the same commit.
 
    **Locally *and* in CI**, and the second half is not a formality:
-   `gh run list --branch main --limit 3`, then
-   `gh run view <id> --json jobs`. `M29` was closed reporting every gate green
+   `./scripts/ci.sh`, which reads the last run on a branch job by job and exits
+   non-zero on any job that is not `success`. It is listed under "Commands" and
+   is **not** one of the gates that list enumerates: it runs no code and proves
+   nothing about this tree — it reports what GitHub did with it, which is the
+   half a local run cannot reach. `M29` was closed reporting every gate green
    on the strength of local runs while `main` was red on four jobs — and a
    review does not catch it, because both reviews read the diff rather than the
    repository. A record that claims more than was checked is the defect class
