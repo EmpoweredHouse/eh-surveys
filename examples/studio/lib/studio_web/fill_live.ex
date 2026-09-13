@@ -164,7 +164,7 @@ defmodule StudioWeb.FillLive do
   # Keeping the params costs no traffic at all: they were already on the wire
   # and were being dropped on arrival.
   def handle_event("validate", params, socket) do
-    {:noreply, assign(socket, entered: Map.get(params, "answers", %{}))}
+    {:noreply, assign(socket, entered: page_answers(socket, params))}
   end
 
   # Back is a **read**. `EhSurveys.Fill.page_at/3` recomputes which questions
@@ -590,13 +590,41 @@ defmodule StudioWeb.FillLive do
   # which changes nothing because a recorded step cannot be un-recorded. The
   # way to change a recorded refusal is to answer the question, which the field
   # still allows and `record/3` still prefers.
+  defp declined?(declined, field),
+    do: MapSet.member?(declined, field.key) or field.outcome == :refused
+
+  # A checkbox group with nothing ticked sends **nothing**, so its key is simply
+  # missing from the change event — and a missing key falls through to what the
+  # path recorded, which would re-tick a selection the respondent had just
+  # cleared. Every multi-valued question on the page is therefore given an
+  # explicit empty list unless the event named it.
+  #
+  # Verified in a browser — tick, untick, then any other event, and the box
+  # stays clear — and **not** by a test, because `Phoenix.LiveViewTest`'s
+  # `form/3` builds its params from the rendered markup and merges the given
+  # ones into them. It cannot express a browser omitting a key, which is the
+  # whole of what this guards. Trap 110's lesson in a third costume.
+  defp page_answers(socket, params) do
+    given = Map.get(params, "answers", %{})
+
+    socket.assigns.descriptor
+    |> asking()
+    |> Enum.filter(&(&1.type == "select_many"))
+    |> Enum.reduce(given, fn field, answers ->
+      Map.put_new(answers, field.key, [])
+    end)
+  end
+
   # What the respondent typed if they have typed, and what the path recorded if
   # they have not. `entered` is emptied by a move, so a page reached again with
   # Back reads from the path as it should.
+  #
+  # A **present** key wins even when it is empty, which is what lets somebody
+  # clear a box and have it stay cleared. A checkbox group sends nothing at all
+  # when every box is unticked, so `page_answers/2` puts an empty list there
+  # rather than letting it fall through to the recorded selection and re-tick
+  # what the respondent had just cleared.
   defp entered(entered, field), do: Map.get(entered, field.key, field.value)
-
-  defp declined?(declined, field),
-    do: MapSet.member?(declined, field.key) or field.outcome == :refused
 
   defp errors(assigns) do
     ~H"""
