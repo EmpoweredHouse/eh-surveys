@@ -61,7 +61,7 @@ defmodule StudioWeb.FillLive do
 
     case EhSurveys.Fill.descriptor(id, Studio.Options.for(context)) do
       {:ok, descriptor} -> {:ok, assign(socket, descriptor: descriptor)}
-      {:error, reason} -> {:ok, assign(socket, descriptor: nil, unavailable: inspect(reason))}
+      {:error, reason} -> {:ok, assign(socket, descriptor: nil, unavailable: reason(reason))}
     end
   end
 
@@ -184,7 +184,7 @@ defmodule StudioWeb.FillLive do
             {:noreply, assign(socket, descriptor: descriptor, viewing: key, errors: %{})}
 
           {:error, reason} ->
-            {:noreply, assign(socket, errors: %{"_" => [{inspect(reason), []}]})}
+            {:noreply, refused(socket, reason)}
         end
     end
   end
@@ -207,7 +207,7 @@ defmodule StudioWeb.FillLive do
          assign(socket, record_id: record_id, done: EhSurveys.Submission.digest(record))}
 
       {:error, reason} ->
-        {:noreply, assign(socket, errors: %{"_" => [{inspect(reason), []}]})}
+        {:noreply, refused(socket, reason)}
     end
   end
 
@@ -730,6 +730,8 @@ defmodule StudioWeb.FillLive do
   # question is **not** the same as one somebody declined — recording `skipped`
   # on their behalf would put a choice in the record that nobody made. So the
   # screen says which question is holding it, and offers the two ways past.
+  defp nudge(%{assigns: %{descriptor: nil}} = socket, _before), do: socket
+
   defp nudge(socket, before) do
     now = asking(socket.assigns.descriptor)
     keys = fn fields -> Enum.map(fields, & &1.key) end
@@ -807,8 +809,40 @@ defmodule StudioWeb.FillLive do
   defp moved(socket, {:error, {:reprompt, errors}}),
     do: assign(socket, errors: Descriptor.keyed(errors))
 
-  defp moved(socket, {:error, reason}),
-    do: assign(socket, errors: %{"_" => [{inspect(reason), []}]})
+  defp moved(socket, {:error, reason}), do: refused(socket, reason)
+
+  # A fill that is gone is **gone**: every control on this page acts on a draft
+  # the store no longer holds, so the screen stops drawing them and says what
+  # happened instead of showing `:not_found` beside a Submit button that cannot
+  # work. A respondent met exactly that after the example's schema was
+  # reinstalled under an open page, which is what `Studio.Schema.install/1`
+  # does on every `mix demo` and every test run.
+  #
+  # Anything else is a refusal the page can still be used after, so it stays an
+  # error on the page — put through `reason/1`, because an atom is not a
+  # sentence and this screen is read by the person answering.
+  defp refused(socket, reason) do
+    if gone?(reason) do
+      assign(socket, descriptor: nil, unavailable: reason(reason))
+    else
+      assign(socket, errors: %{"_" => [{reason(reason), []}]})
+    end
+  end
+
+  defp gone?(:not_found), do: true
+  defp gone?({:not_found, _what}), do: true
+  defp gone?(_reason), do: false
+
+  defp reason(:not_found) do
+    "This fill is no longer in the store: it has expired, been completed, or been " <>
+      "cleared away. Open a new fill to start again."
+  end
+
+  defp reason({:unauthorized, _refusal}) do
+    "This fill is not yours to continue."
+  end
+
+  defp reason(other), do: inspect(other)
 
   # Submitting an earlier page takes the respondent back to where the fill is —
   # and the read is unconditional, because a page whose every field was left
@@ -819,6 +853,11 @@ defmodule StudioWeb.FillLive do
   #
   # The draft never went anywhere while they were looking, so this is a read of
   # where they always were rather than a correction.
+  # A fill that has gone leaves no descriptor, so the rest of the submit
+  # pipeline has nothing to read. Both steps after `moved/2` stand down rather
+  # than raising on it — which is how the test for the gone fill found them.
+  defp returned(%{assigns: %{descriptor: nil}} = socket, _viewing, _result), do: socket
+
   defp returned(socket, nil, _result), do: socket
 
   defp returned(socket, viewing, {:ok, _descriptor}) do

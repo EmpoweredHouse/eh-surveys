@@ -44,6 +44,26 @@ defmodule StudioWeb.FillLiveTest do
     %{conn: build_conn(), id: id}
   end
 
+  # A draft the store no longer holds used to draw `:not_found` beside a Submit
+  # button that could not work. Reported by somebody whose fill was deleted
+  # under an open page — `Studio.Schema.install/1` drops the schema on every
+  # `mix demo` and every test run, so this is reachable by doing nothing wrong.
+  test "a fill that is gone says so, and stops offering the buttons", ctx do
+    {:ok, live, _html} = live(ctx.conn, "/fill/#{ctx.id}")
+
+    # The draft goes out from under the open page, which is what a schema
+    # reinstall does to every fill at once.
+    opts = Studio.Options.for(Studio.Access.respondent("subject_from_the_host"))
+    :ok = EhSurveys.Postgres.Store.delete_draft(ctx.id, opts)
+
+    html = page(live, %{"name" => "Alex"})
+
+    assert html =~ "This fill is not available"
+    assert html =~ "no longer in the store"
+    refute html =~ ":not_found"
+    refute html =~ "Submit the form"
+  end
+
   describe "declining is a choice on the page" do
     # The three defects `M49` closed, and they were one fact: the decline used
     # to write to the store on click, while every other control on the page
