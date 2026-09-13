@@ -70,6 +70,7 @@ id: `M35` is a phase-3 milestone and is listed among them.
 | `M32` | The guide ladder | 8 | 2d | done | |
 | `M33` | README, `LEGAL.md`, ADR set, `CONTRIBUTING.md` | 8 | 2d | done | |
 | `M34` | Hex publish and the adoption test | 8 | 1d | done, **publication outstanding** | |
+| `M46` | Two things no gate could see, and only one of them can be gated | 8 | 1d | **→ current** | |
 
 **`M34` is done and nothing is published.** The four tarballs build, carry what
 they claim, and a consumer's project builds against each of them — `adopt.sh`
@@ -78,8 +79,16 @@ one command, and it is the only action in this plan that cannot be undone:
 `CONTRIBUTING.md` has it, with what it does that is permanent. A row saying
 `done` without that sentence would imply a release exists.
 
-**The plan is complete again, and the table says so by carrying no `→ current`
-at all.** `M42` was the last reservation and it is done. What is left is
+**`M46` reopens the plan a second time**, the way `M37` and `M38` did the
+first, and for the same kind of reason: closing `M42` meant reading its
+handoff's two open questions against the tree, and one of them was described
+wrongly there. The screens are tested and those tests run in CI; what is
+missing is a rule holding the one hazard a test cannot reproduce. The other
+question is closed by deciding not to answer it, which is a result and gets an
+ADR rather than a gate.
+
+**`M42` was the last reservation and it is done**, and the table carried no
+`→ current` between it and `M46`. What is left is
 `M34`'s one command, which is the maintainer's and is the only action in this
 plan that cannot be undone — the pointer does not move to it, because a row
 that is waiting on a person is not work in progress.
