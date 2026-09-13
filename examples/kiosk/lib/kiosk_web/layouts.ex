@@ -61,13 +61,18 @@ defmodule KioskWeb.Layouts do
           /* The studio's tokens, pasted rather than shared. See the moduledoc. */
           :root {
             --ink: #1b1d21; --muted: #6a6f78; --line: #dcdfe4;
-            --bg: #fbfbfc; --card: #ffffff; --accent: #2a5bd7;
+            --bg: #fbfbfc; --card: #ffffff; --accent: #2a5bd7; --on-accent: #ffffff;
             --bad: #b3261e; --radius: 10px;
           }
           @media (prefers-color-scheme: dark) {
             :root {
               --ink: #e7e9ec; --muted: #9aa1ab; --line: #343840;
               --bg: #14161a; --card: #1b1e23; --accent: #7aa2f7;
+              /* The dark theme's accent is a **light** blue, so white on it is
+                 2.52:1 — below the 4.5:1 a reader needs, and this screen is
+                 read at arm's length on a tablet. The page's own dark ground on
+                 that fill is 7.19:1; the light theme keeps white, at 5.87:1. */
+              --on-accent: #14161a;
               --bad: #f2857c;
             }
           }
@@ -116,8 +121,22 @@ defmodule KioskWeb.Layouts do
             margin: 0.2rem 0.4rem 0.2rem 0;
           }
           button:hover { border-color: var(--accent); color: var(--accent); }
-          button[type="submit"] { background: var(--accent); border-color: var(--accent); color: #fff; }
-          button[type="submit"]:hover { filter: brightness(1.08); color: #fff; }
+          /* The way back and the way onward, side by side. */
+          p.actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1.4rem; }
+          p.actions button { margin: 0; }
+          /* A choice the screen is holding and has not recorded — `M49` made
+             Yes, No, an option and a decline all say so, and without this rule
+             they said it only to a screen reader: `aria-pressed` flipped and
+             nothing moved, which reads as a button that does not work. Found by
+             somebody pressing Yes and watching nothing happen. */
+          button[aria-pressed="true"] {
+            background: var(--accent); border-color: var(--accent); color: var(--on-accent);
+          }
+          button[aria-pressed="true"]:hover { color: var(--on-accent); filter: brightness(1.08); }
+          button[type="submit"] {
+            background: var(--accent); border-color: var(--accent); color: var(--on-accent);
+          }
+          button[type="submit"]:hover { filter: brightness(1.08); color: var(--on-accent); }
 
           canvas {
             border: 1px dashed var(--line); border-radius: var(--radius);

@@ -51,6 +51,8 @@ defmodule StudioWeb.FillLive do
         errors: %{},
         done: nil,
         ink: %{},
+        entered: %{},
+        declined: MapSet.new(),
         record_id: nil,
         unavailable: nil,
         viewing: nil
@@ -59,7 +61,7 @@ defmodule StudioWeb.FillLive do
 
     case EhSurveys.Fill.descriptor(id, Studio.Options.for(context)) do
       {:ok, descriptor} -> {:ok, assign(socket, descriptor: descriptor)}
-      {:error, reason} -> {:ok, assign(socket, descriptor: nil, unavailable: inspect(reason))}
+      {:error, reason} -> {:ok, assign(socket, descriptor: nil, unavailable: reason(reason))}
     end
   end
 
@@ -101,11 +103,29 @@ defmodule StudioWeb.FillLive do
     {:noreply, socket |> moved(result) |> returned(viewing, result) |> nudge(before)}
   end
 
-  def handle_event("answer", %{"question" => key} = params, socket) do
-    {:noreply, moved(socket, answer(socket, key, Map.get(params, "value", "")))}
+  # A decline is a **choice on the page**, held here and recorded by the page's
+  # submit — which is exactly what `"sign"` below does with ink, for the reason
+  # it gives in the same words: the graph is still asking an earlier question,
+  # so writing now records out of the order the graph asks.
+  #
+  # Writing on click cost three defects and they were all this one fact.
+  # Pressing it moved the page whenever it completed the page, which nothing
+  # else on the page can do. The button could show no state, because the state
+  # was in the store rather than here. And a second press could not undo a move
+  # that nothing can un-record. Held here, the toggle is free and the page moves
+  # only when the respondent presses Continue.
+  def handle_event("outcome", %{"question" => key, "outcome" => "refused"}, socket) do
+    declined = socket.assigns.declined
+
+    toggled =
+      if MapSet.member?(declined, key),
+        do: MapSet.delete(declined, key),
+        else: MapSet.put(declined, key)
+
+    {:noreply, assign(socket, declined: toggled, errors: %{})}
   end
 
-  # The three outcomes this screen can send, mapped by hand. Never
+  # The other two outcomes this screen can send, mapped by hand. Never
   # `String.to_existing_atom/1` on what a client sends: it **raises** for a
   # string that is not already an atom, so a stale page kept open across a
   # deploy would kill this process mid-fill rather than be refused. Trap 90.
@@ -113,7 +133,6 @@ defmodule StudioWeb.FillLive do
     case outcome do
       "presented" -> {:noreply, recorded(socket, key, :presented)}
       "skipped" -> {:noreply, recorded(socket, key, :skipped)}
-      "refused" -> {:noreply, recorded(socket, key, :refused)}
       _unknown -> {:noreply, assign(socket, errors: %{key => [{"is not an outcome", []}]})}
     end
   end
@@ -137,7 +156,16 @@ defmodule StudioWeb.FillLive do
     end
   end
 
-  def handle_event("validate", _params, socket), do: {:noreply, socket}
+  # The form has sent a change event on every keystroke since `M37` and this
+  # threw it away — so any other event redrew the page from `field.value`, which
+  # is what the **path** holds, and every box the respondent had typed into went
+  # blank. Pressing one decline cleared the whole page.
+  #
+  # Keeping the params costs no traffic at all: they were already on the wire
+  # and were being dropped on arrival.
+  def handle_event("validate", params, socket) do
+    {:noreply, assign(socket, entered: page_answers(socket, params))}
+  end
 
   # Back is a **read**. `EhSurveys.Fill.page_at/3` recomputes which questions
   # the earlier page holds and writes nothing, so the fill is exactly where it
@@ -156,7 +184,7 @@ defmodule StudioWeb.FillLive do
             {:noreply, assign(socket, descriptor: descriptor, viewing: key, errors: %{})}
 
           {:error, reason} ->
-            {:noreply, assign(socket, errors: %{"_" => [{inspect(reason), []}]})}
+            {:noreply, refused(socket, reason)}
         end
     end
   end
@@ -179,7 +207,7 @@ defmodule StudioWeb.FillLive do
          assign(socket, record_id: record_id, done: EhSurveys.Submission.digest(record))}
 
       {:error, reason} ->
-        {:noreply, assign(socket, errors: %{"_" => [{inspect(reason), []}]})}
+        {:noreply, refused(socket, reason)}
     end
   end
 
@@ -233,6 +261,8 @@ defmodule StudioWeb.FillLive do
           errors={Map.get(@errors, field.key, [])}
           uploads={@uploads}
           captured={Map.has_key?(@ink, field.key)}
+          declined={@declined}
+          value={entered(@entered, field)}
         />
 
         <p :for={{message, opts} <- Map.get(@errors, "_", [])} class="error">
@@ -277,11 +307,11 @@ defmodule StudioWeb.FillLive do
 
   defp field(%{field: %{type: "text"}} = assigns) do
     ~H"""
-    <.box field={@field} errors={@errors}>
+    <.box field={@field} errors={@errors} declined={@declined}>
       <input
         type="text"
         name={"answers[#{@field.key}]"}
-        value={@field.value}
+        value={@value}
         maxlength={@field.config["max_length"]}
       />
     </.box>
@@ -290,19 +320,19 @@ defmodule StudioWeb.FillLive do
 
   defp field(%{field: %{type: "long_text"}} = assigns) do
     ~H"""
-    <.box field={@field} errors={@errors}>
-      <textarea name={"answers[#{@field.key}]"} rows="4" maxlength={@field.config["max_length"]}>{@field.value}</textarea>
+    <.box field={@field} errors={@errors} declined={@declined}>
+      <textarea name={"answers[#{@field.key}]"} rows="4" maxlength={@field.config["max_length"]}>{@value}</textarea>
     </.box>
     """
   end
 
   defp field(%{field: %{type: "number"}} = assigns) do
     ~H"""
-    <.box field={@field} errors={@errors}>
+    <.box field={@field} errors={@errors} declined={@declined}>
       <input
         type="number"
         name={"answers[#{@field.key}]"}
-        value={@field.value}
+        value={@value}
         min={@field.config["min"]}
         max={@field.config["max"]}
       />
@@ -312,11 +342,11 @@ defmodule StudioWeb.FillLive do
 
   defp field(%{field: %{type: "date"}} = assigns) do
     ~H"""
-    <.box field={@field} errors={@errors}>
+    <.box field={@field} errors={@errors} declined={@declined}>
       <input
         type="date"
         name={"answers[#{@field.key}]"}
-        value={@field.value}
+        value={@value}
         min={@field.config["min"]}
         max={@field.config["max"]}
       />
@@ -326,8 +356,8 @@ defmodule StudioWeb.FillLive do
 
   defp field(%{field: %{type: "time"}} = assigns) do
     ~H"""
-    <.box field={@field} errors={@errors}>
-      <input type="time" name={"answers[#{@field.key}]"} value={@field.value} />
+    <.box field={@field} errors={@errors} declined={@declined}>
+      <input type="time" name={"answers[#{@field.key}]"} value={@value} />
     </.box>
     """
   end
@@ -339,27 +369,27 @@ defmodule StudioWeb.FillLive do
       <p :if={@field.hint} class="hint">{@field.hint}</p>
       <.errors errors={@errors} />
       <label>
-        <input type="radio" name={"answers[#{@field.key}]"} value="true" checked={@field.value == true} />
+        <input type="radio" name={"answers[#{@field.key}]"} value="true" checked={to_string(@value) == "true"} />
         Yes
       </label>
       <label>
-        <input type="radio" name={"answers[#{@field.key}]"} value="false" checked={@field.value == false} />
+        <input type="radio" name={"answers[#{@field.key}]"} value="false" checked={to_string(@value) == "false"} />
         No
       </label>
-      <.decline field={@field} />
+      <.decline field={@field} declined={@declined} />
     </fieldset>
     """
   end
 
   defp field(%{field: %{type: "select_one"}} = assigns) do
     ~H"""
-    <.box field={@field} errors={@errors}>
+    <.box field={@field} errors={@errors} declined={@declined}>
       <label :for={option <- @field.options}>
         <input
           type="radio"
           name={"answers[#{@field.key}]"}
           value={option.value}
-          checked={@field.value == option.value}
+          checked={to_string(@value) == to_string(option.value)}
         />
         {option.label}
       </label>
@@ -369,13 +399,13 @@ defmodule StudioWeb.FillLive do
 
   defp field(%{field: %{type: "select_many"}} = assigns) do
     ~H"""
-    <.box field={@field} errors={@errors}>
+    <.box field={@field} errors={@errors} declined={@declined}>
       <label :for={option <- @field.options}>
         <input
           type="checkbox"
           name={"answers[#{@field.key}][]"}
           value={option.value}
-          checked={option.value in (@field.value || [])}
+          checked={to_string(option.value) in Enum.map(@value || [], &to_string/1)}
         />
         {option.label}
       </label>
@@ -392,14 +422,14 @@ defmodule StudioWeb.FillLive do
     assigns = assign(assigns, :points, assigns.field.config["min"]..assigns.field.config["max"])
 
     ~H"""
-    <.box field={@field} errors={@errors}>
+    <.box field={@field} errors={@errors} declined={@declined}>
       <span class="hint">{@field.config["min_label"]}</span>
       <label :for={point <- @points}>
         <input
           type="radio"
           name={"answers[#{@field.key}]"}
           value={point}
-          checked={@field.value == point}
+          checked={to_string(@value) == to_string(point)}
         />
         {point}
       </label>
@@ -413,7 +443,7 @@ defmodule StudioWeb.FillLive do
   # of why `M39` happened.
   defp field(%{field: %{type: "grid"}} = assigns) do
     ~H"""
-    <.box field={@field} errors={@errors}>
+    <.box field={@field} errors={@errors} declined={@declined}>
       <table>
         <thead>
           <tr>
@@ -429,7 +459,9 @@ defmodule StudioWeb.FillLive do
                 type="radio"
                 name={"answers[#{@field.key}][#{row["value"]}]"}
                 value={column.value}
-                checked={get_in(@field.value || %{}, [row["value"]]) == column.value}
+                checked={
+                  to_string(get_in(@value || %{}, [row["value"]])) == to_string(column.value)
+                }
               />
             </td>
           </tr>
@@ -450,7 +482,7 @@ defmodule StudioWeb.FillLive do
       )
 
     ~H"""
-    <.box field={@field} errors={@errors}>
+    <.box field={@field} errors={@errors} declined={@declined}>
       <ol class="ranking">
         <li :for={place <- @places}>
           <select name={"answers[#{@field.key}][]"}>
@@ -474,7 +506,7 @@ defmodule StudioWeb.FillLive do
         The file goes to this host's own store on Continue; the record keeps the
         reference it hands back.
       </p>
-      <.decline field={@field} />
+      <.decline field={@field} declined={@declined} />
     </fieldset>
     """
   end
@@ -513,7 +545,7 @@ defmodule StudioWeb.FillLive do
       <p :if={@field.hint} class="hint">{@field.hint}</p>
       <.errors errors={@errors} />
       {render_slot(@inner_block)}
-      <.decline field={@field} />
+      <.decline field={@field} declined={@declined} />
     </fieldset>
     """
   end
@@ -526,13 +558,73 @@ defmodule StudioWeb.FillLive do
     """
   end
 
+  # `type="button"`, and it is not decoration. This renders **inside**
+  # `form#page`, and a `<button>` in a form with no `type` is a submit button —
+  # so every decline also submitted the page, which moved nothing because the
+  # page's other questions were still blank, and `nudge/2` then reported the
+  # first unrecorded question. A respondent declining the fourth question saw
+  # "needs an answer" appear on the first.
+  #
+  # `Phoenix.LiveViewTest` does not reproduce it: `render_click/1` sends the
+  # `phx-click` event and does not submit the enclosing form, so this file's
+  # tests were green while the screen misbehaved. Same family as trap 110, and
+  # found the same way — by opening the page.
   defp decline(assigns) do
     ~H"""
-    <button phx-click="outcome" phx-value-question={@field.key} phx-value-outcome="refused">
+    <button
+      type="button"
+      aria-pressed={to_string(declined?(@declined, @field))}
+      phx-click="outcome"
+      phx-value-question={@field.key}
+      phx-value-outcome="refused"
+    >
       I would rather not say
     </button>
     """
   end
+
+  # Pressed means **declined**, from either source: what this page is holding
+  # and has not submitted, or what the path already records. Reading only the
+  # first would let the button say "not declined" about a question the record
+  # says was — reachable by going back to a submitted page and releasing it,
+  # which changes nothing because a recorded step cannot be un-recorded. The
+  # way to change a recorded refusal is to answer the question, which the field
+  # still allows and `record/3` still prefers.
+  defp declined?(declined, field),
+    do: MapSet.member?(declined, field.key) or field.outcome == :refused
+
+  # A checkbox group with nothing ticked sends **nothing**, so its key is simply
+  # missing from the change event — and a missing key falls through to what the
+  # path recorded, which would re-tick a selection the respondent had just
+  # cleared. Every multi-valued question on the page is therefore given an
+  # explicit empty list unless the event named it.
+  #
+  # Verified in a browser — tick, untick, then any other event, and the box
+  # stays clear — and **not** by a test, because `Phoenix.LiveViewTest`'s
+  # `form/3` builds its params from the rendered markup and merges the given
+  # ones into them. It cannot express a browser omitting a key, which is the
+  # whole of what this guards. Trap 110's lesson in a third costume.
+  defp page_answers(socket, params) do
+    given = Map.get(params, "answers", %{})
+
+    socket.assigns.descriptor
+    |> asking()
+    |> Enum.filter(&(&1.type == "select_many"))
+    |> Enum.reduce(given, fn field, answers ->
+      Map.put_new(answers, field.key, [])
+    end)
+  end
+
+  # What the respondent typed if they have typed, and what the path recorded if
+  # they have not. `entered` is emptied by a move, so a page reached again with
+  # Back reads from the path as it should.
+  #
+  # A **present** key wins even when it is empty, which is what lets somebody
+  # clear a box and have it stay cleared. A checkbox group sends nothing at all
+  # when every box is unticked, so `page_answers/2` puts an empty list there
+  # rather than letting it fall through to the recorded selection and re-tick
+  # what the respondent had just cleared.
+  defp entered(entered, field), do: Map.get(entered, field.key, field.value)
 
   defp errors(assigns) do
     ~H"""
@@ -552,7 +644,29 @@ defmodule StudioWeb.FillLive do
   # is answered if the respondent put something in, and left alone if they did
   # not. `signature` and `attachment` have their own controls and are not part
   # of the page's submit.
-  defp record(socket, %{type: "signature"} = field, _given) do
+  # A decline the page is holding wins over anything typed into the same
+  # question. The button is visibly pressed, and a pressed button that silently
+  # lost to a stray character would be worse than either rule — pressing it
+  # again releases it, so giving an answer instead is the same gesture that got
+  # the respondent here.
+  #
+  # It is checked before the type clauses rather than after, because a declined
+  # `signature` has no ink and a declined `attachment` has no upload: both would
+  # otherwise reach `:skip` and record nothing at all.
+  defp record(socket, field, given) do
+    if MapSet.member?(socket.assigns.declined, field.key) do
+      EhSurveys.Fill.outcome(
+        socket.assigns.id,
+        field.key,
+        :refused,
+        Studio.Options.for(socket.assigns.context)
+      )
+    else
+      record_value(socket, field, given)
+    end
+  end
+
+  defp record_value(socket, %{type: "signature"} = field, _given) do
     case Map.get(socket.assigns.ink, field.key) do
       nil ->
         :skip
@@ -570,7 +684,7 @@ defmodule StudioWeb.FillLive do
   # The file is the host's and the **reference** is the answer. Nothing in
   # `eh_surveys` opens, reads, moves or deletes it — ADR 0035 — so this is the
   # one field whose value the screen mints rather than reads.
-  defp record(socket, %{type: "attachment"} = field, _given) do
+  defp record_value(socket, %{type: "attachment"} = field, _given) do
     stored =
       consume_uploaded_entries(socket, :attachment, fn %{path: path}, entry ->
         {:ok, bytes} = File.read(path)
@@ -584,16 +698,16 @@ defmodule StudioWeb.FillLive do
     end
   end
 
-  defp record(socket, %{type: "statement"} = field, _given) do
+  defp record_value(socket, %{type: "statement"} = field, _given) do
     opts = Studio.Options.for(socket.assigns.context)
     EhSurveys.Fill.outcome(socket.assigns.id, field.key, :presented, opts)
   end
 
-  defp record(_socket, _field, nil), do: :skip
-  defp record(_socket, _field, ""), do: :skip
-  defp record(_socket, _field, []), do: :skip
+  defp record_value(_socket, _field, nil), do: :skip
+  defp record_value(_socket, _field, ""), do: :skip
+  defp record_value(_socket, _field, []), do: :skip
 
-  defp record(socket, field, given), do: answer(socket, field.key, given)
+  defp record_value(socket, field, given), do: answer(socket, field.key, given)
 
   defp answer(socket, key, value) do
     EhSurveys.Fill.answer(
@@ -616,6 +730,8 @@ defmodule StudioWeb.FillLive do
   # question is **not** the same as one somebody declined — recording `skipped`
   # on their behalf would put a choice in the record that nobody made. So the
   # screen says which question is holding it, and offers the two ways past.
+  defp nudge(%{assigns: %{descriptor: nil}} = socket, _before), do: socket
+
   defp nudge(socket, before) do
     now = asking(socket.assigns.descriptor)
     keys = fn fields -> Enum.map(fields, & &1.key) end
@@ -670,8 +786,20 @@ defmodule StudioWeb.FillLive do
     end)
   end
 
+  # `declined` is the page's unsubmitted intent, so a move empties it: what the
+  # page was holding has just been recorded, and a set that survived would
+  # outlive the page it belonged to. `declined?/2` then reads the **path** for
+  # anything already recorded, which is what keeps the button from claiming a
+  # question was not declined while the record says it was.
   defp moved(socket, {:ok, descriptor}),
-    do: assign(socket, descriptor: descriptor, errors: %{}, viewing: nil)
+    do:
+      assign(socket,
+        descriptor: descriptor,
+        errors: %{},
+        viewing: nil,
+        declined: MapSet.new(),
+        entered: %{}
+      )
 
   # A refused page redraws from what the accepted fields produced, and the
   # error is then shown against the page the store actually holds.
@@ -681,8 +809,40 @@ defmodule StudioWeb.FillLive do
   defp moved(socket, {:error, {:reprompt, errors}}),
     do: assign(socket, errors: Descriptor.keyed(errors))
 
-  defp moved(socket, {:error, reason}),
-    do: assign(socket, errors: %{"_" => [{inspect(reason), []}]})
+  defp moved(socket, {:error, reason}), do: refused(socket, reason)
+
+  # A fill that is gone is **gone**: every control on this page acts on a draft
+  # the store no longer holds, so the screen stops drawing them and says what
+  # happened instead of showing `:not_found` beside a Submit button that cannot
+  # work. A respondent met exactly that after the example's schema was
+  # reinstalled under an open page, which is what `Studio.Schema.install/1`
+  # does on every `mix demo` and every test run.
+  #
+  # Anything else is a refusal the page can still be used after, so it stays an
+  # error on the page — put through `reason/1`, because an atom is not a
+  # sentence and this screen is read by the person answering.
+  defp refused(socket, reason) do
+    if gone?(reason) do
+      assign(socket, descriptor: nil, unavailable: reason(reason))
+    else
+      assign(socket, errors: %{"_" => [{reason(reason), []}]})
+    end
+  end
+
+  defp gone?(:not_found), do: true
+  defp gone?({:not_found, _what}), do: true
+  defp gone?(_reason), do: false
+
+  defp reason(:not_found) do
+    "This fill is no longer in the store: it has expired, been completed, or been " <>
+      "cleared away. Open a new fill to start again."
+  end
+
+  defp reason({:unauthorized, _refusal}) do
+    "This fill is not yours to continue."
+  end
+
+  defp reason(other), do: inspect(other)
 
   # Submitting an earlier page takes the respondent back to where the fill is —
   # and the read is unconditional, because a page whose every field was left
@@ -693,6 +853,11 @@ defmodule StudioWeb.FillLive do
   #
   # The draft never went anywhere while they were looking, so this is a read of
   # where they always were rather than a correction.
+  # A fill that has gone leaves no descriptor, so the rest of the submit
+  # pipeline has nothing to read. Both steps after `moved/2` stand down rather
+  # than raising on it — which is how the test for the gone fill found them.
+  defp returned(%{assigns: %{descriptor: nil}} = socket, _viewing, _result), do: socket
+
   defp returned(socket, nil, _result), do: socket
 
   defp returned(socket, viewing, {:ok, _descriptor}) do

@@ -1,7 +1,7 @@
 # Traps
 
 Things that have already cost somebody a day in this repository. This file
-has 112 traps. Not rules — `CLAUDE.md` has those — and not decisions — `docs/adr/`
+has 113 traps. Not rules — `CLAUDE.md` has those — and not decisions — `docs/adr/`
 has those. Each entry is a place where the obvious thing is wrong and the
 wrongness is quiet: a function that returns something other than its name
 suggests, a gate that passes because it stopped looking, a library that raises
@@ -14,16 +14,16 @@ intended use.
 things of a reader. A tag is not how expensive the trap was. It is what stands
 between you and it today.
 
-`[theirs]` — 46 of them are facts about software this repository does not own:
+`[theirs]` — 47 of them are facts about software this repository does not own:
 OTP, Dialyzer, Hex, PostgreSQL, ExUnit, Plug, LiveView, OpenSSL. Nothing written
 here removes one. A wrapper can reduce it to a single place, and the entry then
 names that place, but the knowing stays yours.
 
-`[closed]` — 26 are defects this tree no longer has. The fix is in, and the entry
+`[closed]` — 25 are defects this tree no longer has. The fix is in, and the entry
 is why the current shape is the shape it is. Read one before tidying something
 that looks odd; otherwise you are not carrying it.
 
-`[live]` — 40 are live: true of this tree today, with nothing but a reader
+`[live]` — 41 are live: true of this tree today, with nothing but a reader
 between them and the next mistake. Each is either a shape this library chose and
 keeps, or a shape nobody has designed away yet — and this file does not say
 which, because that is an argument for a decision record rather than a tag.
@@ -504,16 +504,49 @@ for `phx-value-value=` with the `=`, so the paragraphs documenting the trap do
 not trip it. A caller who believes they need it on an element the browser
 leaves alone argues that in an ADR.
 
-**111. [closed] A LiveView served on `127.0.0.1` refuses a socket opened from
+Trap 113 is the sibling defect in the same file: a button that submits the form
+it sits in, which `render_click/1` also does not reproduce.
+
+**111. [live] A LiveView served on `127.0.0.1` refuses a socket opened from
 `localhost`.** Same host, different origin: `check_origin` compares the string,
 so a page that renders perfectly never becomes live, clicks do nothing, and the
-only sign is `Could not check origin for Phoenix.Socket transport` in the
-server log — nothing in the browser but a bare WebSocket error. Both example
-endpoints bind `127.0.0.1`, both READMEs say to open `127.0.0.1`, and typing
-the name instead of the number is the natural thing to do anyway — so both
-`config/runtime.exs` now list `check_origin` with both spellings rather than
-leaving it to the default. A host of your own gets to meet this on its own
-terms; a demonstration should not.
+only sign is `Could not check origin for Phoenix.Socket transport` in the server
+log — nothing in the browser but a bare WebSocket error.
+
+Both READMEs still say to open `127.0.0.1`, and typing `localhost` is the
+natural thing to do anyway — which is why `M48` stopped punishing it. Both
+examples now set `check_origin: ["//127.0.0.1", "//localhost"]` beside the
+`url:` it is derived from, so either spelling works.
+
+**The trap stays**, because `url:` is the part a host copies and `check_origin`
+is the part it does not: an endpoint configured from these examples' `url:`
+line alone still has the defect. Check the address before debugging the page,
+and check `check_origin` before checking anything else.
+
+This entry is why `M48` is a line of configuration rather than a fourth
+paragraph. It was in the tree, it was read aloud while the first occurrence was
+being diagnosed, and the second happened an hour later to the same person — a
+hazard walked into by somebody holding its documentation is not documented.
+
+**113. [theirs] A `<button>` inside a LiveView form is a submit button unless it
+says otherwise, and `render_click/1` does not reproduce the submit.** HTML's
+default for a button with no `type` is `submit`, so a `phx-click` button
+rendered inside a `phx-submit` form does **two** things per click: sends its
+event and submits the form. `examples/studio`'s decline button did exactly that
+— the submit moved nothing, because the page's other questions were blank, so
+the screen reported the first unrecorded question and a respondent declining the
+fourth question watched the error appear on the first.
+
+`Phoenix.LiveViewTest` sends the `phx-click` event and does **not** submit the
+enclosing form, so `mix test` said 19 tests, 0 failures on both sides of the
+fix. Trap 110's sibling, and found the same way: by opening the page. Give
+every button an explicit `type`, including the ones that are correct — a file
+where three state it and one does not is what produced this.
+
+Unlike trap 110 this is **not** gated. That attribute is a literal string a
+grep can refuse; "a button inside a form with no type" is a structural property
+of rendered HEEx, and a grep for it would either miss the nested components
+these screens are built from or refuse the buttons that are already right.
 
 **112. [theirs] `lsof -ti :4041 :4042` clears 4041 and silently leaves 4042.**
 Only the first argument is read as a port; the second is read as a **filename**, so lsof

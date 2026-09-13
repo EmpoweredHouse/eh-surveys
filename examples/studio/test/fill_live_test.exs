@@ -44,6 +44,172 @@ defmodule StudioWeb.FillLiveTest do
     %{conn: build_conn(), id: id}
   end
 
+  # A draft the store no longer holds used to draw `:not_found` beside a Submit
+  # button that could not work. Reported by somebody whose fill was deleted
+  # under an open page — `Studio.Schema.install/1` drops the schema on every
+  # `mix demo` and every test run, so this is reachable by doing nothing wrong.
+  test "a fill that is gone says so, and stops offering the buttons", ctx do
+    {:ok, live, _html} = live(ctx.conn, "/fill/#{ctx.id}")
+
+    # The draft goes out from under the open page, which is what a schema
+    # reinstall does to every fill at once.
+    opts = Studio.Options.for(Studio.Access.respondent("subject_from_the_host"))
+    :ok = EhSurveys.Postgres.Store.delete_draft(ctx.id, opts)
+
+    html = page(live, %{"name" => "Alex"})
+
+    assert html =~ "This fill is not available"
+    assert html =~ "no longer in the store"
+    refute html =~ ":not_found"
+    refute html =~ "Submit the form"
+  end
+
+  describe "declining is a choice on the page" do
+    # The three defects `M49` closed, and they were one fact: the decline used
+    # to write to the store on click, while every other control on the page
+    # waits for Continue.
+
+    test "the button carries its own pressed state, and a second press releases it", ctx do
+      {:ok, live, _html} = live(ctx.conn, "/fill/#{ctx.id}")
+
+      pressed = fn html ->
+        Regex.run(~r{<button[^>]*aria-pressed="([a-z]+)"[^>]*phx-value-question="notes"}, html,
+          capture: :all_but_first
+        )
+      end
+
+      assert pressed.(render(live)) == ["false"]
+
+      html =
+        live
+        |> element(~s(button[phx-value-question="notes"][phx-click="outcome"]))
+        |> render_click()
+
+      assert pressed.(html) == ["true"]
+
+      html =
+        live
+        |> element(~s(button[phx-value-question="notes"][phx-click="outcome"]))
+        |> render_click()
+
+      assert pressed.(html) == ["false"]
+    end
+
+    # It used to jump, and this is the page it jumped from: "Which department?"
+    # holds one question and that question can be declined, so declining it
+    # completed the page and the descriptor advanced with Continue untouched.
+    # Declining anything on a page that still holds other questions could not
+    # have shown it — which is why this walks to the single-question page.
+    test "pressing it does not move the page", ctx do
+      {:ok, live, _html} = live(ctx.conn, "/fill/#{ctx.id}")
+      before = walk_to(live, "department")
+
+      assert before =~ "Which department?"
+
+      after_press =
+        live
+        |> element(~s(button[phx-value-question="department"][phx-click="outcome"]))
+        |> render_click()
+
+      assert after_press =~ "Which department?"
+
+      assert Regex.scan(~r{<legend>([^<]+)</legend>}, after_press, capture: :all_but_first) ==
+               Regex.scan(~r{<legend>([^<]+)</legend>}, before, capture: :all_but_first)
+    end
+
+    test "a held decline is recorded by the page's submit", ctx do
+      {:ok, live, _html} = live(ctx.conn, "/fill/#{ctx.id}")
+
+      live
+      |> element(~s(button[phx-value-question="notes"][phx-click="outcome"]))
+      |> render_click()
+
+      page(live, %{"leaflet" => "", "name" => "Alex", "first_visit" => "true"})
+
+      {:ok, descriptor} =
+        EhSurveys.Fill.descriptor(
+          ctx.id,
+          Studio.Options.for(Studio.Access.respondent("subject_from_the_host"))
+        )
+
+      assert Enum.find(descriptor.path, &(&1.question == "notes")).outcome == :refused
+    end
+
+    # Pressing one decline used to clear every box on the page: the click
+    # redrew the form from `field.value` — what the **path** holds — and the
+    # change events that carried what had been typed were being thrown away on
+    # arrival. Reported by somebody typing three answers and declining a fourth.
+    test "declining does not clear what the page has typed", ctx do
+      {:ok, live, _html} = live(ctx.conn, "/fill/#{ctx.id}")
+
+      live
+      |> form("#page", %{"answers" => %{"name" => "Alex", "waited" => "35"}})
+      |> render_change()
+
+      html =
+        live
+        |> element(~s(button[phx-value-question="notes"][phx-click="outcome"]))
+        |> render_click()
+
+      assert html =~ ~s(value="Alex")
+      assert html =~ ~s(value="35")
+    end
+
+    # The page's own set is emptied by a move, so after going back the button
+    # has to read the **path** instead — otherwise it would claim a question was
+    # not declined while the record says it was, and releasing it would change
+    # nothing, because a recorded step cannot be un-recorded.
+    test "a submitted decline still reads as pressed after going back", ctx do
+      {:ok, live, _html} = live(ctx.conn, "/fill/#{ctx.id}")
+
+      live
+      |> element(~s(button[phx-value-question="notes"][phx-click="outcome"]))
+      |> render_click()
+
+      # Everything else the page asks, so it advances and there is an earlier
+      # page to come back to. `notes` is left to the decline.
+      page(live, %{
+        "name" => "Alex",
+        "waited" => "35",
+        "seen_on" => "2026-09-07",
+        "seen_at" => "09:05",
+        "first_visit" => "true"
+      })
+
+      html = live |> element(~s(button[phx-click="back"])) |> render_click()
+
+      assert Regex.run(
+               ~r{<button[^>]*aria-pressed="([a-z]+)"[^>]*phx-value-question="notes"},
+               html,
+               capture: :all_but_first
+             ) == ["true"]
+    end
+
+    # The criterion the user asked for in as many words: press, press again,
+    # submit — and the question is unanswered rather than refused.
+    test "a decline pressed twice records nothing at all", ctx do
+      {:ok, live, _html} = live(ctx.conn, "/fill/#{ctx.id}")
+
+      live
+      |> element(~s(button[phx-value-question="notes"][phx-click="outcome"]))
+      |> render_click()
+
+      live
+      |> element(~s(button[phx-value-question="notes"][phx-click="outcome"]))
+      |> render_click()
+
+      page(live, %{"leaflet" => "", "name" => "Alex", "first_visit" => "true"})
+
+      {:ok, descriptor} =
+        EhSurveys.Fill.descriptor(
+          ctx.id,
+          Studio.Options.for(Studio.Access.respondent("subject_from_the_host"))
+        )
+
+      refute Enum.any?(descriptor.path, &(&1.question == "notes"))
+    end
+  end
+
   # One page, one submit — the same event the Continue button sends. A page of
   # nine questions is nine `Fill.answer/4` moves behind one click, which is the
   # library's model presented the way a form is usually presented.

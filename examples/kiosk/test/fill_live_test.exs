@@ -32,6 +32,20 @@ defmodule KioskWeb.FillLiveTest do
     %{conn: build_conn(), device: device}
   end
 
+  # One question, one Next — the same event the button sends. Choosing holds;
+  # this is what records and lets the graph route. A text question carries its
+  # value here, the way `examples/studio`'s page submit does.
+  defp next(live, answers \\ %{}) do
+    render_submit(live, "next", %{"answers" => answers})
+  end
+
+  # Choose an option and then move, which is two gestures since `M49` and was
+  # one before it.
+  defp choose(live, value) do
+    live |> element("button[value=#{value}]") |> render_click()
+    next(live)
+  end
+
   test "draws the first question from the descriptor and from nothing else", ctx do
     {:ok, _live, html} = live(ctx.conn, "/devices/#{ctx.device}")
 
@@ -39,6 +53,101 @@ defmodule KioskWeb.FillLiveTest do
     assert html =~ "A copy is on the counter"
     # The statement solicits nothing, so the screen offers no yes and no no.
     refute html =~ ">Yes<"
+  end
+
+  # `/` used to answer a bare `Not found`, which is what a reader's fingers type
+  # first — the same shape as trap 111, where the README was right and the
+  # reflex was wrong.
+  test "the root says which address a device's screen has", ctx do
+    conn = get(ctx.conn, "/")
+
+    body = html_response(conn, 200)
+
+    assert body =~ "belongs to a <strong>device</strong>"
+    assert body =~ ~s(href="/devices/counter_1")
+  end
+
+  describe "what the screen holds" do
+    # All three were found by the local review of `M49` and are the same
+    # mistake seen three ways: the screen treated what it was holding as
+    # already spent.
+
+    test "a question reached again with Back shows what the path recorded", ctx do
+      {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
+
+      live |> element("button", "I have read this") |> render_click()
+      choose(live, "true")
+
+      back = live |> element(~s(button[phx-click="back"])) |> render_click()
+
+      assert back =~ "Have you had the chance to ask questions?"
+
+      assert Regex.run(~r{<button[^>]*aria-pressed="([a-z]+)"[^>]*value="true"}, back,
+               capture: :all_but_first
+             ) == ["true"]
+    end
+
+    # Matching `[field | _rest]` on an empty page would raise and kill the
+    # LiveView, which is the failure this file already refuses for an unknown
+    # outcome eight lines above the handler.
+    test "next on a page with nothing on it is refused rather than fatal", ctx do
+      {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
+
+      live |> element("button", "I have read this") |> render_click()
+      choose(live, "true")
+      choose(live, "true")
+      render_click(live, "sign", signature())
+      next(live)
+
+      # The graph has reached a terminal: nothing is being asked.
+      assert render(live) =~ "Submit"
+      assert render_submit(live, "next", %{"answers" => %{}}) =~ "Submit"
+    end
+  end
+
+  describe "going back" do
+    # `M41` made this possible and only `examples/studio` used it. This medium
+    # draws **one** question — the next one the graph has not recorded — and
+    # that filter is why it had no Back button: going back lands on a question
+    # that *is* recorded, so rejecting it drew an empty screen.
+
+    test "there is no way back from the first question, because there is nowhere to go", ctx do
+      {:ok, _live, html} = live(ctx.conn, "/devices/#{ctx.device}")
+
+      refute html =~ ~s(phx-click="back")
+    end
+
+    test "it draws the earlier question, and the fill does not move", ctx do
+      {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
+
+      second = live |> element(~s(button[phx-click="outcome"])) |> render_click()
+      assert second =~ "Have you had the chance to ask questions?"
+      assert second =~ ~s(phx-click="back")
+
+      {:ok, before} = Kiosk.Session.descriptor(ctx.device)
+
+      back = live |> element(~s(button[phx-click="back"])) |> render_click()
+
+      # The earlier question is drawn even though the path has recorded it —
+      # which is the whole of what `M49` changed here.
+      assert back =~ "Please read the information leaflet before you continue."
+
+      # And nothing moved: `docs/adr/0038` makes going back a read.
+      {:ok, unchanged} = Kiosk.Session.descriptor(ctx.device)
+      assert length(unchanged.path) == length(before.path)
+      assert Enum.map(unchanged.questions, & &1.key) == Enum.map(before.questions, & &1.key)
+    end
+
+    test "answering from the earlier view returns to where the graph asks", ctx do
+      {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
+
+      live |> element(~s(button[phx-click="outcome"])) |> render_click()
+      live |> element(~s(button[phx-click="back"])) |> render_click()
+
+      forward = live |> element(~s(button[phx-click="outcome"])) |> render_click()
+
+      assert forward =~ "Have you had the chance to ask questions?"
+    end
   end
 
   test "a blocking question offers no way to decline, because the gate says so", ctx do
@@ -66,7 +175,13 @@ defmodule KioskWeb.FillLiveTest do
     {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
     html = live |> element("button[phx-click=outcome]") |> render_click()
 
-    assert html =~ ~s(<button phx-click="answer" phx-value-question="understood" value="true">)
+    # `M49` renamed the event — choosing holds, `"next"` records — and the
+    # hazard is unchanged: the value has to travel in the button's **own**
+    # `value` attribute, because a browser overwrites `phx-value-value` with
+    # the empty string on any element that has a `value` property.
+    assert html =~ ~s(phx-click="hold")
+    assert html =~ ~s(phx-value-question="understood")
+    assert html =~ ~s(value="true")
     refute html =~ "phx-value-value"
   end
 
@@ -74,7 +189,14 @@ defmodule KioskWeb.FillLiveTest do
     {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
 
     live |> element("button", "I have read this") |> render_click()
-    html = live |> element("button[value=false]") |> render_click()
+
+    # Choosing no longer moves: `M49` made the screen hold the choice so a
+    # mis-tap is not already in the consent. The graph routes on Next.
+    held = live |> element("button[value=false]") |> render_click()
+    assert held =~ "Have you had the chance to ask questions?"
+    assert held =~ ~s(aria-pressed="true")
+
+    html = next(live)
 
     assert html =~ "What would you still like to ask?"
     # `concerns` is `:required` and not `:blocking`, so this one may be declined
@@ -86,7 +208,8 @@ defmodule KioskWeb.FillLiveTest do
     {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
 
     live |> element("button", "I have read this") |> render_click()
-    html = render_click(live, "answer", %{"question" => "understood", "value" => "perhaps"})
+    render_click(live, "hold", %{"question" => "understood", "value" => "perhaps"})
+    html = next(live)
 
     assert html =~ "Have you had the chance to ask questions?"
     assert html =~ "needs to be yes or no"
@@ -96,14 +219,21 @@ defmodule KioskWeb.FillLiveTest do
     {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
 
     live |> element("button", "I have read this") |> render_click()
-    live |> element("button[value=true]") |> render_click()
-    html = live |> element("button[value=true]") |> render_click()
+    choose(live, "true")
+    html = choose(live, "true")
 
     assert html =~ "Please sign here."
     assert html =~ "Nothing but the shape is recorded"
     assert html =~ "no timing, no speed."
 
-    html = render_click(live, "sign", signature())
+    held = render_click(live, "sign", signature())
+
+    # Held, not recorded: `M49` stopped the first lift of a finger from ending
+    # the signature, so the screen is still asking for one.
+    assert held =~ "Please sign here."
+    assert held =~ "Captured. Sign again to replace it"
+
+    html = next(live)
 
     assert html =~ "Submit"
 
@@ -113,12 +243,47 @@ defmodule KioskWeb.FillLiveTest do
     assert html =~ "sha256:"
   end
 
+  # The defect the user found by signing: the pad pushes on **every**
+  # pointer-up, so the first lift of a finger recorded the signature and the
+  # screen moved on. A name in two strokes, a crossed `t`, a dotted `i` — all
+  # cut short, with nothing to see and no way to redo. Measured on 2026-09-13
+  # against the running screen, then closed by holding the ink.
+  test "a signature survives the lift of a finger between two strokes", ctx do
+    {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
+
+    live |> element("button", "I have read this") |> render_click()
+    choose(live, "true")
+    choose(live, "true")
+
+    first =
+      render_click(live, "sign", %{
+        "question" => "signature",
+        "strokes" => [[[0.1, 0.4], [0.3, 0.5]]],
+        "w" => 640,
+        "h" => 200
+      })
+
+    assert first =~ "Please sign here."
+
+    second =
+      render_click(live, "sign", %{
+        "question" => "signature",
+        "strokes" => [[[0.1, 0.4], [0.3, 0.5]], [[0.5, 0.4], [0.8, 0.6]]],
+        "w" => 640,
+        "h" => 200
+      })
+
+    assert second =~ "Please sign here."
+
+    assert next(live) =~ "Submit"
+  end
+
   test "a capture in pixels is refused on the screen rather than in the encoder", ctx do
     {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
 
     live |> element("button", "I have read this") |> render_click()
-    live |> element("button[value=true]") |> render_click()
-    live |> element("button[value=true]") |> render_click()
+    choose(live, "true")
+    choose(live, "true")
 
     html =
       render_click(live, "sign", %{

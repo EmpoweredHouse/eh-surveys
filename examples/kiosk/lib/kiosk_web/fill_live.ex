@@ -71,8 +71,46 @@ defmodule KioskWeb.FillLive do
   # and every boolean, consent and select_one question in this example was
   # unanswerable in a browser. Trap 110. Do not "tidy" these back into
   # `phx-value-value`.
-  def handle_event("answer", %{"question" => key, "value" => value}, socket) do
-    {:noreply, moved(socket, Kiosk.Session.answer(socket.assigns.device_ref, key, value))}
+  # Choosing an answer **selects** it. It used to record and therefore move, so
+  # a mis-tap was in the consent before the respondent's finger had left the
+  # glass and the only way back was a button that did not exist until `M49`.
+  # Now the screen holds it, shows it chosen, and `"next"` is what records.
+  def handle_event("hold", %{"question" => key, "value" => value}, socket) do
+    {:noreply,
+     assign(socket, held: Map.put(socket.assigns.held, key, {:answer, value}), errors: %{})}
+  end
+
+  # Records everything held for the question on screen, in one move, and lets
+  # the graph decide what comes next. The text field carries its value in the
+  # submit; every other type has already put its choice in `held`.
+  def handle_event("next", params, socket) do
+    # Matching `[field | _rest]` would raise when the page has nothing on it,
+    # and this event can arrive when it has: a page left open while the same
+    # device re-attaches elsewhere, a double submit whose first click recorded
+    # the last question, or anything typed into a console. The comment below
+    # refuses exactly that shape for an outcome; a crash here would be the same
+    # defect with a different cause.
+    case asking(socket.assigns.descriptor, socket.assigns.viewing) do
+      [] ->
+        {:noreply, socket}
+
+      [field | _rest] ->
+        typed = get_in(params, ["answers", field.key])
+        result = record(socket, field, typed)
+
+        # Cleared only when the move was accepted. A refused move leaves what
+        # the respondent was holding exactly where it was, or the screen would
+        # show a reason to fix something it had already thrown away.
+        #
+        # No test covers this, and the reason is worth writing down rather than
+        # leaving for somebody to find: a refused move **while something is
+        # held** is not reachable through this example's form. Everything that
+        # lands in `held` from a button belongs to a `:blocking` question, which
+        # draws no decline, and the one question that does draw one is never
+        # refused. The guard is for the form this example is copied into.
+        {:noreply,
+         socket |> moved(result) |> remember(field.key, typed, result) |> clear(field.key, result)}
+    end
   end
 
   # The three outcomes this screen can send, mapped by hand. Never
@@ -80,19 +118,37 @@ defmodule KioskWeb.FillLive do
   # string that is not already an atom, so a stale page kept open across a
   # deploy, or anything at all typed into a console, would kill the LiveView
   # mid-fill rather than be refused.
+  # Held like an answer, and for the same reason: a screen where one control
+  # writes on click and the rest wait is the shape `M49` exists to remove.
+  def handle_event("outcome", %{"question" => key, "outcome" => "refused"}, socket) do
+    held = socket.assigns.held
+
+    toggled =
+      if Map.get(held, key) == :refused,
+        do: Map.delete(held, key),
+        else: Map.put(held, key, :refused)
+
+    {:noreply, assign(socket, held: toggled, errors: %{})}
+  end
+
   def handle_event("outcome", %{"question" => key, "outcome" => outcome}, socket) do
     case outcome do
       "presented" -> {:noreply, recorded(socket, key, :presented)}
       "skipped" -> {:noreply, recorded(socket, key, :skipped)}
-      "refused" -> {:noreply, recorded(socket, key, :refused)}
       _unknown -> {:noreply, assign(socket, errors: %{key => [{"is not an outcome", []}]})}
     end
   end
 
+  # The pad pushes on **every** pointer-up, so recording here ended a signature
+  # at the first lift of the finger: a name written in two strokes, a crossed
+  # `t`, a dotted `i` — the first gap submitted and the screen moved on, with no
+  # way to see or redo what had been captured. Measured on 2026-09-13. The ink
+  # is held and recorded by `"next"`, which is what `examples/studio` has always
+  # done and says so in the same words.
   def handle_event("sign", %{"question" => key} = payload, socket) do
     case Kiosk.Pad.capture(payload) do
       {:ok, ink} ->
-        {:noreply, moved(socket, Kiosk.Session.sign(socket.assigns.device_ref, key, ink))}
+        {:noreply, assign(socket, ink: Map.put(socket.assigns.ink, key, ink), errors: %{})}
 
       # `EhSurveys.Descriptor.keyed/1` turns the library's error shape —
       # `[{key, {message, opts}}]`, the one a changeset uses — into the map this
@@ -100,6 +156,27 @@ defmodule KioskWeb.FillLive do
       # refusal from a field type.
       {:error, errors} ->
         {:noreply, assign(socket, errors: Descriptor.keyed([{key, error(errors)}]))}
+    end
+  end
+
+  # Back is a **read**: `EhSurveys.Fill.page_at/3` recomputes which question to
+  # draw and writes nothing, so the fill stays where it was (`docs/adr/0038`).
+  # It asks the session, the way every other call on this screen does, because
+  # the session owns this device's draft id and its options — and `descriptor/1`
+  # is a read that goes through it too.
+  def handle_event("back", _params, socket) do
+    case previous(socket.assigns.descriptor) do
+      nil ->
+        {:noreply, socket}
+
+      key ->
+        case Kiosk.Session.page_at(socket.assigns.device_ref, key) do
+          {:ok, descriptor} ->
+            {:noreply, assign(socket, descriptor: descriptor, viewing: key, errors: %{})}
+
+          {:error, reason} ->
+            {:noreply, assign(socket, errors: %{"_" => [{inspect(reason), []}]})}
+        end
     end
   end
 
@@ -151,15 +228,45 @@ defmodule KioskWeb.FillLive do
         <p class="hint">{@descriptor.section.description}</p>
       </section>
 
-      <.field
-        :for={field <- asking(@descriptor)}
-        field={field}
-        errors={Map.get(@errors, field.key, [])}
-      />
+      <form :if={asking(@descriptor, @viewing) != []} id="question" phx-submit="next">
+        <.field
+          :for={field <- asking(@descriptor, @viewing)}
+          field={field}
+          errors={Map.get(@errors, field.key, [])}
+          held={@held}
+          captured={@ink}
+          typed={@typed}
+        />
 
-      <button :if={Descriptor.permits?(@descriptor, %{action: :complete})} phx-click="complete">
-        Submit
-      </button>
+      </form>
+
+      <%!-- One row, and Back first. A `<form>` is a block element, so a Back
+      left beside it broke the line and drew the two stacked, with the way
+      onward above the way back — `examples/studio` has carried them side by
+      side in this order since `M37`.
+
+      The row sits **outside** the form because the form is only rendered while
+      a question is being asked, and Back and Submit both have to survive the
+      graph reaching a terminal. `form="question"` is what lets Next submit a
+      form it does not sit inside; the other two are `type="button"` and submit
+      nothing, which is trap 113 read the other way round. --%>
+      <p class="actions">
+        <button :if={previous(@descriptor)} type="button" phx-click="back">Back</button>
+        <button
+          :if={not statement?(@descriptor, @viewing) and asking(@descriptor, @viewing) != []}
+          type="submit"
+          form="question"
+        >
+          Next
+        </button>
+        <button
+          :if={Descriptor.permits?(@descriptor, %{action: :complete})}
+          type="button"
+          phx-click="complete"
+        >
+          Submit
+        </button>
+      </p>
     </main>
     """
   end
@@ -174,7 +281,12 @@ defmodule KioskWeb.FillLive do
       <p>{@field.label}</p>
       <p :if={@field.hint} class="hint">{@field.hint}</p>
       <.errors errors={@errors} />
-      <button phx-click="outcome" phx-value-question={@field.key} phx-value-outcome="presented">
+      <button
+        type="button"
+        phx-click="outcome"
+        phx-value-question={@field.key}
+        phx-value-outcome="presented"
+      >
         I have read this
       </button>
     </fieldset>
@@ -187,9 +299,25 @@ defmodule KioskWeb.FillLive do
       <legend>{@field.label}</legend>
       <p :if={@field.hint} class="hint">{@field.hint}</p>
       <.errors errors={@errors} />
-      <button phx-click="answer" phx-value-question={@field.key} value="true">Yes</button>
-      <button phx-click="answer" phx-value-question={@field.key} value="false">No</button>
-      <.decline field={@field} />
+      <button
+        type="button"
+        aria-pressed={to_string(chosen?(@held, @field, "true"))}
+        phx-click="hold"
+        phx-value-question={@field.key}
+        value="true"
+      >
+        Yes
+      </button>
+      <button
+        type="button"
+        aria-pressed={to_string(chosen?(@held, @field, "false"))}
+        phx-click="hold"
+        phx-value-question={@field.key}
+        value="false"
+      >
+        No
+      </button>
+      <.decline field={@field} held={@held} />
     </fieldset>
     """
   end
@@ -202,13 +330,15 @@ defmodule KioskWeb.FillLive do
       <.errors errors={@errors} />
       <button
         :for={option <- @field.options}
-        phx-click="answer"
+        type="button"
+        aria-pressed={to_string(chosen?(@held, @field, option.value))}
+        phx-click="hold"
         phx-value-question={@field.key}
         value={option.value}
       >
         {option.label}
       </button>
-      <.decline field={@field} />
+      <.decline field={@field} held={@held} />
     </fieldset>
     """
   end
@@ -224,6 +354,9 @@ defmodule KioskWeb.FillLive do
         Sign with a finger or a stylus. Nothing but the shape is recorded: no pressure,
         no timing, no speed.
       </p>
+      <p :if={Map.has_key?(@captured, @field.key)} class="hint">
+        Captured. Sign again to replace it, or press Next to record it.
+      </p>
     </fieldset>
     """
   end
@@ -234,12 +367,8 @@ defmodule KioskWeb.FillLive do
       <legend>{@field.label}</legend>
       <p :if={@field.hint} class="hint">{@field.hint}</p>
       <.errors errors={@errors} />
-      <form phx-submit="answer">
-        <input type="hidden" name="question" value={@field.key} />
-        <input type="text" name="value" value={@field.value} />
-        <button type="submit">Next</button>
-      </form>
-      <.decline field={@field} />
+      <input type="text" name={"answers[#{@field.key}]"} value={@typed[@field.key] || @field.value} />
+      <.decline field={@field} held={@held} />
     </fieldset>
     """
   end
@@ -254,7 +383,13 @@ defmodule KioskWeb.FillLive do
 
   defp decline(assigns) do
     ~H"""
-    <button phx-click="outcome" phx-value-question={@field.key} phx-value-outcome="refused">
+    <button
+      type="button"
+      aria-pressed={to_string(declined?(@held, @field))}
+      phx-click="outcome"
+      phx-value-question={@field.key}
+      phx-value-outcome="refused"
+    >
       I would rather not say
     </button>
     """
@@ -281,12 +416,97 @@ defmodule KioskWeb.FillLive do
 
   defp error([{_key, message_and_opts} | _rest]), do: message_and_opts
 
-  defp asking(descriptor) do
+  # What the screen is holding for one question, recorded as a single move. A
+  # decline beats a typed value for the reason `examples/studio` gives: the
+  # control is visibly chosen, and a chosen control that silently lost to a
+  # stray character would be worse than either rule.
+  defp record(socket, field, typed) do
+    device = socket.assigns.device_ref
+
+    case {Map.get(socket.assigns.held, field.key), Map.get(socket.assigns.ink, field.key), typed} do
+      {:refused, _ink, _typed} ->
+        Kiosk.Session.outcome(device, field.key, :refused)
+
+      {{:answer, value}, _ink, _typed} ->
+        Kiosk.Session.answer(device, field.key, value)
+
+      {nil, ink, _typed} when not is_nil(ink) ->
+        Kiosk.Session.sign(device, field.key, ink)
+
+      {nil, nil, typed} when is_binary(typed) and typed != "" ->
+        Kiosk.Session.answer(device, field.key, typed)
+
+      # Nothing chosen and nothing typed. The graph is asked to record the
+      # empty answer anyway, so a `:blocking` question refuses with its own
+      # message rather than this screen inventing one.
+      {nil, nil, _typed} ->
+        Kiosk.Session.answer(device, field.key, "")
+    end
+  end
+
+  # A refused move redraws the question, and the input would otherwise redraw
+  # from `field.value` — what the **path** holds, not what the respondent just
+  # typed. So the submitted text is kept for exactly as long as the error it
+  # caused is on screen.
+  #
+  # Kept here rather than on every keystroke: a `phx-change` would put a round
+  # trip behind each character, which is the chattiness this screen spent `M49`
+  # removing. Nothing is sent that the submit did not already send.
+  defp remember(socket, _key, _typed, {:ok, _descriptor}),
+    do: assign(socket, typed: %{})
+
+  defp remember(socket, _key, nil, _refused), do: socket
+
+  defp remember(socket, key, typed, _refused),
+    do: assign(socket, typed: Map.put(socket.assigns.typed, key, typed))
+
+  # What was held belonged to the question that has just been recorded — so it
+  # goes only when the recording happened.
+  defp clear(socket, key, {:ok, _descriptor}) do
+    assign(socket,
+      held: Map.delete(socket.assigns.held, key),
+      ink: Map.delete(socket.assigns.ink, key)
+    )
+  end
+
+  defp clear(socket, _key, _refused), do: socket
+
+  # Held first, then the path — the same two sources `declined?/2` reads, and
+  # for the same reason. `clear/3` empties `held` once a move is accepted, so a
+  # question reached again with Back has nothing held and would otherwise draw
+  # as though the respondent had chosen nothing.
+  defp chosen?(held, field, value) do
+    case Map.get(held, field.key) do
+      {:answer, ^value} -> true
+      nil -> not is_nil(field.value) and to_string(field.value) == value
+      _other -> false
+    end
+  end
+
+  defp declined?(held, field),
+    do: Map.get(held, field.key) == :refused or field.outcome == :refused
+
+  # This medium draws **one** question: the next one the graph has not recorded.
+  # That filter is why it had no Back button until `M49` — going back lands on
+  # a question that *is* recorded, and rejecting it drew an empty screen.
+  #
+  # So when the respondent is looking at an earlier question, `viewing` names
+  # it and it is drawn whatever the path says. Answering it clears `viewing`
+  # through `moved/2`, and the graph reroutes from there — `flow-v1` §6.4.1 is
+  # what keeps the later answers while it does.
+  defp asking(descriptor, nil) do
     recorded = MapSet.new(descriptor.path, & &1.question)
     Enum.reject(descriptor.questions, &MapSet.member?(recorded, &1.key))
   end
 
-  defp moved(socket, {:ok, descriptor}), do: assign(socket, descriptor: descriptor, errors: %{})
+  defp asking(descriptor, viewing) do
+    Enum.filter(descriptor.questions, &(&1.key == viewing))
+  end
+
+  # A move clears `viewing`: the respondent answered the question they had gone
+  # back to, so the screen returns to wherever the graph now asks.
+  defp moved(socket, {:ok, descriptor}),
+    do: assign(socket, descriptor: descriptor, errors: %{}, viewing: nil)
 
   defp moved(socket, {:reprompt, errors, descriptor}) do
     assign(socket, descriptor: descriptor, errors: Descriptor.keyed(errors))
@@ -294,6 +514,33 @@ defmodule KioskWeb.FillLive do
 
   defp moved(socket, {:error, reason}),
     do: assign(socket, errors: %{"_" => [{inspect(reason), []}]})
+
+  # A statement's own button is its Next: it means "I have read this" and there
+  # is nothing to choose beside it, so a second button would ask the respondent
+  # to say the same thing twice.
+  defp statement?(descriptor, viewing) do
+    case asking(descriptor, viewing) do
+      [%{type: "statement"} | _rest] -> true
+      _other -> false
+    end
+  end
+
+  # The question to go back to: the last step recorded before the one on the
+  # screen. This medium shows one question at a time, so "the page" is that
+  # question and nothing else.
+  defp previous(nil), do: nil
+
+  defp previous(descriptor) do
+    on_screen = MapSet.new(descriptor.questions, & &1.key)
+
+    descriptor.path
+    |> Enum.take_while(&(not MapSet.member?(on_screen, &1.question)))
+    |> List.last()
+    |> then(fn
+      nil -> nil
+      step -> step.question
+    end)
+  end
 
   defp drawn(socket, device_ref) do
     {:ok, descriptor} = Kiosk.Session.descriptor(device_ref)
@@ -303,6 +550,10 @@ defmodule KioskWeb.FillLive do
       descriptor: descriptor,
       errors: %{},
       done: nil,
+      viewing: nil,
+      held: %{},
+      ink: %{},
+      typed: %{},
       unavailable: nil
     )
   end

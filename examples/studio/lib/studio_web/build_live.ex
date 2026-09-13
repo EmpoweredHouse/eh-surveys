@@ -136,7 +136,7 @@ defmodule StudioWeb.BuildLive do
           <code>{@live["slug"]}</code>
           is published at version {@live["version"]} and ready to answer.
         </p>
-        <button phx-click="fill" disabled={is_nil(@live)}>Open a fill</button>
+        <button type="button" phx-click="fill" disabled={is_nil(@live)}>Open a fill</button>
         <p :if={is_nil(@live)} class="hint">
           Nothing is published yet. Post and publish a definition below first.
         </p>
@@ -152,53 +152,13 @@ defmodule StudioWeb.BuildLive do
         <strong>This is not a form builder</strong> — there is nowhere here to add a
         question or choose a type. The fifteen questions are written by hand in
         <code>lib/studio/catalogue.ex</code>, one per field type the library ships, and
-        the three steps below send that file's contents through the JSON API. They are
+        the four steps below send that file's contents through the JSON API. They are
         here because a host builds forms over that API and nothing else in this
         repository does.
       </p>
 
       <fieldset>
-        <legend>1. Post a definition</legend>
-        <p class="hint">
-          Sends the questions from <code>lib/studio/catalogue.ex</code> as JSON to
-          <code>POST /definitions</code>, which stores them as a <strong>draft</strong>.
-          A draft can be changed and cannot yet be answered.
-        </p>
-        <p :if={@live} class="hint">
-          It goes in as version {@next} rather than {@live["version"]}, because a
-          published version can never be edited — a change is always a new version.
-        </p>
-        <button phx-click="create">Create version {@next}</button>
-        <p :if={@posted} class="hint">
-          Stored <code>{@posted["slug"]}</code> version {@posted["version"]} as a draft:
-          {length(@posted["questions"] || [])} questions across
-          {length(@posted["sections"] || [])} pages.
-        </p>
-      </fieldset>
-
-      <fieldset>
-        <legend>2. Read it back</legend>
-        <p class="hint">
-          Asks <code>GET /definitions/{@slug}/{@next}</code> for the definition just
-          posted and compares the two documents. <strong>It changes nothing</strong> —
-          it answers one question: does the API hand back exactly what it was given, or
-          did storing it lose or reshape something? A form builder needs the answer to
-          be yes, because it loads a definition, edits one question and posts it back.
-        </p>
-        <button phx-click="read_back" disabled={is_nil(@posted)}>Read back</button>
-        <p :if={is_nil(@posted)} class="hint">
-          Post something in step 1 first — there is nothing to compare against yet.
-          You do not need this to fill the form.
-        </p>
-        <p :if={@read_back} class="hint">
-          What came back
-          <strong>{if same?(@sent, @read_back), do: "matches", else: "differs from"}</strong>
-          what was sent, questions and sections both.
-        </p>
-      </fieldset>
-
-      <fieldset>
-        <legend>Assurance level</legend>
+        <legend>1. Choose the level</legend>
         <p class="hint">
           Five rungs, and the form's own promises move with them. What each costs is
           <code>EhSurveys.Assurance.cost_profile/1</code> — read from the library rather
@@ -206,19 +166,34 @@ defmodule StudioWeb.BuildLive do
           copy that drifts.
         </p>
 
+        <p class="hint">
+          This is the level <strong>step 2</strong> posts the definition at. The level
+          is a member of the definition, so it is chosen before the draft exists rather
+          than at publication — which is why this step comes first and why the buttons
+          close once a draft is posted.
+        </p>
+
+        <%!-- `aria-pressed` says which level is chosen and `disabled` says the
+        choice is closed, which used to be one attribute doing both: the
+        selected button was disabled, so "this is your choice" and "you may not
+        change it" looked identical. One of these is pressed at all times —
+        there is no unchosen level — so pressing the pressed one does nothing,
+        which is what a one-of group means. --%>
         <p class="actions">
           <button
             :for={{level, _profile} <- Studio.Catalogue.levels()}
+            type="button"
+            aria-pressed={to_string(level == @assurance)}
             phx-click="level"
             phx-value-level={level}
-            disabled={level == @assurance or not is_nil(@posted)}
+            disabled={not is_nil(@posted)}
           >
             {level}
           </button>
         </p>
 
         <p :if={@posted} class="hint">
-          The level is fixed once a draft is posted: step 1 sent this body at
+          The level is fixed once a draft is posted: step 2 sent this body at
           <code>{@assurance}</code>, and the buttons would otherwise let this screen name
           a level the draft does not carry. Publish it, and the choice opens again for
           the next version.
@@ -258,7 +233,47 @@ defmodule StudioWeb.BuildLive do
       </fieldset>
 
       <fieldset>
-        <legend>3. Publish it</legend>
+        <legend>2. Post a definition</legend>
+        <p class="hint">
+          Sends the questions from <code>lib/studio/catalogue.ex</code> as JSON to
+          <code>POST /definitions</code>, which stores them as a <strong>draft</strong>.
+          A draft can be changed and cannot yet be answered.
+        </p>
+        <p :if={@live} class="hint">
+          It goes in as version {@next} rather than {@live["version"]}, because a
+          published version can never be edited — a change is always a new version.
+        </p>
+        <button type="button" phx-click="create">Create version {@next}</button>
+        <p :if={@posted} class="hint">
+          Stored <code>{@posted["slug"]}</code> version {@posted["version"]} as a draft:
+          {length(@posted["questions"] || [])} questions across
+          {length(@posted["sections"] || [])} pages.
+        </p>
+      </fieldset>
+
+      <fieldset>
+        <legend>3. Read it back</legend>
+        <p class="hint">
+          Asks <code>GET /definitions/{@slug}/{@next}</code> for the definition just
+          posted and compares the two documents. <strong>It changes nothing</strong> —
+          it answers one question: does the API hand back exactly what it was given, or
+          did storing it lose or reshape something? A form builder needs the answer to
+          be yes, because it loads a definition, edits one question and posts it back.
+        </p>
+        <button type="button" phx-click="read_back" disabled={is_nil(@posted)}>Read back</button>
+        <p :if={is_nil(@posted)} class="hint">
+          Post something in step 2 first — there is nothing to compare against yet.
+          You do not need this to fill the form.
+        </p>
+        <p :if={@read_back} class="hint">
+          What came back
+          <strong>{if same?(@sent, @read_back), do: "matches", else: "differs from"}</strong>
+          what was sent, questions and sections both.
+        </p>
+      </fieldset>
+
+      <fieldset>
+        <legend>4. Publish it</legend>
         <p class="hint">
           Turns the draft into <strong>the version people answer</strong>. Three things
           happen: no fill can be opened against a draft, so until this runs the form
@@ -266,14 +281,14 @@ defmodule StudioWeb.BuildLive do
           library checks what the assurance level promises — this form is
           <code>{@assurance}</code>, and what that costs is above.
         </p>
-        <button phx-click="publish" disabled={is_nil(@posted)}>Publish</button>
-        <p :if={is_nil(@posted)} class="hint">Post something in step 1 first.</p>
+        <button type="button" phx-click="publish" disabled={is_nil(@posted)}>Publish</button>
+        <p :if={is_nil(@posted)} class="hint">Post something in step 2 first.</p>
         <p :if={@published} class="hint">
           Published version {@published["version"]}. It is now the one
           <strong>Open a fill</strong> answers.
         </p>
         <p :for={warning <- @warnings} class="warn">
-          {warning["message"]} {inspect(warning["params"])}
+          {interpolate(warning["message"], warning["params"])}
         </p>
         <p :if={@published && @warnings != []} class="hint">
           Those are warnings, not refusals: the form published anyway. Each says a
@@ -286,6 +301,26 @@ defmodule StudioWeb.BuildLive do
     </main>
     """
   end
+
+  # The library hands back a message with `%{placeholders}` and the values
+  # separately, so that a host can translate the sentence in the host's own
+  # domain. This screen was printing both halves raw — the template, then the
+  # params map inspected after it — which is how a reader ends up looking at
+  # `%{level} is lower than version %{version} %{"level" => "plain", ...}` and
+  # reasonably concluding the page is broken.
+  #
+  # The values arrive over JSON, so what were atoms server-side are strings
+  # here. They are rendered bare rather than inspected: `signed` reads as the
+  # level it names, and `"signed"` reads as a quirk of the screen.
+  defp interpolate(message, params) do
+    Enum.reduce(params || %{}, message || "", fn {key, value}, text ->
+      String.replace(text, "%{#{key}}", value(value))
+    end)
+  end
+
+  defp value(given) when is_binary(given), do: given
+  defp value(given) when is_list(given), do: Enum.map_join(given, ", ", &value/1)
+  defp value(given), do: to_string(given)
 
   # The library's own answer about a level, never this screen's opinion of it.
   # Total rather than a match: `handle_event/3` refuses a level the catalogue
