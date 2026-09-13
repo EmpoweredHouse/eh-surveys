@@ -73,7 +73,7 @@ id: `M35` is a phase-3 milestone and is listed among them.
 | `M46` | Two things no gate could see, and only one of them can be gated | 8 | 1d | done | |
 | `M47` | The builder page says what its controls do, and a decline does not submit it | 8 | 1d | done | |
 | `M48` | `localhost` is the address people type, so the examples accept it | 8 | 1d | done | |
-| `M49` | A decline is a choice on the page, not a move in the store | 8 | 1d | **→ current** | |
+| `M49` | A decline is a choice on the page, not a move in the store | 8 | 2d | done, **second review outstanding** | |
 
 **`M34` is done and nothing is published.** The four tarballs build, carry what
 they claim, and a consumer's project builds against each of them — `adopt.sh`

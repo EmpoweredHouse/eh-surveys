@@ -1,6 +1,6 @@
 # M49 — A decline is a choice on the page, not a move in the store
 
-Phase: 8 · Estimate: 1d · Status: in-progress · Depends on: M37 for the screen,
+Phase: 8 · Estimate: 2d · Status: done, **second review outstanding on the last range** · Depends on: M37 for the screen,
 M41 for the read going back uses, M47 for the button this finishes
 
 > Raised by the user, in three passes, each sharper than the last: the button
@@ -144,4 +144,77 @@ A decline that **has** been submitted is still undone by answering the question
 
 ## Decisions taken
 
-None yet.
+**1. The decline is held on the page, and that one change closed three
+defects.** They were one fact seen three ways: writing on click moved the page
+whenever it completed the page, left the button with no state to show because
+the state was in the store, and made a second press an undo of something
+nothing can un-record.
+
+**2. My reading that this needed a library change was wrong, and is recorded
+as wrong.** The four outcomes and the absence of any un-record bind what has
+already reached the store; after this a decline does not reach it until
+Continue. `examples/studio` had held its ink that way since `M37` and said so
+in a comment — the answer was in the file the defect was in.
+
+**3. The kiosk's per-question durability now starts at Next rather than at
+touch.** That is a real trade and it was the user's to make: a crash costs the
+question in front of the respondent instead of nothing. Taken because a tap
+recorded into a consent by accident is worse than one unconfirmed answer.
+
+**4. `M47`'s recorded finding was picked up here, and `M47` keeps its text.**
+The level picker showing its selection by disabling the button was written down
+there and not fixed; the user found it independently through the screen. A
+closed record says what was true when it was written, so the fix is recorded in
+this file rather than backdated into that one.
+
+## What the reviews found
+
+Four rounds of `/code-review` across the milestone, and CodeRabbit on every
+range but the last.
+
+**Fixed, from the local reviews:** `next` on an empty page raised and killed
+the LiveView; `chosen?/3` ignored the path so Back drew no selection; a refused
+move threw away what the respondent was holding; a comment left introducing the
+wrong function — **three times**, which is recorded as a pattern rather than an
+accident, because this file's clause groups are easy to walk into; and
+unticking every box of a multi-select restored the recorded selection.
+
+**Fixed, from CodeRabbit:** a refused move redrew the text input from the path
+rather than from what was typed; and white on the dark theme's light-blue
+accent is 2.52:1 against the 4.5:1 a reader needs — measured, and fixed for the
+pre-existing `button[type="submit"]` as well.
+
+**Two things are guarded by nothing, and both say so in the code.** A refused
+move while something is held is not reachable through this example's form, and
+`Phoenix.LiveViewTest`'s `form/3` cannot express a browser omitting a key. In
+both cases a test was written, seen to pass with the fix reverted, and removed:
+a test that cannot tell the two versions apart is a restatement wearing a
+guard's clothes.
+
+## What the user found, and what that cost
+
+Every defect in this milestone but the reviews' own was found by somebody
+opening the page:
+
+    the decline moved the page, showed nothing, would not toggle
+    the signature ended at the first lift of a finger
+    the kiosk's chosen buttons were styled in the other example's stylesheet
+    Back and Next drew stacked, in the wrong order
+    a publication warning printed its own template
+    pressing one decline cleared every box on the page
+    `/` answered `Not found`
+
+Seven, against **zero** from a green suite of 30 studio and 36 kiosk tests and
+ten green gates. `M46` declared this class ungated a day earlier and
+`docs/adr/0016` still declines a browser in CI; this is the bill for that,
+itemised. Two of the seven could not have been caught by any test written
+against `Phoenix.LiveViewTest`, because what differs is what a browser does.
+
+## Why this is marked done with a review outstanding
+
+CodeRabbit could not be run over the last range: four attempts returned
+`Error: Rate limit exceeded`, which is a quota rather than the transport
+failure `M44` and `M48` hit. `M44` is the precedent — closed with the second
+review named as outstanding, and a later commit lifted the qualifier once it
+ran. The same applies here: the range is `5f942fa..HEAD`, it is two review
+findings and their fixes, and the local review covered it.
