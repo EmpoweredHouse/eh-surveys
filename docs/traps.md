@@ -1,7 +1,7 @@
 # Traps
 
 Things that have already cost somebody a day in this repository. This file
-has 113 traps. Not rules — `CLAUDE.md` has those — and not decisions — `docs/adr/`
+has 114 traps. Not rules — `CLAUDE.md` has those — and not decisions — `docs/adr/`
 has those. Each entry is a place where the obvious thing is wrong and the
 wrongness is quiet: a function that returns something other than its name
 suggests, a gate that passes because it stopped looking, a library that raises
@@ -19,7 +19,7 @@ OTP, Dialyzer, Hex, PostgreSQL, ExUnit, Plug, LiveView, OpenSSL. Nothing written
 here removes one. A wrapper can reduce it to a single place, and the entry then
 names that place, but the knowing stays yours.
 
-`[closed]` — 25 are defects this tree no longer has. The fix is in, and the entry
+`[closed]` — 26 are defects this tree no longer has. The fix is in, and the entry
 is why the current shape is the shape it is. Read one before tidying something
 that looks odd; otherwise you are not carrying it.
 
@@ -556,6 +556,19 @@ successfully, and the `xargs kill` that follows kills nothing on it. The next
 like a port nothing is holding, because checking it with the same command
 reports it free. Use one invocation per port: `lsof -ti tcp:4041` and
 `lsof -ti tcp:4042`.
+
+**114. [closed] `--on-accent` is the page's dark ground in the dark theme, and
+that is not a mistake.** The dark palette's accent is a **light** blue, so the
+white that reads at 5.87:1 on the light theme's accent reads at 2.52:1 on this
+one — below the 4.5:1 of WCAG 2.2 SC 1.4.3, on the primary control of a screen
+held at arm's length. Flipping the token to the page ground gives 7.19:1.
+Somebody tidying a dark value out of a dark theme puts the defect back.
+
+Found by CodeRabbit in `M49`, on a `button[type="submit"]` that had shipped that
+way since it was written, under a green suite and ten green gates. `M50` stopped
+it being a comment: `scripts/contrast-check.py` computes every text pair in all
+three `<style>` blocks, in both themes, and `scripts/examples.sh` runs it.
+Restoring `#ffffff` turns four rules red with the ratio printed.
 
 ## The guides
 

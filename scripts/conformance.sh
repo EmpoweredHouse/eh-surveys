@@ -6,8 +6,8 @@
 # silently finds nothing, or if one half stops being executed, the build goes
 # red rather than quietly proving less than it did yesterday.
 #
-#   canon (53 vectors) — GREEN since M11 implemented the encoder
-#   flow  (30 vectors) — GREEN since M13 implemented the graph and the evaluator
+#   canon (56 vectors) — GREEN since M11 implemented the encoder
+#   flow  (34 vectors) — GREEN since M13 implemented the graph and the evaluator
 #
 # Neither half is allowed to be red for any reason. Until M13 this gate also
 # asserted that the flow half was red *for the right reason*, which is the only
@@ -48,9 +48,11 @@ done
 
 cd ../..
 
-# And each half must be the size it was frozen at, independently of the runner.
-# M15 may add vectors for the clauses spec/vectors/coverage.md reports as gaps;
-# nothing may ever remove one.
+# And each half must be at least the size it has now, independently of the
+# runner. The corpus grows — M15 added three canon vectors and M50 four flow
+# ones — and nothing may ever remove one, so the floor is raised with it. Left
+# at the sizes M11 and M13 froze, it would have watched seven vectors leave
+# without a word, which is the shape of a gate that stopped looking.
 check_size() {
   half="$1"
   least="$2"
@@ -64,7 +66,7 @@ check_size() {
   fi
 }
 
-check_size canon 53
-check_size flow 30
+check_size canon 56
+check_size flow 34
 
 exit "$fail"

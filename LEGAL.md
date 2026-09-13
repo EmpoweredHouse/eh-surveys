@@ -60,7 +60,7 @@ Two consequences worth being able to state:
   it, and losing it is the failure that shows up in the dispute.
 
 The byte format is `spec/canon-v1.md` — 111 numbered clauses — and it is frozen.
-It is accompanied by an 86-vector corpus that any independent implementation can
+It is accompanied by a 90-vector corpus that any independent implementation can
 run to prove it agrees. That is what makes "here are the bytes, check them
 yourself" an offer rather than a phrase.
 

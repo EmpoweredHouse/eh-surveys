@@ -24,8 +24,8 @@ Three states, and only the third is a defect:
 | | count |
 |---|---|
 | clauses | 101 |
-| covered | 40 |
-| not testable by a fixture | 55 |
+| covered | 41 |
+| not testable by a fixture | 54 |
 | **gaps** | **6** |
 
 Scope: this library does not implement optional shuffle (ADR 0011).
@@ -43,5 +43,5 @@ Gaps:
 
 ## Totals
 
-89 covered, 117 not testable by a fixture, **6 gaps**, across 86 vectors.
+90 covered, 116 not testable by a fixture, **6 gaps**, across 90 vectors.
 

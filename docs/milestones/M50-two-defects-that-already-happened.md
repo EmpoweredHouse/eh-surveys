@@ -1,6 +1,6 @@
 # M50 — Two defects that already happened, and neither has a guard
 
-Phase: 8 · Estimate: 1d · Status: in-progress · Depends on: M13 for the flow
+Phase: 8 · Estimate: 1d · Status: done · Depends on: M13 for the flow
 corpus, M37 and M31 for the two stylesheets
 
 > Raised by the user, reading the plan for what is left to improve rather than
@@ -144,4 +144,122 @@ CI job by job, and both reviews.
 
 ## Decisions taken
 
-_To be filled in when the milestone closes._
+- **Every new vector was proved red before it was allowed in, and the breakage
+  was thrown away.** Criterion 2, the one this milestone exists for. Each defect
+  from `M13`'s table was put back into the implementation, the corpus was run,
+  and the result recorded — then `git checkout --` on the file, so nothing of it
+  survives except these paragraphs.
+
+  | Reintroduced | Vectors red | Rest of the corpus |
+  |---|---|---|
+  | `conjoin/3` and `disjoin/3` answer `false` where they answered `:unknown` | both `not-of-…-unknown-is-unknown` | 32 green |
+  | `kinds/4` filters `nil` out before consulting §4.3.1's table | `err-null-literal` | 33 green |
+  | the "only a statement is presented" clause drops `type != @statement` | `statement-presented` | 33 green |
+
+  The middle row is the sharpest. With the publish-time check skipped, the
+  vector does not merely fail — it reaches evaluation and raises
+  `EhSurveys.Flow.Error: flow-v1 §5.3.4: boolean and null for a have
+  incompatible types; the input should have been checked before the compiled
+  guard was evaluated`. That is §5.3.4 doing exactly what it says it is for, and
+  it is the clause's own words that name the missing check.
+
+  **The other 32 stayed green in every one of the three runs**, which is `M13`'s
+  finding reproduced on demand rather than recalled: a corpus can be complete on
+  clause citations and blind to the defect the document says is likeliest.
+
+- **§5.1.3 is testable, and the classification said it was not.** It sat under
+  `^5\.1\.[13]$` in `scripts/vector-coverage.py` as "a warning about collapsing
+  them", which reads as prose no fixture can carry. It is not: §5.5.2 makes an
+  `unknown` guard and a `false` one do the same thing to a path — which is why
+  the collapse survived 30 green vectors — but `not` over them does not, so the
+  difference is a terminal and a vector can assert it. The pattern is now
+  `^5\.1\.1$`, and if these vectors were ever deleted the clause would show as a
+  **gap** rather than quietly reclassifying itself as untestable.
+
+  This is worth more than the two vectors: a clause parked in that list is a
+  clause nobody will write a fixture for, so the list is a second place a gap
+  can hide. The other entries were read again with that in mind and the rest
+  hold.
+
+- **Two clause citations were dropped from the new vectors on the same
+  reasoning.** `err-null-literal` first cited §4.1.1 and `statement-presented`
+  §6.2.1; both are classified untestable, and citing them would have moved them
+  to "covered" on the strength of a vector that exercises the rule beside them
+  rather than the clause itself. A citation that flips a classification is a
+  claim, and neither vector supports that one. They cite §4.3.1 + §9.1 and
+  §6.2.2, which is what they test.
+
+- **The floors moved with the corpus.** `scripts/conformance.sh` asserted 53 and
+  30, the sizes `M11` and `M13` froze, while the tree held 56 and 30 — so three
+  canon vectors added by `M15` were already outside what the floor could see,
+  and four more would have joined them. They are now 56 and 34. The floor exists
+  so a vector cannot leave without a red build; a floor that lags is a gate that
+  stopped looking (traps 5 and 8).
+
+- **The contrast gate reproduces the number the comment records.** Restoring
+  `--on-accent: #ffffff` in the kiosk's dark block turns it red on **four**
+  rules — `button[aria-pressed="true"]`, its `:hover`, `button[type="submit"]`
+  and its `:hover` — each printing `2.52:1`, the figure `M49`'s review measured
+  by hand. Verbatim:
+
+      CONTRAST: examples/kiosk/lib/kiosk_web/layouts.ex: dark theme, rule `button[aria-pressed="true"]`
+          text #ffffff on #7aa2f7 (from `button[aria-pressed="true"]`) is 2.52:1, and a reader needs 4.5:1
+          WCAG 2.2 SC 1.4.3. Change one of the two colours, or the token
+          behind it, and run this again: python3 scripts/contrast-check.py
+
+  Four rather than one is the point: the comment was attached to the token and
+  the defect was in every rule that used it.
+
+- **An unreadable value fails rather than being skipped, and that was proved
+  too.** Writing `color: rgba(0, 0, 0, 0.5)` in a rule the gate reads produces
+  `'rgba(0, 0, 0, 0.5)' is not a colour this gate can read` in both themes and
+  exits non-zero. A checker that passed what it could not parse would be trap 8
+  wearing a stylesheet.
+
+- **90 pairs, three style blocks, and the third had no guard at all.**
+  `examples/kiosk/lib/kiosk_web/entrance.ex` writes its colours as literals and
+  its dark theme as a `body` override rather than as tokens, so nothing about it
+  resembles the two layouts. It is read by the same gate because the gate reads
+  `<style>` blocks rather than files it was told about — `M46`'s argument for
+  covering screens that do not exist yet.
+
+- **The model is in the script's header rather than in this file**, and it is
+  the part to argue with: a pair is what a rule states; a rule with a background
+  and no colour inherits the body's; a rule with a colour and no background
+  takes the ground of the nearest earlier rule whose selector **extends** its
+  own, and otherwise every ground the sheet declares — where a ground is a
+  background on a rule that paints no text of its own. Specificity,
+  `!important`, inline styles and anything rendered outside a `<style>` block
+  are not modelled, and each of those is a way a pair can be **missed**, never a
+  way one is checked against the wrong ground in silence.
+
+- **No number joins `scripts/docs-check.py` for the contrast half.** There is no
+  permitted count of unreadable pairs, so it is a prohibition — `M46`'s
+  reasoning, and the same reason it lives in `scripts/examples.sh` rather than
+  in `scripts/docs.sh`. `scripts/contrast-check.py` is likewise not a new entry
+  in `CLAUDE.md`'s command list: it is called by a gate that is already there,
+  as `scripts/docs-check.py` is by `scripts/docs.sh`.
+
+- **Trap 114 records the shape somebody will tidy away.** A dark value on a
+  token named `--on-accent`, inside a dark theme, looks like a mistake and is
+  the fix; the entry says so, gives all three ratios, and points at the gate.
+
+## What the reviews found
+
+**`/code-review` found three, all in `scripts/contrast-check.py`, all fixed
+before the commit.** Two were the same defect class the script exists to
+prevent — a pair checked against a ground it does not sit on, quietly:
+
+  * a dark rule was merged over the **first** occurrence of a selector while the
+    body lookup read the **last**, so a selector written twice in one block
+    could be measured with colours the dark theme never shows. It now merges
+    over every occurrence, which is what a browser does with one cascade;
+  * the ground for a colour-only rule was taken on a textual prefix, so `code`
+    would have handed its background to `codeblock`. A prefix now has to end at
+    a selector boundary — `:`, `[`, `.`, `#`, `>`, `+`, `~` or a space;
+  * `extends/2` indexed one past the end for two equal selectors, and was safe
+    only because its single caller short-circuits first.
+
+None of the three could fire on the three style blocks in the tree today, which
+is exactly why they were worth fixing now: a gate is written for the sheet
+somebody adds next.

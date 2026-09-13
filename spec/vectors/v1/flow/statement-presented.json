@@ -1,0 +1,41 @@
+{
+  "id": "flow/statement-presented",
+  "spec": "flow-v1",
+  "clauses": [
+    "6.2.2"
+  ],
+  "description": "presented is the permitted outcome for a statement, and the traversal accepts it",
+  "kind": "flow",
+  "input": {
+    "definition": {
+      "entry": "a",
+      "types": {
+        "a": "statement"
+      },
+      "nodes": {
+        "a": [
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ]
+      }
+    },
+    "answers": {},
+    "outcomes": {
+      "a": "presented"
+    }
+  },
+  "expect": {
+    "path": [
+      {
+        "question": "a",
+        "edge": 0,
+        "outcome": "presented"
+      }
+    ],
+    "terminal": "done"
+  }
+}

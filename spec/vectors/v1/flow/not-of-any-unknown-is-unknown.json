@@ -1,0 +1,79 @@
+{
+  "id": "flow/not-of-any-unknown-is-unknown",
+  "spec": "flow-v1",
+  "clauses": [
+    "5.1.3",
+    "5.2.1",
+    "5.2.3",
+    "5.5.2"
+  ],
+  "description": "an any of false and unknown is unknown, and not of it stays unknown rather than selecting the edge",
+  "kind": "flow",
+  "input": {
+    "definition": {
+      "entry": "a",
+      "nodes": {
+        "a": [
+          {
+            "guard": null,
+            "target": {
+              "node": "b"
+            }
+          }
+        ],
+        "b": [
+          {
+            "guard": [
+              "not",
+              [
+                "any",
+                [
+                  [
+                    "eq",
+                    "a",
+                    true
+                  ],
+                  [
+                    "eq",
+                    "b",
+                    true
+                  ]
+                ]
+              ]
+            ],
+            "target": {
+              "terminal": "collapsed"
+            }
+          },
+          {
+            "guard": null,
+            "target": {
+              "terminal": "done"
+            }
+          }
+        ]
+      }
+    },
+    "answers": {
+      "a": false
+    },
+    "outcomes": {
+      "b": "skipped"
+    }
+  },
+  "expect": {
+    "path": [
+      {
+        "question": "a",
+        "edge": 0,
+        "outcome": "answered"
+      },
+      {
+        "question": "b",
+        "edge": 1,
+        "outcome": "skipped"
+      }
+    ],
+    "terminal": "done"
+  }
+}

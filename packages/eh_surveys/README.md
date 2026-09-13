@@ -70,7 +70,7 @@ what exists so far.
   cannot invent
 
 The canonical byte encoding and the flow evaluator are both implemented, and
-the whole conformance corpus — 56 canon vectors and 30 flow vectors — runs in
+the whole conformance corpus — 56 canon vectors and 34 flow vectors — runs in
 every `mix test`.
 
 ## Authoring and inspecting a definition

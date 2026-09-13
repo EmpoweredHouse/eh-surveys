@@ -148,16 +148,43 @@ if [ -n "$overwritten" ]; then
   fail=1
 fi
 
-# Two different faults reach here now — a broken layering invariant and a
-# markup hazard — so the summary says what was refused rather than naming the
-# first one and sending a reader after a `path:` dependency that is fine.
+# ---------------------------------------------------------------------------
+# 3. Text a reader cannot read.
+#
+# M49's second review measured white on the dark theme's light-blue accent at
+# 2.52:1 against the 4.5:1 WCAG 2.2 SC 1.4.3 asks for, on a control that had
+# been that way since it was written and under a green suite. The fix is in;
+# what held it until M50 was a comment in two stylesheets carrying numbers
+# nobody computed again.
+#
+# A contrast ratio is arithmetic over two declared colours, so unlike the rest
+# of this class — the browser-shaped defects docs/adr/0016 accepts and M46 and
+# M49 both paid for — it needs no browser, no Node and no headless Chrome. That
+# is the whole reason it is gateable here: the cheap check is the real one.
+#
+# It lives with the static checks rather than with the runs because it is one,
+# and it is here rather than in docs.sh for M46's reason: this is the gate whose
+# subject is the examples, and all three style blocks in the tree are theirs.
+# The script states its model and its limits in its own header; it is one
+# success criterion and not an accessibility audit.
+# ---------------------------------------------------------------------------
+if ! python3 scripts/contrast-check.py; then
+  say "a text pair above is below the contrast a reader needs, or is written in"
+  say "a form scripts/contrast-check.py cannot read. Its header says what it models."
+  fail=1
+fi
+
+# Three different faults reach here now — a broken layering invariant, a markup
+# hazard and text nobody can read — so the summary says what was refused rather
+# than naming the first one and sending a reader after a `path:` dependency that
+# is fine.
 if [ "$fail" -ne 0 ]; then
   say "a static check above refused this tree; not running anything."
   exit 1
 fi
 
 # ---------------------------------------------------------------------------
-# 2. Each example, run the way a reader runs it.
+# 4. Each example, run the way a reader runs it.
 # ---------------------------------------------------------------------------
 for entry in $EXAMPLES; do
   name=${entry%%:*}

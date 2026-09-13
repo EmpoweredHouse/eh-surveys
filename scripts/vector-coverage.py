@@ -45,7 +45,11 @@ NON_TESTABLE = {
     (r"^4\.[12]\.[123]$", "grammar and reference rules exercised by the guard vectors"),
     (r"^4\.3\.[345]$", "comparison semantics per type; partially covered, see gaps"),
     (r"^4\.4\.[23]$", "rationale for excluding arithmetic"),
-    (r"^5\.1\.[13]$", "definition of the three values and a warning about collapsing them"),
+    # §5.1.3 came off this list in `M50`. It read as a warning no fixture
+    # could carry, and that is wrong: §5.5.2 makes an `unknown` guard and a
+    # `false` one do the same thing to a path, but `not` over them does not,
+    # so the collapse the clause warns about is observable as a terminal.
+    (r"^5\.1\.1$", "definition of the three values"),
     (r"^5\.3\.[14]$", "restated by every unknown-guard vector"),
     (r"^5\.5\.[14]$", "restated by every selection vector"),
     (r"^6\.1\.2$", "ordering of outcome and edge evaluation, implied by every path"),

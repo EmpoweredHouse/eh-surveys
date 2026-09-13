@@ -131,8 +131,8 @@ any table. (`spec/canon-v1.md` §6.5.1)
 formatting and whitespace all change a digest without changing the content,
 which makes "hash the JSON" a defect that surfaces years after it ships.
 `spec/canon-v1.md` defines one canonical encoding in 111 numbered clauses, and
-`spec/vectors/` is a corpus of 86 immutable vectors that any implementation can run
-to prove it conforms. **Both halves pass** — 56 canon vectors and 30 flow ones —
+`spec/vectors/` is a corpus of 90 immutable vectors that any implementation can run
+to prove it conforms. **Both halves pass** — 56 canon vectors and 34 flow ones —
 and both run in every `mix test`, with CI asserting each half separately so that
 one of them silently ceasing to run is a red build. A corpus nobody runs is a
 corpus that agrees with everything.
@@ -370,7 +370,7 @@ proves otherwise.
 
 ## What exists today
 
-- `spec/canon-v1.md`, `spec/flow-v1.md` and the 86-vector corpus — written,
+- `spec/canon-v1.md`, `spec/flow-v1.md` and the 90-vector corpus — written,
   frozen, and green in CI, both halves
 - `EhSurveys.Assurance` — the five levels, their ordering, what each costs
 - `EhSurveys.Definition` — drafts and frozen published versions, the
@@ -393,7 +393,7 @@ proves otherwise.
 - `EhSurveys.Erasure` — tombstones, and the statutory refusal that answers the
   retention-versus-erasure conflict in writing
 - `EhSurveys.Flow` — the graph, the guard language and the three-valued
-  evaluator satisfying all 30 flow vectors: ordered edges with a mandatory
+  evaluator satisfying all 34 flow vectors: ordered edges with a mandatory
   default, `unknown` that never collapses to `false`, and a path that keeps
   absent, skipped and refused three distinct facts
 - `EhSurveys.Question`, `EhSurveys.Gate`, `EhSurveys.Outcome`,

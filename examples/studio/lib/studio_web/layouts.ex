@@ -34,7 +34,10 @@ defmodule StudioWeb.Layouts do
               /* The dark theme's accent is a **light** blue, so white on it is
                  2.52:1 — below the 4.5:1 a reader needs. The page's own dark
                  ground gives 7.19:1 on the same fill. Measured rather than
-                 eyeballed; the light theme keeps white, which is 5.87:1. */
+                 eyeballed; the light theme keeps white, which is 5.87:1.
+                 Computed rather than remembered since M50: every text pair in
+                 this block goes through scripts/contrast-check.py, which
+                 scripts/examples.sh runs. */
               --on-accent: #14161a;
               --warn: #d9a441; --bad: #f2857c;
             }

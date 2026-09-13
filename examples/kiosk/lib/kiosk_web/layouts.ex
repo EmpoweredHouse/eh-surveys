@@ -71,7 +71,11 @@ defmodule KioskWeb.Layouts do
               /* The dark theme's accent is a **light** blue, so white on it is
                  2.52:1 — below the 4.5:1 a reader needs, and this screen is
                  read at arm's length on a tablet. The page's own dark ground on
-                 that fill is 7.19:1; the light theme keeps white, at 5.87:1. */
+                 that fill is 7.19:1; the light theme keeps white, at 5.87:1.
+                 M50 stopped these three numbers being a memory: every text pair
+                 in this block is computed by scripts/contrast-check.py, which
+                 scripts/examples.sh runs. Restoring #ffffff here turns it red
+                 on four rules. */
               --on-accent: #14161a;
               --bad: #f2857c;
             }
