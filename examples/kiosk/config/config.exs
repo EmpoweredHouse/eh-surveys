@@ -13,10 +13,11 @@ config :kiosk, KioskWeb.Endpoint,
   # Origin header against `url:` **as a string** and `localhost` is what people
   # type. A page served here renders perfectly and never becomes live otherwise:
   # the socket is refused, the browser shows a bare WebSocket error, and the
-  # only explanation is a line in this server's log. Trap 111 described that for
-  # a year and was walked into twice in one afternoon by somebody who had just
-  # read it, which is why this is a line of configuration rather than a third
-  # paragraph.
+  # only explanation is a line in this server's log. Trap 111 has described that
+  # since 2026-09-11 and it was walked into twice in one afternoon anyway — once
+  # after the entry had been read aloud while the first occurrence was being
+  # diagnosed. Two days of documentation losing twice is why this is a line of
+  # configuration rather than a third paragraph.
   #
   # It widens what is *accepted*, never what listens: `config/runtime.exs` binds
   # `{127, 0, 0, 1}`, so both spellings name the same loopback interface and
