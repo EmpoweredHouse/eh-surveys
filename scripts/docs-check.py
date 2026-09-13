@@ -108,6 +108,11 @@ CLAIMS = {
     # the tree. It catches the entry appended without touching the sentence
     # that counts them, and proves nothing about the code.
     "traps": [r"has {} traps"],
+    # What this one counts is diagrams nobody renders. `docs/adr/0041` decided
+    # not to gate that, so the count exists to keep the sentence **admitting**
+    # it from going stale: a sixth diagram added without touching the admission
+    # would leave `README.md` saying five are unchecked while six are.
+    "mermaid diagrams": [r"{} diagrams in this file"],
 }
 
 
@@ -187,6 +192,8 @@ def counted() -> dict[str, int]:
 
     traps = (ROOT / "docs/traps.md").read_text()
 
+    readme = (ROOT / "README.md").read_text()
+
     # `config.ex`, `loader.ex` and `option.ex` are the protocol's plumbing
     # rather than types a definition may declare.
     plumbing = {"config.ex", "loader.ex", "option.ex"}
@@ -224,6 +231,7 @@ def counted() -> dict[str, int]:
             else 0
         ),
         "traps": len(re.findall(r"^\*\*(\d+)\. ", traps, re.M)),
+        "mermaid diagrams": readme.count("```mermaid"),
     }
 
 

@@ -55,3 +55,4 @@ headers, and `--check` fails when it is stale. Edit a record, not this file.
 | [0038](0038-going-back-is-a-view-and-not-a-position.md) | Going back is a view, and the draft does not move | 2026-09-11 | accepted | Records the read `M41` adds and the position setter it rejects · Concerns `M41`, and `M37` for where it was found |
 | [0039](0039-the-top-rung-is-refused-rather-than-warned-about.md) | The top rung is refused at publication, not warned about | 2026-09-12 | accepted | Narrows `docs/design.md` §6 · Concerns `M45`, and `M44` for the demonstration that found it |
 | [0040](0040-a-form-may-demand-a-subject-or-refuse-one.md) | A form may demand a subject, or refuse one, and the check is presence | 2026-09-13 | accepted | Extends `docs/design.md` §3 · Concerns `M42` |
+| [0041](0041-the-diagrams-are-not-rendered-in-ci.md) | The diagrams are not rendered in CI, and the README says so | 2026-09-13 | accepted | Concerns `M46` |

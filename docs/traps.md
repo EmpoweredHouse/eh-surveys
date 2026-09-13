@@ -1,7 +1,7 @@
 # Traps
 
 Things that have already cost somebody a day in this repository. This file
-has 111 traps. Not rules — `CLAUDE.md` has those — and not decisions — `docs/adr/`
+has 112 traps. Not rules — `CLAUDE.md` has those — and not decisions — `docs/adr/`
 has those. Each entry is a place where the obvious thing is wrong and the
 wrongness is quiet: a function that returns something other than its name
 suggests, a gate that passes because it stopped looking, a library that raises
@@ -447,6 +447,14 @@ unusable. `examples/kiosk` shipped this from `M31` until `M43` — every
 `docs/adr/0016` costs and accepts. The guard that is possible is a test
 asserting the **markup**, and `test/fill_live_test.exs` has one.
 
+`M46` added the other half, because that test covers one example and one
+rendered screen while the hazard covers every screen either example grows:
+**`scripts/examples.sh` refuses the attribute across the whole tree.** It is a
+prohibition rather than a count — there is no permitted number — and it greps
+for `phx-value-value=` with the `=`, so the paragraphs documenting the trap do
+not trip it. A caller who believes they need it on an element the browser
+leaves alone argues that in an ADR.
+
 **111. A LiveView served on `127.0.0.1` refuses a socket opened from
 `localhost`.** Same host, different origin: `check_origin` compares the string,
 so a page that renders perfectly never becomes live, clicks do nothing, and the
@@ -455,6 +463,15 @@ server log — nothing in the browser but a bare WebSocket error. Both example
 endpoints bind `127.0.0.1` and both READMEs say to open `127.0.0.1`; typing
 `localhost` is the natural thing to do anyway. Check the address before
 debugging the page.
+
+**112. `lsof -ti :4041 :4042` clears 4041 and silently leaves 4042.** Only the
+first argument is read as a port; the second is read as a **filename**, so lsof
+prints `status error on :4042: No such file or directory` on stderr, exits
+successfully, and the `xargs kill` that follows kills nothing on it. The next
+`examples.sh` run then dies in the studio endpoint with `:eaddrinuse` and looks
+like a port nothing is holding, because checking it with the same command
+reports it free. Use one invocation per port: `lsof -ti tcp:4041` and
+`lsof -ti tcp:4042`.
 
 ## The guides
 

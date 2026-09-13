@@ -106,6 +106,43 @@ for mixfile in examples/*/mix.exs; do
   fi
 done
 
+# ---------------------------------------------------------------------------
+# 2. The one markup hazard a test cannot reproduce.
+#
+# `phx-value-value` is overwritten by the browser. LiveView's `extractMeta`
+# collects every `phx-value-*` attribute and then assigns `meta.value =
+# el.value` for any non-form element whose `value` property is defined — which
+# is most of them, not only `<button>` — so the browser sends `""` where the
+# markup plainly says otherwise. `Phoenix.LiveViewTest` does **not** reproduce
+# it: `render_click/1` reads the attributes and sends what they say, so the
+# test clicking that exact element passes while the screen is unusable.
+# `examples/kiosk` shipped exactly this from M31 until M43: every boolean,
+# consent and select_one question unanswerable in a browser, under 28 green
+# tests. Trap 110.
+#
+# So it is refused statically, across the whole tree. A prohibition rather
+# than a count, for the reason CLAUDE.md gives docs.sh: there is no permitted
+# number of these. Whole-tree rather than examples-only because no part of this
+# repository has a reason to write it, and a rule with a carve-out is a rule
+# somebody finds the edge of — a caller who believes they need it on an element
+# the browser leaves alone argues that in an ADR.
+#
+# `--others --exclude-standard` for the reason the namespace grep above gives:
+# the moment this exists to catch is while somebody is still writing the file.
+# The `=` is what makes the pattern the attribute rather than the prose, so the
+# comments that document the trap — six of them, this one included — do not
+# trip it.
+overwritten=$(git ls-files -z --cached --others --exclude-standard \
+  '*.ex' '*.exs' '*.heex' 2>/dev/null |
+  xargs -0 grep -n 'phx-value-value=' 2>/dev/null) || true
+if [ -n "$overwritten" ]; then
+  say "phx-value-value is overwritten with \"\" by the browser, and Phoenix.LiveViewTest"
+  say "does not reproduce it — the test passes and the screen does not work."
+  say "Put the value in the element's own value attribute. See docs/traps.md, trap 110."
+  printf '%s\n' "$overwritten"
+  fail=1
+fi
+
 if [ "$fail" -ne 0 ]; then
   say "the layering invariant is broken; not running anything."
   exit 1
