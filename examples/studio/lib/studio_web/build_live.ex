@@ -173,13 +173,20 @@ defmodule StudioWeb.BuildLive do
           close once a draft is posted.
         </p>
 
+        <%!-- `aria-pressed` says which level is chosen and `disabled` says the
+        choice is closed, which used to be one attribute doing both: the
+        selected button was disabled, so "this is your choice" and "you may not
+        change it" looked identical. One of these is pressed at all times —
+        there is no unchosen level — so pressing the pressed one does nothing,
+        which is what a one-of group means. --%>
         <p class="actions">
           <button
             :for={{level, _profile} <- Studio.Catalogue.levels()}
             type="button"
+            aria-pressed={to_string(level == @assurance)}
             phx-click="level"
             phx-value-level={level}
-            disabled={level == @assurance or not is_nil(@posted)}
+            disabled={not is_nil(@posted)}
           >
             {level}
           </button>

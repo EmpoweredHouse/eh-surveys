@@ -66,6 +66,24 @@ defmodule StudioWeb.BuildLiveTest do
     assert html() =~ "This is the level <strong>step 2</strong> posts the definition at"
   end
 
+  # `M47`'s read of this page recorded that the selected level was shown by
+  # **disabling** its button, while the same attribute also meant "the choice is
+  # closed because a draft is posted" — two meanings on one signal, and a
+  # disabled control conventionally reads as unavailable rather than chosen.
+  # `M49` split them.
+  test "the chosen level is pressed, not disabled" do
+    page = html()
+
+    assert page =~ ~s(aria-pressed="true" phx-click="level" phx-value-level="signed")
+
+    for level <- ~w(plain sealed timestamped qualified) do
+      assert page =~ ~s(aria-pressed="false" phx-click="level" phx-value-level=\"#{level}\")
+    end
+
+    # Nothing is posted in this state, so nothing is locked.
+    refute page =~ ~r{<button[^>]*phx-click="level"[^>]*disabled}
+  end
+
   # Trap 113. This page has no form today, so none of its buttons can submit
   # one — but `decline/1` in `fill_live.ex` had no form around it either, until
   # somebody wrapped that page in one and every click began submitting it. A
