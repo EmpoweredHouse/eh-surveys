@@ -75,6 +75,15 @@ defmodule StudioWeb.Layouts do
             padding: 0.45rem 0.9rem; margin: 0.15rem 0.35rem 0.15rem 0;
           }
           button:hover { border-color: var(--accent); color: var(--accent); }
+          /* A decline the page is holding, not yet submitted. It reads as
+             chosen rather than as disabled, because it is still a live control:
+             pressing it again releases it. */
+          button[aria-pressed="true"] {
+            background: var(--accent);
+            border-color: var(--accent);
+            color: #fff;
+          }
+          button[aria-pressed="true"]:hover { color: #fff; filter: brightness(1.08); }
           button[type="submit"] { background: var(--accent); border-color: var(--accent); color: #fff; }
           button[type="submit"]:hover { filter: brightness(1.08); color: #fff; }
 

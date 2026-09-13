@@ -41,6 +41,51 @@ defmodule KioskWeb.FillLiveTest do
     refute html =~ ">Yes<"
   end
 
+  describe "going back" do
+    # `M41` made this possible and only `examples/studio` used it. This medium
+    # draws **one** question — the next one the graph has not recorded — and
+    # that filter is why it had no Back button: going back lands on a question
+    # that *is* recorded, so rejecting it drew an empty screen.
+
+    test "there is no way back from the first question, because there is nowhere to go", ctx do
+      {:ok, _live, html} = live(ctx.conn, "/devices/#{ctx.device}")
+
+      refute html =~ ~s(phx-click="back")
+    end
+
+    test "it draws the earlier question, and the fill does not move", ctx do
+      {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
+
+      second = live |> element(~s(button[phx-click="outcome"])) |> render_click()
+      assert second =~ "Have you had the chance to ask questions?"
+      assert second =~ ~s(phx-click="back")
+
+      {:ok, before} = Kiosk.Session.descriptor(ctx.device)
+
+      back = live |> element(~s(button[phx-click="back"])) |> render_click()
+
+      # The earlier question is drawn even though the path has recorded it —
+      # which is the whole of what `M49` changed here.
+      assert back =~ "Please read the information leaflet before you continue."
+
+      # And nothing moved: `docs/adr/0038` makes going back a read.
+      {:ok, unchanged} = Kiosk.Session.descriptor(ctx.device)
+      assert length(unchanged.path) == length(before.path)
+      assert Enum.map(unchanged.questions, & &1.key) == Enum.map(before.questions, & &1.key)
+    end
+
+    test "answering from the earlier view returns to where the graph asks", ctx do
+      {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
+
+      live |> element(~s(button[phx-click="outcome"])) |> render_click()
+      live |> element(~s(button[phx-click="back"])) |> render_click()
+
+      forward = live |> element(~s(button[phx-click="outcome"])) |> render_click()
+
+      assert forward =~ "Have you had the chance to ask questions?"
+    end
+  end
+
   test "a blocking question offers no way to decline, because the gate says so", ctx do
     {:ok, live, _html} = live(ctx.conn, "/devices/#{ctx.device}")
 

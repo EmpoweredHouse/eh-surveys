@@ -103,6 +103,27 @@ defmodule KioskWeb.FillLive do
     end
   end
 
+  # Back is a **read**: `EhSurveys.Fill.page_at/3` recomputes which question to
+  # draw and writes nothing, so the fill stays where it was (`docs/adr/0038`).
+  # It asks the session, the way every other call on this screen does, because
+  # the session owns this device's draft id and its options — and `descriptor/1`
+  # is a read that goes through it too.
+  def handle_event("back", _params, socket) do
+    case previous(socket.assigns.descriptor) do
+      nil ->
+        {:noreply, socket}
+
+      key ->
+        case Kiosk.Session.page_at(socket.assigns.device_ref, key) do
+          {:ok, descriptor} ->
+            {:noreply, assign(socket, descriptor: descriptor, viewing: key, errors: %{})}
+
+          {:error, reason} ->
+            {:noreply, assign(socket, errors: %{"_" => [{inspect(reason), []}]})}
+        end
+    end
+  end
+
   def handle_event("complete", _params, socket) do
     case Kiosk.Session.complete(socket.assigns.device_ref, "subject") do
       {:ok, record} -> {:noreply, assign(socket, done: EhSurveys.Submission.digest(record))}
@@ -152,12 +173,18 @@ defmodule KioskWeb.FillLive do
       </section>
 
       <.field
-        :for={field <- asking(@descriptor)}
+        :for={field <- asking(@descriptor, @viewing)}
         field={field}
         errors={Map.get(@errors, field.key, [])}
       />
 
-      <button :if={Descriptor.permits?(@descriptor, %{action: :complete})} phx-click="complete">
+      <button :if={previous(@descriptor)} type="button" phx-click="back">Back</button>
+
+      <button
+        :if={Descriptor.permits?(@descriptor, %{action: :complete})}
+        type="button"
+        phx-click="complete"
+      >
         Submit
       </button>
     </main>
@@ -281,12 +308,27 @@ defmodule KioskWeb.FillLive do
 
   defp error([{_key, message_and_opts} | _rest]), do: message_and_opts
 
-  defp asking(descriptor) do
+  # This medium draws **one** question: the next one the graph has not recorded.
+  # That filter is why it had no Back button until `M49` — going back lands on
+  # a question that *is* recorded, and rejecting it drew an empty screen.
+  #
+  # So when the respondent is looking at an earlier question, `viewing` names
+  # it and it is drawn whatever the path says. Answering it clears `viewing`
+  # through `moved/2`, and the graph reroutes from there — `flow-v1` §6.4.1 is
+  # what keeps the later answers while it does.
+  defp asking(descriptor, nil) do
     recorded = MapSet.new(descriptor.path, & &1.question)
     Enum.reject(descriptor.questions, &MapSet.member?(recorded, &1.key))
   end
 
-  defp moved(socket, {:ok, descriptor}), do: assign(socket, descriptor: descriptor, errors: %{})
+  defp asking(descriptor, viewing) do
+    Enum.filter(descriptor.questions, &(&1.key == viewing))
+  end
+
+  # A move clears `viewing`: the respondent answered the question they had gone
+  # back to, so the screen returns to wherever the graph now asks.
+  defp moved(socket, {:ok, descriptor}),
+    do: assign(socket, descriptor: descriptor, errors: %{}, viewing: nil)
 
   defp moved(socket, {:reprompt, errors, descriptor}) do
     assign(socket, descriptor: descriptor, errors: Descriptor.keyed(errors))
@@ -294,6 +336,23 @@ defmodule KioskWeb.FillLive do
 
   defp moved(socket, {:error, reason}),
     do: assign(socket, errors: %{"_" => [{inspect(reason), []}]})
+
+  # The question to go back to: the last step recorded before the one on the
+  # screen. This medium shows one question at a time, so "the page" is that
+  # question and nothing else.
+  defp previous(nil), do: nil
+
+  defp previous(descriptor) do
+    on_screen = MapSet.new(descriptor.questions, & &1.key)
+
+    descriptor.path
+    |> Enum.take_while(&(not MapSet.member?(on_screen, &1.question)))
+    |> List.last()
+    |> then(fn
+      nil -> nil
+      step -> step.question
+    end)
+  end
 
   defp drawn(socket, device_ref) do
     {:ok, descriptor} = Kiosk.Session.descriptor(device_ref)
@@ -303,6 +362,7 @@ defmodule KioskWeb.FillLive do
       descriptor: descriptor,
       errors: %{},
       done: nil,
+      viewing: nil,
       unavailable: nil
     )
   end

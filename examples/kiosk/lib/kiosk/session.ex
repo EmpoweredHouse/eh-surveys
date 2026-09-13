@@ -90,6 +90,20 @@ defmodule Kiosk.Session do
   @spec descriptor(String.t()) :: {:ok, Descriptor.t()} | {:error, term()}
   def descriptor(device_ref), do: call(device_ref, :descriptor)
 
+  @doc """
+  The descriptor for a question already on the path, so a screen can draw an
+  earlier one.
+
+  A **read**: `EhSurveys.Fill.page_at/3` recomputes which question to draw and
+  writes nothing, so the fill stays exactly where the session left it
+  (`docs/adr/0038`). It goes through the session for the reason `descriptor/1`
+  does — the session owns this device's options and its draft id, and a screen
+  holding its own copy of either could draw one fill while the session held
+  another after a re-attach.
+  """
+  @spec page_at(String.t(), String.t()) :: {:ok, Descriptor.t()} | {:error, term()}
+  def page_at(device_ref, key), do: call(device_ref, {:page_at, key})
+
   @doc "Records an answer, or asks again."
   @spec answer(String.t(), String.t(), term()) ::
           {:ok, Descriptor.t()} | {:reprompt, [term()], Descriptor.t()} | {:error, term()}
@@ -142,6 +156,12 @@ defmodule Kiosk.Session do
   @impl GenServer
   def handle_call(:descriptor, _from, state) do
     answered(state, Fill.descriptor(state.draft_id, opts(state)))
+  end
+
+  # A read, so the reply carries the earlier page and `state` is untouched —
+  # `answered/2` is for the calls that move the fill.
+  def handle_call({:page_at, key}, _from, state) do
+    {:reply, Fill.page_at(state.draft_id, key, opts(state)), state, state.idle}
   end
 
   def handle_call(:draft_id, _from, state), do: {:reply, {:ok, state.draft_id}, state, state.idle}
