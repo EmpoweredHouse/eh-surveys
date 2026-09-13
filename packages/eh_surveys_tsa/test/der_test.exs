@@ -85,12 +85,12 @@ defmodule EhSurveys.Tsa.DerTest do
       refuse!(<<0x04, 0x01, ?a, 0x04>>, "trailing bytes")
     end
 
-    test "expect! asserts and says which tag it wanted" do
+    test "assert_tag! asserts and says which tag it wanted" do
       value = Der.read_only!(<<0x04, 0x01, ?a>>)
 
-      assert Der.expect!(value, 0x04, "OCTET STRING") == :ok
+      assert Der.assert_tag!(value, 0x04, "OCTET STRING") == :ok
 
-      error = assert_raise Der.Error, fn -> Der.expect!(value, 0x30, "SEQUENCE") end
+      error = assert_raise Der.Error, fn -> Der.assert_tag!(value, 0x30, "SEQUENCE") end
       assert error.message == "SEQUENCE: expected tag 0x30, found 0x4"
     end
   end

@@ -663,6 +663,34 @@ defmodule EhSurveys.Web.RouterTest do
       assert [%{"field" => "reason"}] = body["errors"]
     end
 
+    test "a body another plug has already read is 400, and says so", %{mount: mount} do
+      # The Phoenix shape, written out: parsers above the router, which is
+      # where a generated endpoint puts them. The body is gone by the time the
+      # router reads it, and the answer used to be a 422 listing every required
+      # member of a request that carried all of them — `docs/traps.md` 107.
+      conn =
+        Plug.Test.conn(:post, "/definitions", Jason.encode!(definition_body()))
+        |> Plug.Conn.put_req_header("content-type", "application/json")
+        |> Plug.Conn.put_req_header("x-actor", "author")
+        |> Plug.Parsers.call(Plug.Parsers.init(parsers: [:json], json_decoder: Jason))
+        |> Router.call(Router.init(mount))
+
+      assert conn.status == 400
+      assert Jason.decode!(conn.resp_body) == %{"error" => "body_already_read"}
+    end
+
+    test "a request with no body at all is still a request with no body", %{mount: mount} do
+      # The other side of it: `body_params` is fetched and empty because there
+      # was nothing to parse, and that is not a body somebody else has read.
+      conn =
+        Plug.Test.conn(:post, "/definitions", "")
+        |> Plug.Conn.put_req_header("x-actor", "author")
+        |> Plug.Parsers.call(Plug.Parsers.init(parsers: [:json], json_decoder: Jason))
+        |> Router.call(Router.init(mount))
+
+      assert conn.status == 422
+    end
+
     test "a body larger than the limit is 413", %{mount: mount} do
       huge = Jason.encode!(%{"slug" => String.duplicate("a", 1_100_000)})
 
@@ -682,71 +710,12 @@ defmodule EhSurveys.Web.RouterTest do
     defmodule Confused do
       @moduledoc false
       @behaviour EhSurveys.Store
+      use EhSurveys.MemoryStore.Delegating
 
       # `EhSurveys.Store.outcome?/1` exists because a host store will one day
       # answer with something outside the four.
       @impl EhSurveys.Store
       def fetch_published_definition(_slug, _opts), do: {:error, :timeout}
-
-      @impl EhSurveys.Store
-      def put_definition(definition, opts), do: MemoryStore.put_definition(definition, opts)
-
-      @impl EhSurveys.Store
-      def fetch_definition(slug, version, opts),
-        do: MemoryStore.fetch_definition(slug, version, opts)
-
-      @impl EhSurveys.Store
-      def publish_definition(slug, version, opts),
-        do: MemoryStore.publish_definition(slug, version, opts)
-
-      @impl EhSurveys.Store
-      def delete_definition(slug, version, opts),
-        do: MemoryStore.delete_definition(slug, version, opts)
-
-      @impl EhSurveys.Store
-      def put_submission(record, opts), do: MemoryStore.put_submission(record, opts)
-
-      @impl EhSurveys.Store
-      def fetch_submission(id, opts), do: MemoryStore.fetch_submission(id, opts)
-
-      @impl EhSurveys.Store
-      def fetch_successor(id, opts), do: MemoryStore.fetch_successor(id, opts)
-
-      @impl EhSurveys.Store
-      def withdraw_submission(id, opts), do: MemoryStore.withdraw_submission(id, opts)
-
-      @impl EhSurveys.Store
-      def erase_submission(id, tombstone, opts),
-        do: MemoryStore.erase_submission(id, tombstone, opts)
-
-      @impl EhSurveys.Store
-      def fetch_tombstone(id, opts), do: MemoryStore.fetch_tombstone(id, opts)
-
-      @impl EhSurveys.Store
-      def put_timestamp(timestamp, opts), do: MemoryStore.put_timestamp(timestamp, opts)
-
-      @impl EhSurveys.Store
-      def list_timestamps(id, opts), do: MemoryStore.list_timestamps(id, opts)
-
-      @impl EhSurveys.Store
-      def list_unstamped(after_id, limit, opts),
-        do: MemoryStore.list_unstamped(after_id, limit, opts)
-
-      @impl EhSurveys.Store
-      def list_seals(after_id, limit, opts), do: MemoryStore.list_seals(after_id, limit, opts)
-
-      @impl EhSurveys.Store
-      def list_references(kind, after_ref, limit, opts),
-        do: MemoryStore.list_references(kind, after_ref, limit, opts)
-
-      @impl EhSurveys.Store
-      def list_submissions(filters, opts), do: MemoryStore.list_submissions(filters, opts)
-
-      @impl EhSurveys.Store
-      def list_answers(filters, opts), do: MemoryStore.list_answers(filters, opts)
-
-      @impl EhSurveys.Store
-      def tally(filters, opts), do: MemoryStore.tally(filters, opts)
     end
 
     test "raises where it happened, so the host's endpoint answers 500 and its tracker sees why",

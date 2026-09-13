@@ -160,7 +160,7 @@ defmodule EhSurveys.Tsa.Token do
   def parse_response(der) when is_binary(der) do
     Der.reading(fn ->
       response = Der.read_only!(der)
-      Der.expect!(response, Der.sequence_tag(), "TimeStampResp")
+      Der.assert_tag!(response, Der.sequence_tag(), "TimeStampResp")
 
       case Der.children!(response) do
         [status | rest] ->
@@ -193,7 +193,7 @@ defmodule EhSurveys.Tsa.Token do
   def parse_any(der) when is_binary(der) do
     Der.reading(fn ->
       outer = Der.read_only!(der)
-      Der.expect!(outer, Der.sequence_tag(), "TimeStampResp or ContentInfo")
+      Der.assert_tag!(outer, Der.sequence_tag(), "TimeStampResp or ContentInfo")
 
       case Der.children!(outer) do
         [%Der{tag: 0x06} | _rest] -> parse(der)
@@ -215,7 +215,7 @@ defmodule EhSurveys.Tsa.Token do
     do: Map.get(attributes, oid, [])
 
   defp check_status(status) do
-    Der.expect!(status, Der.sequence_tag(), "PKIStatusInfo")
+    Der.assert_tag!(status, Der.sequence_tag(), "PKIStatusInfo")
 
     case Der.children!(status) do
       [value | rest] ->
@@ -252,7 +252,7 @@ defmodule EhSurveys.Tsa.Token do
 
   defp parse!(der) do
     content_info = Der.read_only!(der)
-    Der.expect!(content_info, Der.sequence_tag(), "ContentInfo")
+    Der.assert_tag!(content_info, Der.sequence_tag(), "ContentInfo")
 
     [content_type, wrapper] = Der.children!(content_info)
 
@@ -261,9 +261,9 @@ defmodule EhSurveys.Tsa.Token do
         message: "ContentInfo is #{Der.oid!(content_type)}, not id-signedData"
     end
 
-    Der.expect!(wrapper, Der.context_tag(0), "ContentInfo content")
+    Der.assert_tag!(wrapper, Der.context_tag(0), "ContentInfo content")
     signed_data = Der.read_only!(wrapper.contents)
-    Der.expect!(signed_data, Der.sequence_tag(), "SignedData")
+    Der.assert_tag!(signed_data, Der.sequence_tag(), "SignedData")
 
     [_version, _digest_algorithms, encap | tail] = Der.children!(signed_data)
 
@@ -306,7 +306,7 @@ defmodule EhSurveys.Tsa.Token do
   end
 
   defp encapsulated!(encap) do
-    Der.expect!(encap, Der.sequence_tag(), "EncapsulatedContentInfo")
+    Der.assert_tag!(encap, Der.sequence_tag(), "EncapsulatedContentInfo")
 
     case Der.children!(encap) do
       [type, wrapper] ->
@@ -315,7 +315,7 @@ defmodule EhSurveys.Tsa.Token do
             message: "encapsulated content is #{Der.oid!(type)}, not id-ct-TSTInfo"
         end
 
-        Der.expect!(wrapper, Der.context_tag(0), "eContent")
+        Der.assert_tag!(wrapper, Der.context_tag(0), "eContent")
         wrapper.contents |> Der.read_only!() |> Der.octet_string!()
 
       [type] ->
@@ -326,7 +326,7 @@ defmodule EhSurveys.Tsa.Token do
 
   defp tst_info!(der) do
     info = Der.read_only!(der)
-    Der.expect!(info, Der.sequence_tag(), "TSTInfo")
+    Der.assert_tag!(info, Der.sequence_tag(), "TSTInfo")
 
     [version, policy, imprint, serial, gen_time | optional] = Der.children!(info)
 
@@ -356,9 +356,9 @@ defmodule EhSurveys.Tsa.Token do
   """
   @spec message_imprint!(Der.t()) :: {String.t(), binary()}
   def message_imprint!(imprint) do
-    Der.expect!(imprint, Der.sequence_tag(), "MessageImprint")
+    Der.assert_tag!(imprint, Der.sequence_tag(), "MessageImprint")
     [algorithm, hashed] = Der.children!(imprint)
-    Der.expect!(algorithm, Der.sequence_tag(), "AlgorithmIdentifier")
+    Der.assert_tag!(algorithm, Der.sequence_tag(), "AlgorithmIdentifier")
     [oid | _parameters] = Der.children!(algorithm)
 
     {Der.oid!(oid), Der.octet_string!(hashed)}
@@ -419,7 +419,7 @@ defmodule EhSurveys.Tsa.Token do
   end
 
   defp signer_info!([signer]) do
-    Der.expect!(signer, Der.sequence_tag(), "SignerInfo")
+    Der.assert_tag!(signer, Der.sequence_tag(), "SignerInfo")
     [version, sid, digest_algorithm | tail] = Der.children!(signer)
 
     {signed_attrs, tail} =
@@ -460,7 +460,7 @@ defmodule EhSurveys.Tsa.Token do
   end
 
   defp algorithm_oid!(algorithm, what) do
-    Der.expect!(algorithm, Der.sequence_tag(), what)
+    Der.assert_tag!(algorithm, Der.sequence_tag(), what)
     [oid | _] = Der.children!(algorithm)
     Der.oid!(oid)
   end
@@ -471,9 +471,9 @@ defmodule EhSurveys.Tsa.Token do
     attrs
     |> Der.children!()
     |> Enum.reduce(%{}, fn attribute, acc ->
-      Der.expect!(attribute, Der.sequence_tag(), "Attribute")
+      Der.assert_tag!(attribute, Der.sequence_tag(), "Attribute")
       [oid, values] = Der.children!(attribute)
-      Der.expect!(values, Der.set_tag(), "AttributeValue")
+      Der.assert_tag!(values, Der.set_tag(), "AttributeValue")
 
       Map.update(acc, Der.oid!(oid), Der.children!(values), &(&1 ++ Der.children!(values)))
     end)

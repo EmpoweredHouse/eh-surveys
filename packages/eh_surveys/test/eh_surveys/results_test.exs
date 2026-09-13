@@ -68,75 +68,13 @@ defmodule EhSurveys.ResultsTest do
   defmodule Halting do
     @moduledoc false
     @behaviour EhSurveys.Store
+    use EhSurveys.MemoryStore.Delegating
 
     # Answers the first page and refuses the second, which is the only failure
     # a stream can meet after authorisation and the filters are settled.
     @impl EhSurveys.Store
-    def list_submissions(%{after: nil} = filters, opts),
-      do: MemoryStore.list_submissions(filters, opts)
-
+    def list_submissions(%{after: nil} = filters, opts), do: super(filters, opts)
     def list_submissions(_filters, _opts), do: {:error, {:conflict, :stale}}
-
-    @impl EhSurveys.Store
-    def list_answers(filters, opts), do: MemoryStore.list_answers(filters, opts)
-
-    @impl EhSurveys.Store
-    def tally(filters, opts), do: MemoryStore.tally(filters, opts)
-
-    @impl EhSurveys.Store
-    def put_definition(definition, opts), do: MemoryStore.put_definition(definition, opts)
-
-    @impl EhSurveys.Store
-    def fetch_definition(slug, version, opts),
-      do: MemoryStore.fetch_definition(slug, version, opts)
-
-    @impl EhSurveys.Store
-    def fetch_published_definition(slug, opts),
-      do: MemoryStore.fetch_published_definition(slug, opts)
-
-    @impl EhSurveys.Store
-    def publish_definition(slug, version, opts),
-      do: MemoryStore.publish_definition(slug, version, opts)
-
-    @impl EhSurveys.Store
-    def delete_definition(slug, version, opts),
-      do: MemoryStore.delete_definition(slug, version, opts)
-
-    @impl EhSurveys.Store
-    def put_submission(record, opts), do: MemoryStore.put_submission(record, opts)
-
-    @impl EhSurveys.Store
-    def fetch_submission(id, opts), do: MemoryStore.fetch_submission(id, opts)
-
-    @impl EhSurveys.Store
-    def fetch_successor(id, opts), do: MemoryStore.fetch_successor(id, opts)
-
-    @impl EhSurveys.Store
-    def withdraw_submission(id, opts), do: MemoryStore.withdraw_submission(id, opts)
-
-    @impl EhSurveys.Store
-    def erase_submission(id, tombstone, opts),
-      do: MemoryStore.erase_submission(id, tombstone, opts)
-
-    @impl EhSurveys.Store
-    def fetch_tombstone(id, opts), do: MemoryStore.fetch_tombstone(id, opts)
-
-    @impl EhSurveys.Store
-    def put_timestamp(timestamp, opts), do: MemoryStore.put_timestamp(timestamp, opts)
-
-    @impl EhSurveys.Store
-    def list_timestamps(id, opts), do: MemoryStore.list_timestamps(id, opts)
-
-    @impl EhSurveys.Store
-    def list_unstamped(after_id, limit, opts),
-      do: MemoryStore.list_unstamped(after_id, limit, opts)
-
-    @impl EhSurveys.Store
-    def list_seals(after_id, limit, opts), do: MemoryStore.list_seals(after_id, limit, opts)
-
-    @impl EhSurveys.Store
-    def list_references(kind, after_ref, limit, opts),
-      do: MemoryStore.list_references(kind, after_ref, limit, opts)
   end
 
   defmodule Confused do

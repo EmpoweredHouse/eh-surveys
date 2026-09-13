@@ -180,10 +180,14 @@ defmodule EhSurveys.Tsa.Der do
   none of them wants it back: a reader that returned the value would leave
   fifteen call sites discarding one, and a discarded return is the shape a
   mistake hides in.
+
+  The name says which of the two it is. It was `expect!` and read as a reader,
+  so a caller could write `value = expect!(tlv, tag, what)` and bind `:ok`
+  without anything complaining — `docs/traps.md` 85 is what that cost.
   """
-  @spec expect!(t(), non_neg_integer(), String.t()) :: :ok
-  def expect!(%__MODULE__{tag: tag}, tag, _what), do: :ok
-  def expect!(%__MODULE__{} = tlv, expected, what), do: wrong_tag!(tlv, expected, what)
+  @spec assert_tag!(t(), non_neg_integer(), String.t()) :: :ok
+  def assert_tag!(%__MODULE__{tag: tag}, tag, _what), do: :ok
+  def assert_tag!(%__MODULE__{} = tlv, expected, what), do: wrong_tag!(tlv, expected, what)
 
   @doc "An INTEGER as an Elixir integer, of any width."
   @spec integer!(t()) :: integer()
