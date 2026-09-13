@@ -288,7 +288,7 @@ defmodule StudioWeb.BuildLive do
           <strong>Open a fill</strong> answers.
         </p>
         <p :for={warning <- @warnings} class="warn">
-          {warning["message"]} {inspect(warning["params"])}
+          {interpolate(warning["message"], warning["params"])}
         </p>
         <p :if={@published && @warnings != []} class="hint">
           Those are warnings, not refusals: the form published anyway. Each says a
@@ -301,6 +301,26 @@ defmodule StudioWeb.BuildLive do
     </main>
     """
   end
+
+  # The library hands back a message with `%{placeholders}` and the values
+  # separately, so that a host can translate the sentence in the host's own
+  # domain. This screen was printing both halves raw — the template, then the
+  # params map inspected after it — which is how a reader ends up looking at
+  # `%{level} is lower than version %{version} %{"level" => "plain", ...}` and
+  # reasonably concluding the page is broken.
+  #
+  # The values arrive over JSON, so what were atoms server-side are strings
+  # here. They are rendered bare rather than inspected: `signed` reads as the
+  # level it names, and `"signed"` reads as a quirk of the screen.
+  defp interpolate(message, params) do
+    Enum.reduce(params || %{}, message || "", fn {key, value}, text ->
+      String.replace(text, "%{#{key}}", value(value))
+    end)
+  end
+
+  defp value(given) when is_binary(given), do: given
+  defp value(given) when is_list(given), do: Enum.map_join(given, ", ", &value/1)
+  defp value(given), do: to_string(given)
 
   # The library's own answer about a level, never this screen's opinion of it.
   # Total rather than a match: `handle_event/3` refuses a level the catalogue

@@ -45,6 +45,45 @@ defmodule StudioWeb.BuildLiveTest do
     |> rendered_to_string()
   end
 
+  # The library hands back a sentence with `%{placeholders}` and the values
+  # apart from it, so a host can translate it. This screen printed both halves
+  # raw, and a reader met `%{level} is lower than version %{version} %{"level"
+  # => "plain", ...}` and reasonably read the page as broken.
+  test "a publication warning reads as a sentence, not as a template" do
+    page =
+      %{
+        __changed__: nil,
+        assurance: "plain",
+        live: %{"slug" => "catalogue", "version" => 1},
+        next: 2,
+        slug: "catalogue",
+        posted: nil,
+        read_back: nil,
+        sent: nil,
+        published: %{"version" => 2},
+        warnings: [
+          %{
+            "message" => "%{level} is lower than version %{version}, which is %{previous}",
+            "params" => %{"level" => "plain", "version" => 1, "previous" => "signed"}
+          },
+          %{
+            "message" => "%{keys} ask somebody to consent or to sign",
+            "params" => %{"keys" => ["consent", "signature"]}
+          }
+        ],
+        refusal: nil
+      }
+      |> StudioWeb.BuildLive.render()
+      |> rendered_to_string()
+
+    assert page =~ "plain is lower than version 1, which is signed"
+    assert page =~ "consent, signature ask somebody to consent or to sign"
+
+    refute page =~ "%{level}"
+    refute page =~ "%{keys}"
+    refute page =~ ~s(=&gt;)
+  end
+
   test "the steps are numbered in the order they are performed" do
     legends = ~r{<legend>([^<]+)</legend>} |> Regex.scan(html(), capture: :all_but_first)
 
