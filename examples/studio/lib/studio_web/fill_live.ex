@@ -106,10 +106,6 @@ defmodule StudioWeb.FillLive do
     {:noreply, moved(socket, answer(socket, key, Map.get(params, "value", "")))}
   end
 
-  # The three outcomes this screen can send, mapped by hand. Never
-  # `String.to_existing_atom/1` on what a client sends: it **raises** for a
-  # string that is not already an atom, so a stale page kept open across a
-  # deploy would kill this process mid-fill rather than be refused. Trap 90.
   # A decline is a **choice on the page**, held here and recorded by the page's
   # submit — which is exactly what `"sign"` below does with ink, for the reason
   # it gives in the same words: the graph is still asking an earlier question,
@@ -132,6 +128,10 @@ defmodule StudioWeb.FillLive do
     {:noreply, assign(socket, declined: toggled, errors: %{})}
   end
 
+  # The other two outcomes this screen can send, mapped by hand. Never
+  # `String.to_existing_atom/1` on what a client sends: it **raises** for a
+  # string that is not already an atom, so a stale page kept open across a
+  # deploy would kill this process mid-fill rather than be refused. Trap 90.
   def handle_event("outcome", %{"question" => key, "outcome" => outcome}, socket) do
     case outcome do
       "presented" -> {:noreply, recorded(socket, key, :presented)}
@@ -564,7 +564,7 @@ defmodule StudioWeb.FillLive do
     ~H"""
     <button
       type="button"
-      aria-pressed={to_string(MapSet.member?(@declined, @field.key))}
+      aria-pressed={to_string(declined?(@declined, @field))}
       phx-click="outcome"
       phx-value-question={@field.key}
       phx-value-outcome="refused"
@@ -573,6 +573,16 @@ defmodule StudioWeb.FillLive do
     </button>
     """
   end
+
+  # Pressed means **declined**, from either source: what this page is holding
+  # and has not submitted, or what the path already records. Reading only the
+  # first would let the button say "not declined" about a question the record
+  # says was — reachable by going back to a submitted page and releasing it,
+  # which changes nothing because a recorded step cannot be un-recorded. The
+  # way to change a recorded refusal is to answer the question, which the field
+  # still allows and `record/3` still prefers.
+  defp declined?(declined, field),
+    do: MapSet.member?(declined, field.key) or field.outcome == :refused
 
   defp errors(assigns) do
     ~H"""
@@ -732,8 +742,13 @@ defmodule StudioWeb.FillLive do
     end)
   end
 
+  # `declined` is the page's unsubmitted intent, so a move empties it: what the
+  # page was holding has just been recorded, and a set that survived would
+  # outlive the page it belonged to. `declined?/2` then reads the **path** for
+  # anything already recorded, which is what keeps the button from claiming a
+  # question was not declined while the record says it was.
   defp moved(socket, {:ok, descriptor}),
-    do: assign(socket, descriptor: descriptor, errors: %{}, viewing: nil)
+    do: assign(socket, descriptor: descriptor, errors: %{}, viewing: nil, declined: MapSet.new())
 
   # A refused page redraws from what the accepted fields produced, and the
   # error is then shown against the page the store actually holds.

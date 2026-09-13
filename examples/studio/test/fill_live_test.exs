@@ -115,6 +115,36 @@ defmodule StudioWeb.FillLiveTest do
       assert Enum.find(descriptor.path, &(&1.question == "notes")).outcome == :refused
     end
 
+    # The page's own set is emptied by a move, so after going back the button
+    # has to read the **path** instead — otherwise it would claim a question was
+    # not declined while the record says it was, and releasing it would change
+    # nothing, because a recorded step cannot be un-recorded.
+    test "a submitted decline still reads as pressed after going back", ctx do
+      {:ok, live, _html} = live(ctx.conn, "/fill/#{ctx.id}")
+
+      live
+      |> element(~s(button[phx-value-question="notes"][phx-click="outcome"]))
+      |> render_click()
+
+      # Everything else the page asks, so it advances and there is an earlier
+      # page to come back to. `notes` is left to the decline.
+      page(live, %{
+        "name" => "Alex",
+        "waited" => "35",
+        "seen_on" => "2026-09-07",
+        "seen_at" => "09:05",
+        "first_visit" => "true"
+      })
+
+      html = live |> element(~s(button[phx-click="back"])) |> render_click()
+
+      assert Regex.run(
+               ~r{<button[^>]*aria-pressed="([a-z]+)"[^>]*phx-value-question="notes"},
+               html,
+               capture: :all_but_first
+             ) == ["true"]
+    end
+
     # The criterion the user asked for in as many words: press, press again,
     # submit — and the question is unanswered rather than refused.
     test "a decline pressed twice records nothing at all", ctx do
