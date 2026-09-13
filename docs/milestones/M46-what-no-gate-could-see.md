@@ -1,6 +1,6 @@
 # M46 — Two things no gate could see, and only one of them can be gated
 
-Phase: 8 · Estimate: 1d · Status: in-progress · Depends on: M43 for the guard
+Phase: 8 · Estimate: 1d · Status: done · Depends on: M43 for the guard
 this generalises, and M31 for the examples it reads
 
 > Raised when `M42` closed the plan and the two open questions in its handoff
@@ -150,4 +150,62 @@ assertion in studio would be a second mechanism for one rule.
 
 ## Decisions taken
 
-None yet.
+**1. The handoff was wrong about the browser question, and reading the tree is
+what found it.** "No gate opens a page" implied the screens are untested. Both
+LiveView examples have a `fill_live_test.exs` that renders and clicks, and
+`scripts/examples.sh` runs `mix test` in every example as well as `mix demo`,
+so they run in CI on every commit. The real gap was one guard, in one example,
+on one rendered screen, over 18 buttons in three modules — narrower than
+described and fixable without the thing `docs/adr/0016` refuses. A handoff is a
+pointer, not a finding.
+
+**2. The prohibition is whole-tree and on the attribute.** Not `examples/` only
+and not `<button>` only: the hazard reaches every element whose `value`
+property is defined, and a rule with a carve-out is a rule somebody finds the
+edge of. The escape hatch is an ADR, which is the friction that is wanted.
+
+**3. The gate was seen red before it was kept**, twice — once on an untracked
+file, which is the half `--others --exclude-standard` exists for, and once
+after the message was corrected. Criterion 4, and the lesson traps 5 and 8
+already cost a day each.
+
+**4. Mermaid is closed by deciding not to gate it.** `docs/adr/0041` prices the
+two alternatives. What is checked instead is the admission: the diagram count
+joined `scripts/docs-check.py`'s fixed set, so the sentence saying nobody
+renders them cannot go stale by somebody adding a sixth. A gate that passes on
+the failure everybody makes is worse than none, because it occupies the place
+where a reader expects the question to have been answered.
+
+**5. No test was added to `examples/studio`.** The prohibition covers both
+examples and every screen either grows, which is strictly more than the test
+kiosk has. A per-screen assertion there would be a second mechanism for one
+rule.
+
+## What the two reviews found
+
+Both ran. CodeRabbit completed on the first attempt —
+`{"type":"complete","status":"review_completed","findings":1}`. Neither repeated
+the other, and both findings were fixed.
+
+**Fixed — the summary line named the wrong cause.** Two different faults now
+reach the same exit, and the last thing the script said before exiting was "the
+layering invariant is broken", so a reader tripping the markup check was sent
+after a `path:` dependency that was fine. `CLAUDE.md` names that defect class
+exactly: *a message that names the wrong cause*.
+
+**Fixed — a path beginning with a dash is read by grep as an option.**
+Measured: `grep -n 'phx-value-value=' -x.ex` takes `-x` as whole-line-match and
+then takes the pattern as a filename, warns on stderr, and leaves the exit
+status benign — the file is not scanned and nothing says so. It needs a
+dash-named file at the repository root, since `git ls-files` emits
+root-relative paths. `-e` and `--` went on **both** adjacent greps rather than
+only the new one, because hardening one of two identical constructs three lines
+apart is how the next reader concludes the other was considered and found safe.
+
+## What was found on the way
+
+`lsof -ti :4041 :4042` reads its second argument as a filename, clears only
+4041, and exits successfully — so the next run dies in the studio endpoint with
+`:eaddrinuse` on a port the same command reports free. It cost a false start
+here. Trap 112. It appears in no file in this repository, only in the prompts
+that hand the work on, which is why a trap is the right home for it.

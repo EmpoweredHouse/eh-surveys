@@ -70,7 +70,7 @@ id: `M35` is a phase-3 milestone and is listed among them.
 | `M32` | The guide ladder | 8 | 2d | done | |
 | `M33` | README, `LEGAL.md`, ADR set, `CONTRIBUTING.md` | 8 | 2d | done | |
 | `M34` | Hex publish and the adoption test | 8 | 1d | done, **publication outstanding** | |
-| `M46` | Two things no gate could see, and only one of them can be gated | 8 | 1d | **→ current** | |
+| `M46` | Two things no gate could see, and only one of them can be gated | 8 | 1d | done | |
 
 **`M34` is done and nothing is published.** The four tarballs build, carry what
 they claim, and a consumer's project builds against each of them — `adopt.sh`
@@ -79,8 +79,8 @@ one command, and it is the only action in this plan that cannot be undone:
 `CONTRIBUTING.md` has it, with what it does that is permanent. A row saying
 `done` without that sentence would imply a release exists.
 
-**`M46` reopens the plan a second time**, the way `M37` and `M38` did the
-first, and for the same kind of reason: closing `M42` meant reading its
+**`M46` reopened the plan a second time and closed it again**, the way `M37`
+and `M38` did the first, and for the same kind of reason: closing `M42` meant reading its
 handoff's two open questions against the tree, and one of them was described
 wrongly there. The screens are tested and those tests run in CI; what is
 missing is a rule holding the one hazard a test cannot reproduce. The other
