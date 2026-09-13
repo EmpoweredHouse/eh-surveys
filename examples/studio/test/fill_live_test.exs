@@ -115,6 +115,26 @@ defmodule StudioWeb.FillLiveTest do
       assert Enum.find(descriptor.path, &(&1.question == "notes")).outcome == :refused
     end
 
+    # Pressing one decline used to clear every box on the page: the click
+    # redrew the form from `field.value` — what the **path** holds — and the
+    # change events that carried what had been typed were being thrown away on
+    # arrival. Reported by somebody typing three answers and declining a fourth.
+    test "declining does not clear what the page has typed", ctx do
+      {:ok, live, _html} = live(ctx.conn, "/fill/#{ctx.id}")
+
+      live
+      |> form("#page", %{"answers" => %{"name" => "Alex", "waited" => "35"}})
+      |> render_change()
+
+      html =
+        live
+        |> element(~s(button[phx-value-question="notes"][phx-click="outcome"]))
+        |> render_click()
+
+      assert html =~ ~s(value="Alex")
+      assert html =~ ~s(value="35")
+    end
+
     # The page's own set is emptied by a move, so after going back the button
     # has to read the **path** instead — otherwise it would claim a question was
     # not declined while the record says it was, and releasing it would change

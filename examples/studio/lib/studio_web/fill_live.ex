@@ -51,6 +51,7 @@ defmodule StudioWeb.FillLive do
         errors: %{},
         done: nil,
         ink: %{},
+        entered: %{},
         declined: MapSet.new(),
         record_id: nil,
         unavailable: nil,
@@ -155,7 +156,16 @@ defmodule StudioWeb.FillLive do
     end
   end
 
-  def handle_event("validate", _params, socket), do: {:noreply, socket}
+  # The form has sent a change event on every keystroke since `M37` and this
+  # threw it away — so any other event redrew the page from `field.value`, which
+  # is what the **path** holds, and every box the respondent had typed into went
+  # blank. Pressing one decline cleared the whole page.
+  #
+  # Keeping the params costs no traffic at all: they were already on the wire
+  # and were being dropped on arrival.
+  def handle_event("validate", params, socket) do
+    {:noreply, assign(socket, entered: Map.get(params, "answers", %{}))}
+  end
 
   # Back is a **read**. `EhSurveys.Fill.page_at/3` recomputes which questions
   # the earlier page holds and writes nothing, so the fill is exactly where it
@@ -252,6 +262,7 @@ defmodule StudioWeb.FillLive do
           uploads={@uploads}
           captured={Map.has_key?(@ink, field.key)}
           declined={@declined}
+          value={entered(@entered, field)}
         />
 
         <p :for={{message, opts} <- Map.get(@errors, "_", [])} class="error">
@@ -300,7 +311,7 @@ defmodule StudioWeb.FillLive do
       <input
         type="text"
         name={"answers[#{@field.key}]"}
-        value={@field.value}
+        value={@value}
         maxlength={@field.config["max_length"]}
       />
     </.box>
@@ -310,7 +321,7 @@ defmodule StudioWeb.FillLive do
   defp field(%{field: %{type: "long_text"}} = assigns) do
     ~H"""
     <.box field={@field} errors={@errors} declined={@declined}>
-      <textarea name={"answers[#{@field.key}]"} rows="4" maxlength={@field.config["max_length"]}>{@field.value}</textarea>
+      <textarea name={"answers[#{@field.key}]"} rows="4" maxlength={@field.config["max_length"]}>{@value}</textarea>
     </.box>
     """
   end
@@ -321,7 +332,7 @@ defmodule StudioWeb.FillLive do
       <input
         type="number"
         name={"answers[#{@field.key}]"}
-        value={@field.value}
+        value={@value}
         min={@field.config["min"]}
         max={@field.config["max"]}
       />
@@ -335,7 +346,7 @@ defmodule StudioWeb.FillLive do
       <input
         type="date"
         name={"answers[#{@field.key}]"}
-        value={@field.value}
+        value={@value}
         min={@field.config["min"]}
         max={@field.config["max"]}
       />
@@ -346,7 +357,7 @@ defmodule StudioWeb.FillLive do
   defp field(%{field: %{type: "time"}} = assigns) do
     ~H"""
     <.box field={@field} errors={@errors} declined={@declined}>
-      <input type="time" name={"answers[#{@field.key}]"} value={@field.value} />
+      <input type="time" name={"answers[#{@field.key}]"} value={@value} />
     </.box>
     """
   end
@@ -358,11 +369,11 @@ defmodule StudioWeb.FillLive do
       <p :if={@field.hint} class="hint">{@field.hint}</p>
       <.errors errors={@errors} />
       <label>
-        <input type="radio" name={"answers[#{@field.key}]"} value="true" checked={@field.value == true} />
+        <input type="radio" name={"answers[#{@field.key}]"} value="true" checked={to_string(@value) == "true"} />
         Yes
       </label>
       <label>
-        <input type="radio" name={"answers[#{@field.key}]"} value="false" checked={@field.value == false} />
+        <input type="radio" name={"answers[#{@field.key}]"} value="false" checked={to_string(@value) == "false"} />
         No
       </label>
       <.decline field={@field} declined={@declined} />
@@ -378,7 +389,7 @@ defmodule StudioWeb.FillLive do
           type="radio"
           name={"answers[#{@field.key}]"}
           value={option.value}
-          checked={@field.value == option.value}
+          checked={to_string(@value) == to_string(option.value)}
         />
         {option.label}
       </label>
@@ -394,7 +405,7 @@ defmodule StudioWeb.FillLive do
           type="checkbox"
           name={"answers[#{@field.key}][]"}
           value={option.value}
-          checked={option.value in (@field.value || [])}
+          checked={to_string(option.value) in Enum.map(@value || [], &to_string/1)}
         />
         {option.label}
       </label>
@@ -418,7 +429,7 @@ defmodule StudioWeb.FillLive do
           type="radio"
           name={"answers[#{@field.key}]"}
           value={point}
-          checked={@field.value == point}
+          checked={to_string(@value) == to_string(point)}
         />
         {point}
       </label>
@@ -448,7 +459,9 @@ defmodule StudioWeb.FillLive do
                 type="radio"
                 name={"answers[#{@field.key}][#{row["value"]}]"}
                 value={column.value}
-                checked={get_in(@field.value || %{}, [row["value"]]) == column.value}
+                checked={
+                  to_string(get_in(@value || %{}, [row["value"]])) == to_string(column.value)
+                }
               />
             </td>
           </tr>
@@ -577,6 +590,11 @@ defmodule StudioWeb.FillLive do
   # which changes nothing because a recorded step cannot be un-recorded. The
   # way to change a recorded refusal is to answer the question, which the field
   # still allows and `record/3` still prefers.
+  # What the respondent typed if they have typed, and what the path recorded if
+  # they have not. `entered` is emptied by a move, so a page reached again with
+  # Back reads from the path as it should.
+  defp entered(entered, field), do: Map.get(entered, field.key, field.value)
+
   defp declined?(declined, field),
     do: MapSet.member?(declined, field.key) or field.outcome == :refused
 
@@ -744,7 +762,14 @@ defmodule StudioWeb.FillLive do
   # anything already recorded, which is what keeps the button from claiming a
   # question was not declined while the record says it was.
   defp moved(socket, {:ok, descriptor}),
-    do: assign(socket, descriptor: descriptor, errors: %{}, viewing: nil, declined: MapSet.new())
+    do:
+      assign(socket,
+        descriptor: descriptor,
+        errors: %{},
+        viewing: nil,
+        declined: MapSet.new(),
+        entered: %{}
+      )
 
   # A refused page redraws from what the accepted fields produced, and the
   # error is then shown against the page the store actually holds.
