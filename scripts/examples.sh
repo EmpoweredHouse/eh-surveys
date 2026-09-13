@@ -143,8 +143,11 @@ if [ -n "$overwritten" ]; then
   fail=1
 fi
 
+# Two different faults reach here now — a broken layering invariant and a
+# markup hazard — so the summary says what was refused rather than naming the
+# first one and sending a reader after a `path:` dependency that is fine.
 if [ "$fail" -ne 0 ]; then
-  say "the layering invariant is broken; not running anything."
+  say "a static check above refused this tree; not running anything."
   exit 1
 fi
 
