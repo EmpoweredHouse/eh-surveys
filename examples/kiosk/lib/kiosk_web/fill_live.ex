@@ -228,7 +228,7 @@ defmodule KioskWeb.FillLive do
         <p class="hint">{@descriptor.section.description}</p>
       </section>
 
-      <form :if={asking(@descriptor, @viewing) != []} phx-submit="next">
+      <form :if={asking(@descriptor, @viewing) != []} id="question" phx-submit="next">
         <.field
           :for={field <- asking(@descriptor, @viewing)}
           field={field}
@@ -238,18 +238,35 @@ defmodule KioskWeb.FillLive do
           typed={@typed}
         />
 
-        <button :if={not statement?(@descriptor, @viewing)} type="submit">Next</button>
       </form>
 
-      <button :if={previous(@descriptor)} type="button" phx-click="back">Back</button>
+      <%!-- One row, and Back first. A `<form>` is a block element, so a Back
+      left beside it broke the line and drew the two stacked, with the way
+      onward above the way back — `examples/studio` has carried them side by
+      side in this order since `M37`.
 
-      <button
-        :if={Descriptor.permits?(@descriptor, %{action: :complete})}
-        type="button"
-        phx-click="complete"
-      >
-        Submit
-      </button>
+      The row sits **outside** the form because the form is only rendered while
+      a question is being asked, and Back and Submit both have to survive the
+      graph reaching a terminal. `form="question"` is what lets Next submit a
+      form it does not sit inside; the other two are `type="button"` and submit
+      nothing, which is trap 113 read the other way round. --%>
+      <p class="actions">
+        <button :if={previous(@descriptor)} type="button" phx-click="back">Back</button>
+        <button
+          :if={not statement?(@descriptor, @viewing) and asking(@descriptor, @viewing) != []}
+          type="submit"
+          form="question"
+        >
+          Next
+        </button>
+        <button
+          :if={Descriptor.permits?(@descriptor, %{action: :complete})}
+          type="button"
+          phx-click="complete"
+        >
+          Submit
+        </button>
+      </p>
     </main>
     """
   end

@@ -121,6 +121,9 @@ defmodule KioskWeb.Layouts do
             margin: 0.2rem 0.4rem 0.2rem 0;
           }
           button:hover { border-color: var(--accent); color: var(--accent); }
+          /* The way back and the way onward, side by side. */
+          p.actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1.4rem; }
+          p.actions button { margin: 0; }
           /* A choice the screen is holding and has not recorded — `M49` made
              Yes, No, an option and a decline all say so, and without this rule
              they said it only to a screen reader: `aria-pressed` flipped and
