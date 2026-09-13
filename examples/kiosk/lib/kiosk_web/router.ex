@@ -28,6 +28,10 @@ defmodule KioskWeb.Router do
   scope "/", KioskWeb do
     pipe_through(:browser)
 
+    # `/` names no device, so it cannot open a fill. It says so rather than
+    # answering `Not found` to the address a reader's fingers type first.
+    get("/", Entrance, :index)
+
     live("/devices/:device_ref", FillLive, :fill)
   end
 end

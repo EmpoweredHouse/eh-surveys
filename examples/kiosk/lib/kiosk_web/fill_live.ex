@@ -95,7 +95,8 @@ defmodule KioskWeb.FillLive do
         {:noreply, socket}
 
       [field | _rest] ->
-        result = record(socket, field, get_in(params, ["answers", field.key]))
+        typed = get_in(params, ["answers", field.key])
+        result = record(socket, field, typed)
 
         # Cleared only when the move was accepted. A refused move leaves what
         # the respondent was holding exactly where it was, or the screen would
@@ -107,7 +108,8 @@ defmodule KioskWeb.FillLive do
         # lands in `held` from a button belongs to a `:blocking` question, which
         # draws no decline, and the one question that does draw one is never
         # refused. The guard is for the form this example is copied into.
-        {:noreply, socket |> moved(result) |> clear(field.key, result)}
+        {:noreply,
+         socket |> moved(result) |> remember(field.key, typed, result) |> clear(field.key, result)}
     end
   end
 
@@ -233,6 +235,7 @@ defmodule KioskWeb.FillLive do
           errors={Map.get(@errors, field.key, [])}
           held={@held}
           captured={@ink}
+          typed={@typed}
         />
 
         <button :if={not statement?(@descriptor, @viewing)} type="submit">Next</button>
@@ -347,7 +350,7 @@ defmodule KioskWeb.FillLive do
       <legend>{@field.label}</legend>
       <p :if={@field.hint} class="hint">{@field.hint}</p>
       <.errors errors={@errors} />
-      <input type="text" name={"answers[#{@field.key}]"} value={@field.value} />
+      <input type="text" name={"answers[#{@field.key}]"} value={@typed[@field.key] || @field.value} />
       <.decline field={@field} held={@held} />
     </fieldset>
     """
@@ -423,6 +426,22 @@ defmodule KioskWeb.FillLive do
         Kiosk.Session.answer(device, field.key, "")
     end
   end
+
+  # A refused move redraws the question, and the input would otherwise redraw
+  # from `field.value` — what the **path** holds, not what the respondent just
+  # typed. So the submitted text is kept for exactly as long as the error it
+  # caused is on screen.
+  #
+  # Kept here rather than on every keystroke: a `phx-change` would put a round
+  # trip behind each character, which is the chattiness this screen spent `M49`
+  # removing. Nothing is sent that the submit did not already send.
+  defp remember(socket, _key, _typed, {:ok, _descriptor}),
+    do: assign(socket, typed: %{})
+
+  defp remember(socket, _key, nil, _refused), do: socket
+
+  defp remember(socket, key, typed, _refused),
+    do: assign(socket, typed: Map.put(socket.assigns.typed, key, typed))
 
   # What was held belonged to the question that has just been recorded — so it
   # goes only when the recording happened.
@@ -517,6 +536,7 @@ defmodule KioskWeb.FillLive do
       viewing: nil,
       held: %{},
       ink: %{},
+      typed: %{},
       unavailable: nil
     )
   end

@@ -55,6 +55,18 @@ defmodule KioskWeb.FillLiveTest do
     refute html =~ ">Yes<"
   end
 
+  # `/` used to answer a bare `Not found`, which is what a reader's fingers type
+  # first — the same shape as trap 111, where the README was right and the
+  # reflex was wrong.
+  test "the root says which address a device's screen has", ctx do
+    conn = get(ctx.conn, "/")
+
+    body = html_response(conn, 200)
+
+    assert body =~ "belongs to a <strong>device</strong>"
+    assert body =~ ~s(href="/devices/counter_1")
+  end
+
   describe "what the screen holds" do
     # All three were found by the local review of `M49` and are the same
     # mistake seen three ways: the screen treated what it was holding as

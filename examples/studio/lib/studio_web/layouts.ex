@@ -24,13 +24,18 @@ defmodule StudioWeb.Layouts do
         <style>
           :root {
             --ink: #1b1d21; --muted: #6a6f78; --line: #dcdfe4;
-            --bg: #fbfbfc; --card: #ffffff; --accent: #2a5bd7;
+            --bg: #fbfbfc; --card: #ffffff; --accent: #2a5bd7; --on-accent: #ffffff;
             --warn: #8a5a00; --bad: #b3261e; --radius: 10px;
           }
           @media (prefers-color-scheme: dark) {
             :root {
               --ink: #e7e9ec; --muted: #9aa1ab; --line: #343840;
               --bg: #14161a; --card: #1b1e23; --accent: #7aa2f7;
+              /* The dark theme's accent is a **light** blue, so white on it is
+                 2.52:1 — below the 4.5:1 a reader needs. The page's own dark
+                 ground gives 7.19:1 on the same fill. Measured rather than
+                 eyeballed; the light theme keeps white, which is 5.87:1. */
+              --on-accent: #14161a;
               --warn: #d9a441; --bad: #f2857c;
             }
           }
@@ -81,11 +86,13 @@ defmodule StudioWeb.Layouts do
           button[aria-pressed="true"] {
             background: var(--accent);
             border-color: var(--accent);
-            color: #fff;
+            color: var(--on-accent);
           }
-          button[aria-pressed="true"]:hover { color: #fff; filter: brightness(1.08); }
-          button[type="submit"] { background: var(--accent); border-color: var(--accent); color: #fff; }
-          button[type="submit"]:hover { filter: brightness(1.08); color: #fff; }
+          button[aria-pressed="true"]:hover { color: var(--on-accent); filter: brightness(1.08); }
+          button[type="submit"] {
+            background: var(--accent); border-color: var(--accent); color: var(--on-accent);
+          }
+          button[type="submit"]:hover { filter: brightness(1.08); color: var(--on-accent); }
 
           table { border-collapse: collapse; width: 100%; margin: 0.4rem 0 0.8rem; }
           th, td { border: 1px solid var(--line); padding: 0.45rem 0.6rem; text-align: left; }
