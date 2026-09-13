@@ -510,6 +510,15 @@ here points at the specification, an ADR or a guide that argues it rather than
 carrying the argument twice. A claim in here that the code does not support is a
 defect in this file.
 
+**Nothing checks that a diagram renders either.** The 5 diagrams in this file
+are written in mermaid, and a broken one passes every gate this repository has — it would show as an error box to whoever opened the page. Rendering them
+in CI means Node, npm and a headless browser download, which is a supply chain
+bought for five blocks in one hand-edited file; a cheaper check on the block's
+first line would catch a truncated diagram and not the parenthesis in a node
+label that actually breaks one, which is a gate that looks like a check and is
+almost none. `docs/adr/0041` decided against both and priced them. The count
+above is checked, so this admission cannot go stale by somebody adding a sixth.
+
 ## Licence
 
 Apache-2.0.

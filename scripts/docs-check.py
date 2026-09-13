@@ -114,6 +114,11 @@ CLAIMS = {
     ],
     "traps this tree no longer has": [r"{} are defects this tree"],
     "live traps": [r"{} are live"],
+    # What this one counts is diagrams nobody renders. `docs/adr/0041` decided
+    # not to gate that, so the count exists to keep the sentence **admitting**
+    # it from going stale: a sixth diagram added without touching the admission
+    # would leave `README.md` saying five are unchecked while six are.
+    "mermaid diagrams": [r"{} diagrams in this file"],
 }
 
 # An entry's tag, which `check_trap_tags` requires and the three counts above
@@ -219,6 +224,8 @@ def counted() -> dict[str, int]:
 
     tags = [tag for _, tag in TRAP.findall((ROOT / "docs/traps.md").read_text())]
 
+    readme = (ROOT / "README.md").read_text()
+
     # `config.ex`, `loader.ex` and `option.ex` are the protocol's plumbing
     # rather than types a definition may declare.
     plumbing = {"config.ex", "loader.ex", "option.ex"}
@@ -259,6 +266,7 @@ def counted() -> dict[str, int]:
         "traps about software this repository does not own": tags.count("theirs"),
         "traps this tree no longer has": tags.count("closed"),
         "live traps": tags.count("live"),
+        "mermaid diagrams": readme.count("```mermaid"),
     }
 
 
