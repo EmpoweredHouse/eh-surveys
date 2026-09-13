@@ -1,0 +1,82 @@
+defmodule StudioWeb.BuildLiveTest do
+  @moduledoc """
+  The builder screen's markup, which had no test of any kind until `M47`
+  rearranged a hundred lines of it.
+
+  Nothing automated reached this page. `mix demo` drives the library and the
+  JSON API directly and never mounts the view, and the example's other two test
+  files cover `fill_live.ex` and a field-type count read from disk — so a
+  fieldset deleted or mis-nested here shipped green, which is the same shape as
+  the defect that opened `M47` one file over.
+
+  It is tested through `render/1` rather than `live/2`, and that is not a
+  shortcut. `mount/3` calls `reset/2`, which asks this example's **own** JSON
+  API over a socket — `Studio.Client`'s moduledoc argues at length why the
+  authoring half goes over the wire — and the test environment sets
+  `server: false`, so mounting raises `:econnrefused`. Starting an endpoint for
+  the suite would put a second listener on 4042 while `scripts/examples.sh` is
+  already starting one, which is a port collision traded for a test.
+
+  So these assert the template: what a reader of the page depends on, and what
+  a refactor is likeliest to break.
+  """
+  use ExUnit.Case, async: true
+
+  import Phoenix.LiveViewTest
+
+  # Everything `render/1` reads, in the state a first visit puts it in: nothing
+  # posted, nothing published, one version live. `__changed__: nil` renders
+  # every branch rather than a diff.
+  defp html do
+    %{
+      __changed__: nil,
+      assurance: "signed",
+      live: %{"slug" => "catalogue", "version" => 1},
+      next: 2,
+      slug: "catalogue",
+      posted: nil,
+      read_back: nil,
+      sent: nil,
+      published: nil,
+      warnings: [],
+      refusal: nil
+    }
+    |> StudioWeb.BuildLive.render()
+    |> rendered_to_string()
+  end
+
+  test "the steps are numbered in the order they are performed" do
+    legends = ~r{<legend>([^<]+)</legend>} |> Regex.scan(html(), capture: :all_but_first)
+
+    assert List.flatten(legends) == [
+             "Fill in the form",
+             "1. Choose the level",
+             "2. Post a definition",
+             "3. Read it back",
+             "4. Publish it"
+           ]
+  end
+
+  # The level is an `EhSurveys.Definition` member, fixed when the draft is
+  # created — so the control that sets it belongs before the step that posts
+  # one, and the page has to say so while the buttons can still be used. That
+  # sentence was guarded `:if={@posted}` until `M47`, which meant it appeared
+  # only once they had closed.
+  test "the level says which step it feeds, before a draft exists" do
+    assert html() =~ "This is the level <strong>step 2</strong> posts the definition at"
+  end
+
+  # Trap 113. This page has no form today, so none of its buttons can submit
+  # one — but `decline/1` in `fill_live.ex` had no form around it either, until
+  # somebody wrapped that page in one and every click began submitting it. A
+  # button that states its type cannot acquire the defect later.
+  test "every button states what kind of button it is" do
+    buttons = ~r{<button[^>]*>} |> Regex.scan(html()) |> List.flatten()
+
+    refute buttons == []
+
+    for button <- buttons do
+      assert button =~ ~s(type="), "a button with no type is a submit button: #{button}"
+    end
+  end
+end
