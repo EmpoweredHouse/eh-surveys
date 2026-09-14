@@ -395,10 +395,21 @@ literal.**
 **78. [live] The trigger refuses an `UPDATE` even to the schema's owner.** Build
 a bad row for a test with `INSERT`, not `UPDATE`.
 
-**79. [live] The PostgreSQL gates do not measure coverage** — only the core does
-(`minimum_coverage: 95`, actually 99.8%). `eh_surveys_tsa` does not gate
-coverage either (actually 95.6%), and neither do the examples or the guides,
-which is a decision with a reason (`docs/adr/0032`).
+**79. [live] Three of the four packages gate coverage and the fourth does not.**
+`eh_surveys`, `eh_surveys_postgres` and `eh_surveys_tsa` each run `coveralls`
+rather than `test` in their `gates` alias and each carry a `coveralls.json`
+holding the floor — read the file rather than trusting a number written
+anywhere else, including here. **`eh_surveys_web` measures nothing**, which is
+the half of this entry that can still bite: a reader who has seen three
+packages fail on a floor will assume the fourth would too.
+
+The floors are not the same number and that is deliberate. The core's was set
+when it measured far above it, so it carries slack; `M51` set the other two at
+the point they actually measure, because a floor with slack in it notices
+nothing. Lowering one is a visible diff in a gate.
+
+The examples and the guides gate no coverage at all, and that is a decision with
+a reason rather than a gap (`docs/adr/0032`).
 
 ## The timestamp package and RFC 3161
 

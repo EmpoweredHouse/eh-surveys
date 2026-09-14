@@ -28,7 +28,8 @@ absence.
 ## Running everything
 
 ```bash
-mix gates                   # in each of packages/*: format, compile, credo, coverage, dialyzer
+mix gates                   # in each of packages/*: format, compile, credo, tests, dialyzer
+                            # coverage too, with a floor, in all but eh_surveys_web
 ./scripts/core-only.sh      # the core builds and passes with no optional package present
 ./scripts/conformance.sh    # both halves of the vector corpus, asserted separately
 ./scripts/tsa.sh            # the RFC 3161 package carries no hex dependency

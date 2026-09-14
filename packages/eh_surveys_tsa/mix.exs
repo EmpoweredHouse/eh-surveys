@@ -16,11 +16,15 @@ defmodule EhSurveysTsa.MixProject do
           "format --check-formatted",
           "compile --warnings-as-errors",
           "credo --strict",
-          "test --warnings-as-errors",
+          # `coveralls` rather than `test`, and the flag stays: a coverage run
+          # that dropped `--warnings-as-errors` would trade one guard for
+          # another rather than adding one. The floor is in coveralls.json.
+          "coveralls --warnings-as-errors",
           "dialyzer"
         ]
       ],
-      preferred_cli_env: [gates: :test],
+      test_coverage: [tool: ExCoveralls],
+      preferred_cli_env: [coveralls: :test, "coveralls.html": :test, gates: :test],
       dialyzer: dialyzer(),
       description: "Optional RFC 3161 timestamping for eh_surveys: request, verify, re-stamp.",
       package: [
@@ -58,7 +62,11 @@ defmodule EhSurveysTsa.MixProject do
     [
       eh_surveys(),
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
-      {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false}
+      {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
+      # Test-only and not a runtime dependency, which is what exempts it from
+      # this package's no-supply-chain claim — trap 6: `:only` is not the
+      # exemption, absence from `:prod` is.
+      {:excoveralls, "~> 0.18", only: :test, runtime: false}
     ]
   end
 

@@ -65,7 +65,11 @@ defmodule EhSurveys.MixProject do
         "format --check-formatted",
         "compile --warnings-as-errors",
         "credo --strict",
-        "coveralls",
+        # The flag the three optional packages carry on this line, and this
+        # one did not: `compile --warnings-as-errors` above compiles `lib`
+        # and `test/support`, never the `_test.exs` files, so a warning in
+        # the suite itself passed every gate. Found reviewing `M51`.
+        "coveralls --warnings-as-errors",
         "dialyzer"
       ]
     ]

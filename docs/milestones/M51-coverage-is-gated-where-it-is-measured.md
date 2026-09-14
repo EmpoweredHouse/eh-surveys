@@ -1,6 +1,6 @@
 # M51 — Two packages measure coverage and neither is held to it
 
-Phase: 8 · Estimate: 1d · Status: in-progress · Depends on: M30 for the
+Phase: 8 · Estimate: 1d · Status: done · Depends on: M30 for the
 timestamp package, M17 for the store
 
 > The third of the four candidates the user asked about after `M50`. Trap 79
@@ -98,4 +98,81 @@ CI job by job, and both reviews.
 
 ## Decisions taken
 
-_To be filled in when the milestone closes._
+- **The floor is 96 in both packages, and it was proved to bite before the
+  commit.** Criterion 4, in a scratch copy, thrown away afterwards:
+
+  | Removed | Coverage | `mix gates` |
+  |---|---|---|
+  | `eh_surveys_tsa/test/httpc_test.exs` | 89.8% | `FAILED: Expected minimum coverage of 96%, got 89.8%`, exit 1 |
+  | `eh_surveys_postgres/test/json_test.exs` | 95.8% | `FAILED: Expected minimum coverage of 96%, got 95.8%`, exit 1 |
+
+  The second is the one that justifies 96 rather than 95: **one test file** of
+  five takes the package below the floor. At 95 it would have sailed through,
+  and a floor that a whole file can pass under is a floor that notices nothing.
+  In both cases `gates` stopped there and never reached `dialyzer`, which is
+  the alias doing what a gate should — refusing rather than continuing.
+
+- **`--warnings-as-errors` survives the swap, demonstrated rather than
+  assumed.** Criterion 2. An unused variable inside a test body produces
+  `warning: variable "x" is unused` and then
+
+      ERROR! Test suite aborted after successful execution due to warnings
+      while using the --warnings-as-errors option
+
+  with `mix gates` exiting 1. It took three attempts to *write* the probe —
+  format and credo each refused it first, which is its own small evidence that
+  the earlier steps of the alias are awake.
+
+- **The number does not move between Elixir versions, which criterion 5 said to
+  find out rather than hope.** CI runs `postgres` on 1.16/26 and 1.18/27, and a
+  floor this tight is the first thing in this tree that could differ between two
+  legs. Measured locally on both versions available here, the second in an
+  isolated build root so the first could not contaminate it:
+
+      eh_surveys_tsa        1.18.4  96.1%     1.17.3  96.1%
+      eh_surveys_postgres   1.18.4  96.5%     1.17.3  96.5%
+
+  Identical. CI's 1.16 leg is the remaining unknown and is not guessed at here.
+
+- **The review found the core was the weakest of the three, not the strongest.**
+  Its `gates` ran `coveralls` with no `--warnings-as-errors`, and the
+  `compile --warnings-as-errors` above it compiles `lib` and `test/support` but
+  never the `_test.exs` files — so a warning in the core's own suite passed
+  every gate, while the same mistake in `eh_surveys_tsa` would now abort the
+  run. The flag is on that line too, and the core is green with it. Outside the
+  two packages this milestone named, and left alone it would have meant shipping
+  a milestone that made the asymmetry worse.
+
+- **Trap 79 keeps its number and loses its numbers.** Two of its three clauses
+  stopped being true, and the third — that `eh_surveys_web` measures nothing —
+  is now the half that can bite, because a reader who has watched three packages
+  fail on a floor will assume the fourth would. Its `95.6%` was stale and its
+  `99.8%` is 99.7% as measured today, which is the argument for the entry
+  pointing at each `coveralls.json` instead of restating a figure: a number in
+  prose that no gate reads is a number that drifts.
+
+- **`eh_surveys_web` is still ungated, on purpose and on the record.** It was not
+  asked for. The same four lines would do it, and the only reason it is not in
+  this commit is that widening a request quietly is worse than leaving a named
+  gap.
+
+- **`scripts/tsa.sh` is green with a new dependency in the package**, which is
+  the criterion that mattered most for that half. `excoveralls` is
+  `only: :test, runtime: false` — trap 6's distinction, where the exemption is
+  absence from `:prod` rather than the presence of `:only` — so the package that
+  promises to carry no supply chain still carries none where it counts.
+
+## What the reviews found
+
+**`/code-review` found one**, above: the core's missing `--warnings-as-errors`.
+Fixed before the commit.
+
+**A second session was editing this working copy while this milestone was being
+written**, and that is recorded here because the commit order looks odd
+otherwise: `1681b6b` — repository URL and install sections — sits between this
+milestone's criteria and its code, and touched the same two `mix.exs` files.
+Nothing was lost: the tree was left alone until that commit landed, the gates
+were then run again from the top, and every hunk in this commit is this
+milestone's. Two agents in one working directory is a thing this repository now
+does; the handoff rule that saved it was mechanical — do not commit a file you
+did not write every hunk of.
