@@ -1,6 +1,8 @@
 defmodule EhSurveysWeb.MixProject do
   use Mix.Project
 
+  @source_url "https://github.com/EmpoweredHouse/eh-surveys"
+
   def project do
     [
       app: :eh_surveys_web,
@@ -24,8 +26,8 @@ defmodule EhSurveysWeb.MixProject do
       package: [
         licenses: ["Apache-2.0"],
         links: %{
-          "GitHub" => "https://github.com/eh-surveys/eh-surveys",
-          "Changelog" => "https://github.com/eh-surveys/eh-surveys/blob/main/CHANGELOG.md"
+          "GitHub" => @source_url,
+          "Changelog" => @source_url <> "/blob/main/CHANGELOG.md"
         },
         files: ~w(lib mix.exs README.md LICENSE)
       ]

@@ -2,7 +2,7 @@ defmodule EhSurveys.MixProject do
   use Mix.Project
 
   @version "0.1.0"
-  @source_url "https://github.com/eh-surveys/eh-surveys"
+  @source_url "https://github.com/EmpoweredHouse/eh-surveys"
 
   def project do
     [

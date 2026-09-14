@@ -6,9 +6,25 @@ Optional PostgreSQL persistence for `eh_surveys`: the versioned schema, and
 Repo. This package has no application callback, starts no Repo or connection
 pool, and is not a dependency of the pure core.
 
+## Install
+
+```elixir
+[
+  {:eh_surveys, "~> 0.1"},
+  {:eh_surveys_postgres, "~> 0.1"}
+]
+```
+
+The core is not optional: this package is an implementation of
+`EhSurveys.Store` and `EhSurveys.DraftStore`, and does nothing without the
+library that defines them. Neither is published yet — until the first release
+both lines are a `path:` to their directory in a clone of this repository.
+`ecto_sql`, `postgrex` and a JSON encoder arrive with this package and stay
+inside it, which is how the core keeps its zero.
+
 ## Host migration
 
-Add this package alongside the core, then call it from an Ecto migration:
+Call it from an Ecto migration:
 
 ```elixir
 defmodule MyApp.Repo.Migrations.InstallSurveys do

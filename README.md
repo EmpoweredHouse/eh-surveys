@@ -319,6 +319,41 @@ implementation and only one.
 hosted form product.** It is free and finished. Use this when a form has to be
 versioned, branched, self-hosted or provable — ideally more than one of those.
 
+## Install
+
+Four packages, versioned together: the core, and three you install only when you
+need what they do.
+
+```elixir
+def deps do
+  [
+    {:eh_surveys, "~> 0.1"},           # the core. No runtime dependencies, at any level
+    {:eh_surveys_postgres, "~> 0.1"},  # PostgreSQL persistence: the schema, and a Store
+    {:eh_surveys_web, "~> 0.1"},       # a Plug router the host mounts. Not a server
+    {:eh_surveys_tsa, "~> 0.1"}        # RFC 3161 timestamps. Zero hex dependencies too
+  ]
+end
+```
+
+**Those four lines are what the first release makes true; nothing is published
+yet.** Until it is, the core is a git reference:
+
+```elixir
+{:eh_surveys, github: "EmpoweredHouse/eh-surveys", sparse: "packages/eh_surveys"}
+```
+
+and an optional package is a `path:` to its directory in a clone, because
+until it is published it declares its own requirement on the core as a path to
+the sibling directory — which a clone has and a lock file does not.
+`CONTRIBUTING.md` has the publishing procedure, and the three things it does
+that cannot be undone.
+
+Most consumers add the first line and stop: `:plain`, `:sealed` and `:signed`
+are all in the core, and somebody who needs no timestamp authority never
+installs the package that talks to one (`docs/adr/0018`). None of the four
+starts a process, a `Repo` or an endpoint — a host adds what it needs to its own
+supervision tree.
+
 ## Where to start
 
 - **[Getting started](guides/getting-started.md)** — a form authored, filled in

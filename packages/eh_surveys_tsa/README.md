@@ -12,6 +12,20 @@ reference client — and `scripts/tsa.sh` is the gate that keeps it that way. A
 consumer who wants `:signed` and no vendor bill never installs this
 (`docs/adr/0018`).
 
+## Install
+
+```elixir
+[
+  {:eh_surveys, "~> 0.1"},
+  {:eh_surveys_tsa, "~> 0.1"}
+]
+```
+
+The core is not optional: this package stamps and verifies records the core
+produces. Neither is published yet — until the first release both lines are a
+`path:` to their directory in a clone of this repository. Nothing else follows
+either of them into your lock file.
+
 ## What a host does
 
 Three functions, and which one you call depends on whether you already buy

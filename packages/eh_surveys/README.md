@@ -10,6 +10,19 @@ Pre-alpha, and not yet published to Hex. The repository root README explains
 what this is and what it deliberately is not; `IMPLEMENTATION.md` there tracks
 what exists so far.
 
+## Install
+
+```elixir
+{:eh_surveys, "~> 0.1"}
+```
+
+Not published yet, so until the first release that line is
+`{:eh_surveys, github: "EmpoweredHouse/eh-surveys", sparse: "packages/eh_surveys"}`
+or a `path:` to this directory. Nothing else follows it into your lock file: the
+core has no runtime dependencies at any assurance level, and the three optional
+packages — PostgreSQL persistence, a JSON API, RFC 3161 timestamps — are
+separate, installed one at a time when you need what one does.
+
 ## What is here so far
 
 - `EhSurveys.Assurance` — the five levels, their ordering, and what each costs

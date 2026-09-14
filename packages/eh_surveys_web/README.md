@@ -10,6 +10,20 @@ installs this.
 There is no framework in the name because there is no framework in the package
 (`docs/adr/0019`).
 
+## Install
+
+```elixir
+[
+  {:eh_surveys, "~> 0.1"},
+  {:eh_surveys_web, "~> 0.1"}
+]
+```
+
+The core is not optional: every route here is one call into it. Neither is
+published yet — until the first release both lines are a `path:` to their
+directory in a clone of this repository. `plug` and a JSON encoder arrive with
+this package and stay inside it.
+
 ## Mounting it
 
 ```elixir
