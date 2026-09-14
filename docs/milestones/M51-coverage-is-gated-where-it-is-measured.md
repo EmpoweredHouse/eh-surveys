@@ -132,7 +132,10 @@ CI job by job, and both reviews.
       eh_surveys_tsa        1.18.4  96.1%     1.17.3  96.1%
       eh_surveys_postgres   1.18.4  96.5%     1.17.3  96.5%
 
-  Identical. CI's 1.16 leg is the remaining unknown and is not guessed at here.
+  Identical. The 1.16 leg was the one this milestone could not measure and
+  refused to guess at; CI answered it at `e136352` — `postgres 16
+  (elixir 1.16)` green, alongside `postgres 18` and `tsa`. All fifteen jobs
+  green, read job by job.
 
 - **The review found the core was the weakest of the three, not the strongest.**
   Its `gates` ran `coveralls` with no `--warnings-as-errors`, and the
