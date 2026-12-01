@@ -55,8 +55,8 @@ defmodule EhSurveysPostgres.MixProject do
       # it is asserted here rather than there; nothing in this package's own
       # code refers to it, which `mix compile` in any other environment shows.
       {:eh_surveys_tsa, path: "../eh_surveys_tsa", only: :test, env: :test, runtime: false},
-      {:ecto_sql, "~> 3.13.0"},
-      {:postgrex, "~> 0.21.0"},
+      {:ecto_sql, "~> 3.14"},
+      {:postgrex, "~> 0.22"},
       {:jason, "~> 1.4"},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
