@@ -1,0 +1,101 @@
+# M52 — A host can resolve the store, and a host whose truth is a log knows what to keep
+
+Phase: 8 · Estimate: 1d · Status: in-progress · Depends on: M17 for the store,
+M20 for erasure, M32 for the guide ladder
+
+> Asked for by a host about to adopt the library: an application whose source
+> of truth is an append-only event log, with its own Ecto and Postgrex already
+> locked. Two things stood between it and `EhSurveys.Postgres.Store`, and
+> neither is a feature.
+
+## The gap, measured on 2026-12-01
+
+**The store cannot be resolved beside a current Ecto.** `eh_surveys_postgres`
+declares `{:ecto_sql, "~> 3.13.0"}` and `{:postgrex, "~> 0.21.0"}` — a patch
+line each. A host whose lock already holds `ecto_sql` 3.14 and `postgrex` 0.22,
+which is what a Phoenix application generated this autumn holds, cannot add the
+package at all: the resolver has no version both sides accept, and the host's
+only moves are to downgrade its own database driver or to fork this one.
+
+And the line the pin holds a host to is not a safe one to be held to. Resolved
+today, `~> 3.13.0` and `~> 0.21.0` land on `ecto` 3.13.6 and `postgrex` 0.21.1,
+and `mix deps.get` reports advisories against both — two of them `HIGH`
+(EEF-CVE-2026-118391 in `ecto`, EEF-CVE-2026-32687 in `postgrex`). A host
+whose own gate audits its lock would be refused by that gate for adopting this
+package.
+
+ADR 0025 says the pin "can stay tight without much risk", because the
+dependency is three call sites wide. That is an argument about the cost of an
+upgrade to *this* tree, and it is right about that. It did not count the cost
+to a host, which is a resolver that cannot finish.
+
+**A host whose truth is a log has no guide.** The four guides assume the store
+is where a host looks things up. A host that records every business fact as an
+event in an append-only log has three questions none of them answers, and
+each has an answer already in the tree, spread across records written for
+other reasons:
+
+- which results of a fill become the host's own facts, and which stay in the
+  store (ADR 0014, ADR 0028's "the bundle is not a second source of truth");
+- where the withdrawal of a sealed record lives — `EhSurveys.Policy.withdraw/2`
+  returns a `EhSurveys.Policy.Withdrawal` from `:sealed` up and **no `Store`
+  callback persists it**, so somebody has to, and `EhSurveys.Policy.review/3`
+  answers that a withdrawn consent still holds unless it is handed back;
+- what erasure means when the host's own log cannot forget either (ADR 0022's
+  unlinking, and what must therefore stay out of that log).
+
+## What is settled, and is not to be reopened
+
+**1. A range inside the major, and the floor is a tested line.** `~> 3.14` and
+`~> 0.22`: every later minor of each, nothing across a major. The floor moves
+up rather than staying at 3.13 and 0.21, because nothing is published, so no
+consumer is lost, and a published range whose bottom is the line with the
+advisories above would be a range that offers them.
+
+**2. The package's own lock follows the range to its top.** It is what CI then
+tests, and a host resolving today gets the newest the range allows. The floor
+is tested once by hand, at the versions the adopting host locks, and this file
+records the result.
+
+**3. The guide is a guide, with no new API.** ADR 0016's second test: a host
+needs this to *build its product*, not to *use the library* — the library
+already returns everything the guide tells a host to keep. Its `elixir` blocks
+run against the core alone, like every guide's.
+
+**4. Neutral.** The guide names no host, no domain and no product. "A host
+whose source of truth is an event log" is the whole of the description.
+
+**5. No publication and no change to versions.** The four packages stay at
+`0.1.0`, and `M34`'s one command stays the maintainer's.
+
+## Definition of done
+
+Written before any of the code, in a commit touching this file and
+`IMPLEMENTATION.md` alone.
+
+**1. The requirements are `~> 3.14` and `~> 0.22`,** and
+`packages/eh_surveys_postgres/mix.lock` is the newest they resolve.
+
+**2. The package's gates are green against that lock**, locally on the CI's
+1.18/27 leg, and `./scripts/postgres.sh` with it.
+
+**3. The floor is proved, not assumed.** The package's suite is run once with
+its lock forced to `ecto_sql` 3.14.0 and `postgrex` 0.22.4, and this file
+records what it said. The forced lock is thrown away.
+
+**4. `guides/an-event-log-host.md` exists and answers the three questions
+above**, each answer citing the record it comes from rather than restating
+its argument. At least one executed block shows a sealed withdrawal being
+handed back to `Policy.review/3`, because that is the one a host gets wrong by
+default.
+
+**5. The guide is wired where a guide is wired:** `scripts/guides.sh`'s list
+with a floor and a ceiling, the counted claims `docs.sh` checks, `README.md`'s
+list, and the core's `mix docs` extras.
+
+**6. Every gate under `CLAUDE.md`'s "Closing a milestone" is green**, with
+any gate that could not be run here named as such, and why.
+
+## Decisions taken
+
+To be filled in when the milestone closes.
