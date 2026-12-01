@@ -98,4 +98,28 @@ any gate that could not be run here named as such, and why.
 
 ## Decisions taken
 
-To be filled in when the milestone closes.
+**The floor was run, not assumed (criterion 3).** With the lock forced to
+`ecto_sql` 3.14.0, `ecto` 3.14.3 and `postgrex` 0.22.4, the package's suite
+said `190 passed (3 doctests, 187 tests)`. The forced lock was thrown away.
+At the top of the range — `ecto_sql` 3.15.0, `postgrex` 0.23.0, `decimal`
+3.2.0 — `./scripts/postgres.sh` was green, coverage 96.6% against the floor of
+96.
+
+**Where it was run.** The floor and the top were both run on Elixir 1.20 / OTP
+28, which is newer than any CI leg and is what the adopting host builds with;
+the rest of the gates on the CI's 1.18 / 27 leg, in a container. On 1.20 the
+core's own build is refused by its `warnings_as_errors` — type warnings in
+`EhSurveys.Store.Conformance` — while the same code compiles as a dependency,
+where Mix does not apply the flag. That is outside this milestone and is
+recorded here so the next one does not rediscover it.
+
+**A git dependency on an optional package needs the core declared beside it.**
+`eh_surveys_postgres` names the core by `path: "../eh_surveys"`, which a
+`sparse:` checkout of the one package does not contain, so `mix deps.get`
+answers that the dependency is not available. Declaring the core too, from the
+same repository and ref with `override: true`, resolves and compiles. Not
+changed here: nothing is published, and `M34`'s `EH_SURVEYS_PUBLISH` is what
+replaces the path at publication.
+
+**Still owed before this file can say `done`:** `/code-review` and CodeRabbit
+over the range, and CI on the branch, read job by job.
