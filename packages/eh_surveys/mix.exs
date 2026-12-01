@@ -120,7 +120,8 @@ defmodule EhSurveys.MixProject do
         "../../guides/getting-started.md": [title: "Getting started"],
         "../../guides/choosing-a-level.md": [title: "Choosing a level"],
         "../../guides/running-verification.md": [title: "Running verification"],
-        "../../guides/producing-a-document.md": [title: "Producing a document"]
+        "../../guides/producing-a-document.md": [title: "Producing a document"],
+        "../../guides/an-event-log-host.md": [title: "An event-log host"]
       ],
       groups_for_extras: [Guides: ~r{guides/}]
     ]
