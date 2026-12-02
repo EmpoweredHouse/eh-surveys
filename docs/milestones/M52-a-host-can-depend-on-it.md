@@ -180,4 +180,17 @@ strictly than it was written:
   sealed one — so the paragraph above should have said four sentences, not
   three.
 
+**CodeRabbit's second pass, over the two fix commits: two findings and one
+note, all on the same paragraph, all fixed by reversing it.** The first pass's
+fix said "store first, then the fact" for a withdrawal too, and recovered a
+failed append by reading the store back. Neither holds: `withdraw_submission/2`
+keeps only the state, so a store written before a lost append leaves a
+withdrawn row without its ground or its moment; and an append that times out
+may have committed, so "take the request again" can record one withdrawal
+twice. The guide now puts the withdrawal fact first — it carries everything,
+and the `:plain` store state follows from it and may be repeated — and keys
+the fact by the record's id, or reads the log before appending again. The
+reason the two orders differ is stated beside them: a fill's fact names bytes
+that must exist first; a withdrawal's fact is the whole of the withdrawal.
+
 Nothing is owed by a review any more.

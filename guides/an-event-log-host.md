@@ -204,20 +204,36 @@ confident wrong answer. Either one matching is enough: a fact whose id is wrong
 and whose digest is right still reviews as `:withdrawn`. A host that wants the
 two to agree checks both against its own fact before the review.
 
-At `:plain` the store does change the row's state, and the host appends the
+At `:plain` the store does change the row's state, and the host records the
 same fact anyway: the log is where its own decisions read from, and a state
 that exists only in the store is one the log cannot replay.
 
-**A withdrawal counts from the moment its fact is in the log**, and not
-before: a host acknowledges it, and stops acting on the consent, only once the
-append has succeeded. The two levels recover from a failed append differently.
-At `:plain` the store may already hold the new state, and calling
-`withdraw_submission/2` again answers a validation error because the record is
-already withdrawn — which, for a retry, means the first call went through, so
-the host reads the record back and appends the fact. From `:sealed` up there is
-nothing in the store to recover from: the fact **is** the withdrawal, so a
-failed append is a withdrawal that did not happen, and the request is taken
-again.
+**For a withdrawal the order is the other way round: the fact first.** A
+completed record has to exist before a fact can name it, which is why a fill is
+stored first. A withdrawal is the opposite case: the fact carries everything —
+the record it names, the ground, the moment — and the store, at `:plain`, keeps
+only a state that follows from it. `withdraw_submission/2` changes that state
+and nothing else, so a store written first and a log append that then fails
+leaves a withdrawn row from which the ground and the moment cannot be
+recovered.
+
+So the host appends the withdrawal fact, and only then:
+
+- **from `:sealed` up**, there is nothing more to do — the fact **is** the
+  withdrawal;
+- **at `:plain`**, it calls `withdraw_submission/2`, and repeats the call
+  until it answers: a validation error saying the record is already withdrawn
+  means an earlier attempt went through, which is success.
+
+A withdrawal counts from the moment its fact is in the log: that is when the
+host acknowledges it and stops acting on the consent, and a `:plain` row not
+yet marked is reconciled from the fact rather than the other way round.
+
+**An append that fails may still have happened.** A timeout or a dropped
+connection says nothing about whether the log committed, and a withdrawal
+appended twice is a log that says it twice. Key the fact by the record's id —
+a record is withdrawn at most once — so that a second append is refused or is a
+no-op, or read the log for that record's withdrawal before appending again.
 
 ## Erasure: unlink, and keep the link out of the log
 
