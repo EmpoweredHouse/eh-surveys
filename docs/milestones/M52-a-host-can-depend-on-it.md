@@ -193,4 +193,9 @@ the fact by the record's id, or reads the log before appending again. The
 reason the two orders differ is stated beside them: a fill's fact names bytes
 that must exist first; a withdrawal's fact is the whole of the withdrawal.
 
+A third pass found the remaining hole in that fix: "read the log before
+appending again" is not deduplication while the first append may still be in
+flight. The guide now requires the log to refuse the second append — a key it
+enforces, or an atomic check such as an expected stream version.
+
 Nothing is owed by a review any more.

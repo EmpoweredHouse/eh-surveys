@@ -231,9 +231,12 @@ yet marked is reconciled from the fact rather than the other way round.
 
 **An append that fails may still have happened.** A timeout or a dropped
 connection says nothing about whether the log committed, and a withdrawal
-appended twice is a log that says it twice. Key the fact by the record's id —
-a record is withdrawn at most once — so that a second append is refused or is a
-no-op, or read the log for that record's withdrawal before appending again.
+appended twice is a log that says it twice. So the log itself has to refuse
+the second one: key the fact by the record's id — a record is withdrawn at most
+once — in a way the log enforces, or append with an atomic check, such as an
+expected version of the record's stream. Reading the log first and appending
+if nothing is there is not enough, because the first append may still be in
+flight when the read finds nothing.
 
 ## Erasure: unlink, and keep the link out of the log
 
