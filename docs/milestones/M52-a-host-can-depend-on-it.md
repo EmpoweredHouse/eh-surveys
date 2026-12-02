@@ -161,4 +161,23 @@ strictly than it was written:
 - *`ground` goes into a log that cannot forget.* The guide now says it is a
   reason in the host's own vocabulary, never the person's words.
 
-**Still owed before this file can say `done`:** `/code-review` over the range.
+**`/code-review` over the range, two findings, both fixed.**
+
+- *The three examples that use the store kept their old locks.*
+  `examples/headless`, `kiosk` and `studio` depend on the package by path, and
+  their committed locks still held `ecto_sql` 3.13.5, `ecto` 3.13.6,
+  `postgrex` 0.21.1 and `decimal` 2.4.1 — which the new requirements refuse,
+  so `mix deps.get --check-locked` failed in each. CI stayed green because
+  `scripts/examples.sh` runs `mix deps.get` first and re-resolves. The database
+  chain in each lock is updated to the package's own versions, and nothing
+  else. The same `mix deps.get` reports advisories against the examples' web
+  dependencies (`phoenix`, `phoenix_live_view`, `phoenix_html`, `plug`,
+  `plug_crypto`, `bandit`, `lazy_html`); those are not this milestone's and
+  are left as they are.
+- *A fourth copy of the stale sentence.* `EhSurveys.Store.withdraw_submission/2`'s
+  documentation also said `Policy.withdraw/2` leaves persisting to the store. It
+  now says the callback persists only the `:plain` shape and the host keeps the
+  sealed one — so the paragraph above should have said four sentences, not
+  three.
+
+Nothing is owed by a review any more.
