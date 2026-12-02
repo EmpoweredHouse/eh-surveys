@@ -166,7 +166,11 @@ withdrawn = %{
 ```
 
 It carries no answers. `ground` is required, because a withdrawal with no
-ground cannot be told from a mistake.
+ground cannot be told from a mistake — and it is copied into a log that cannot
+forget, so it is a reason of the host's own vocabulary ("asked in writing",
+"asked at the desk"), never the person's words. `EhSurveys.Policy.withdraw/2`
+accepts any non-empty string; what goes into the log is the host's call, and a
+free-text explanation in it survives every unlinking below.
 
 The part a host gets wrong by default is reading it back. **The record does not
 know it was withdrawn**, so a review that is not told answers that the consent
@@ -194,12 +198,26 @@ from_the_log = %EhSurveys.Policy.Withdrawal{
 true = message =~ "not operative"
 ```
 
-`review/3` raises when the withdrawal names another record, so a fact attached
-to the wrong fill is a crash rather than a confident wrong answer.
+`review/3` raises when the withdrawal matches the record by **neither** its id
+nor its digest, so a fact attached to the wrong fill is a crash rather than a
+confident wrong answer. Either one matching is enough: a fact whose id is wrong
+and whose digest is right still reviews as `:withdrawn`. A host that wants the
+two to agree checks both against its own fact before the review.
 
 At `:plain` the store does change the row's state, and the host appends the
 same fact anyway: the log is where its own decisions read from, and a state
 that exists only in the store is one the log cannot replay.
+
+**A withdrawal counts from the moment its fact is in the log**, and not
+before: a host acknowledges it, and stops acting on the consent, only once the
+append has succeeded. The two levels recover from a failed append differently.
+At `:plain` the store may already hold the new state, and calling
+`withdraw_submission/2` again answers a validation error because the record is
+already withdrawn — which, for a retry, means the first call went through, so
+the host reads the record back and appends the fact. From `:sealed` up there is
+nothing in the store to recover from: the fact **is** the withdrawal, so a
+failed append is a withdrawal that did not happen, and the request is taken
+again.
 
 ## Erasure: unlink, and keep the link out of the log
 

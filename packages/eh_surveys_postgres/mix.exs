@@ -56,7 +56,13 @@ defmodule EhSurveysPostgres.MixProject do
       # code refers to it, which `mix compile` in any other environment shows.
       {:eh_surveys_tsa, path: "../eh_surveys_tsa", only: :test, env: :test, runtime: false},
       {:ecto_sql, "~> 3.14"},
-      {:postgrex, "~> 0.22"},
+      # Not called directly, and declared only for its floor: ecto_sql 3.14.0
+      # accepts any ecto 3.14.x, and those before 3.14.3 carry an advisory
+      # (EEF-CVE-2026-118391). A range this package publishes does not offer it.
+      {:ecto, "~> 3.14 and >= 3.14.3"},
+      # The same reason: 0.22.0 to 0.22.3 carry EEF-CVE-2026-32687,
+      # EEF-CVE-2026-58225 or EEF-CVE-2026-66838.
+      {:postgrex, "~> 0.22 and >= 0.22.4"},
       {:jason, "~> 1.4"},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},

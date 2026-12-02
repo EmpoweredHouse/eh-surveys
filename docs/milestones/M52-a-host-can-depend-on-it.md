@@ -129,5 +129,36 @@ host keeps it, which is what the guide's fourth criterion rests on. The
 moduledoc's claim that a digest "is not usefully personal data", which ADR
 0022 corrected for the tombstone, is left as it is: it was not asked for.
 
-**Still owed before this file can say `done`:** `/code-review` and CodeRabbit
-over the range, and CI on the branch, read job by job.
+**CI on the branch, job by job: fifteen of fifteen green** (`./scripts/ci.sh
+library-host-guide`, run 46808401561), including `postgres 16 (elixir 1.16)`
+against the new lock.
+
+**CodeRabbit, five findings, all fixed.** Two of them were the milestone
+arguing against itself, and are the reason criterion 1 is now met more
+strictly than it was written:
+
+- *The ranges still offered the advisories.* `~> 3.14` admits `ecto_sql`
+  3.14.0, which accepts any `ecto` 3.14.x, and `ecto` before 3.14.3 carries
+  EEF-CVE-2026-118391; `~> 0.22` admits `postgrex` 0.22.0 to 0.22.3, which
+  carry EEF-CVE-2026-32687, EEF-CVE-2026-58225 or EEF-CVE-2026-66838. Settled
+  point 1 says a published range must not offer them, so the package now also
+  declares `{:ecto, "~> 3.14 and >= 3.14.3"}` — for its floor alone, nothing
+  calls it — and `{:postgrex, "~> 0.22 and >= 0.22.4"}`. CodeRabbit proposed
+  0.22.3 for the second; forced to it, `mix deps.get` still reported
+  EEF-CVE-2026-66838, so the floor is the next patch. Forced to exactly
+  `ecto_sql` 3.14.0, `ecto` 3.14.3 and `postgrex` 0.22.4, `mix deps.get`
+  reports no advisory and the suite says `190 passed`; the forced lock was
+  thrown away. The lock itself does not change.
+- *The guide promised a crash it does not deliver.* `Policy.review/3` accepts a
+  withdrawal matching the record by id **or** by digest, so a wrong id with the
+  right digest reviews as `:withdrawn`. The guide now says so, and tells a host
+  that wants both to agree to check both itself.
+- *A failed append after a withdrawal had no recovery.* At `:plain` a retried
+  `withdraw_submission/2` answers a validation error, which for a retry means
+  the first call went through; from `:sealed` up the fact is the only
+  persistence there is. The guide now says a withdrawal counts once its fact is
+  appended, and how each level recovers.
+- *`ground` goes into a log that cannot forget.* The guide now says it is a
+  reason in the host's own vocabulary, never the person's words.
+
+**Still owed before this file can say `done`:** `/code-review` over the range.
