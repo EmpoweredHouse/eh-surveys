@@ -12,7 +12,11 @@ defmodule EhSurveys.Policy.Withdrawal do
   this statement to that record beyond the identifier, and a digest is not
   usefully personal data. It carries **no answers**.
 
-  Persisting it is the store's job (`M17`). Its shape is decided here.
+  Its shape is decided here, and **no `EhSurveys.Store` callback persists
+  it**: `EhSurveys.Store.withdraw_submission/2` is the `:plain` half and
+  refuses a sealed record. Keeping it is the host's, and so is handing it back
+  to `EhSurveys.Policy.review/3`, because the record it names does not know.
+  `guides/an-event-log-host.md` shows both.
   """
 
   alias EhSurveys.Submission

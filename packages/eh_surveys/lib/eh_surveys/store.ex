@@ -322,12 +322,13 @@ defmodule EhSurveys.Store do
   only below `:sealed`.
 
   `EhSurveys.Policy.withdraw/2` decides which of the two shapes a withdrawal
-  takes and says persisting it is the store's job. This is the `:plain` half:
+  takes, and this callback persists only one of them. This is the `:plain` half:
   the row's state becomes `withdrawn` and everything else about it is
   untouched. From `:sealed` up it answers
   `{:error, {:conflict, :sealed_record}}` — the row cannot be touched without
   breaking the digest it exists for, and the correct withdrawal there is a new
-  record, which is not a write of this record.
+  record, which is not a write of this record. No callback stores that record:
+  the host keeps it and hands it to `EhSurveys.Policy.review/3`.
 
   A record already withdrawn is a validation error rather than a conflict:
   nothing about the store's state prevents it, the request is simply not one.

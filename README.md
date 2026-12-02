@@ -9,7 +9,7 @@ provable.
 > exists.** The two specifications and their corpus are written and frozen, and
 > the library itself is complete through the free assurance levels, the
 > PostgreSQL and HTTP packages, RFC 3161 timestamping, five runnable examples
-> and four guides. The four tarballs build, unpack and build against —
+> and five guides. The four tarballs build, unpack and build against —
 > `./scripts/adopt.sh` does that on every commit — and the only step left is
 > somebody typing `mix hex.publish`, which is a decision rather than a task.
 > `IMPLEMENTATION.md` is the tracker and is the single source of truth for
@@ -364,8 +364,11 @@ supervision tree.
   a sweep gives, called from a worker you already have.
 - **[Producing a document](guides/producing-a-document.md)** — a record as
   something a person reads, and what that may and may not claim.
+- **[An event-log host](guides/an-event-log-host.md)** — for a host whose truth
+  is an append-only log: what a fill becomes there, where a sealed withdrawal
+  lives, and what erasure asks of a log that cannot forget.
 
-Every `elixir` block in all four guides is executed in CI against the core
+Every `elixir` block in all five guides is executed in CI against the core
 alone, so a block that stops being true is a red build rather than a surprise.
 `examples/` has the same ideas as projects you can run, and one more: a form
 built, filled and checked.
@@ -522,7 +525,7 @@ python3 scripts/adr-index.py --check   # the ADR index is generated, never writt
 
 Two of those exist because prose drifts and code does not. `examples.sh` runs
 the literal command each example's README prints; `guides.sh` executes every
-`elixir` block in the four guides; `docs.sh` resolves every repository path a
+`elixir` block in the five guides; `docs.sh` resolves every repository path a
 document names and compares a fixed set of counted claims to the tree. **What
 none of them checks is whether a sentence is true**, and the set of counts is
 fixed rather than exhaustive — so each document says which of the two holds it

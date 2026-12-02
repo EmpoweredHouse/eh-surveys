@@ -43,7 +43,7 @@ trap 'rm -rf "$work"' EXIT
 # deleting the code; a floor on executed ones alone is satisfied by moving it.
 # This is traps 5 and 8 a third time, after `examples.sh`'s marker line:
 # prose can relabel a fence and nothing notices unless something counts.
-GUIDES="getting-started:6:2 choosing-a-level:6:2 running-verification:4:3 producing-a-document:4:2"
+GUIDES="getting-started:6:2 choosing-a-level:6:2 running-verification:4:3 producing-a-document:4:2 an-event-log-host:6:0"
 
 say() { printf 'GUIDES: %s\n' "$1"; }
 
