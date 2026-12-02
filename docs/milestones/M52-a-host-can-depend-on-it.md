@@ -121,5 +121,13 @@ same repository and ref with `override: true`, resolves and compiles. Not
 changed here: nothing is published, and `M34`'s `EH_SURVEYS_PUBLISH` is what
 replaces the path at publication.
 
+**Three sentences said the store persists a sealed withdrawal, and none does.**
+`EhSurveys.Policy.review/3`'s `:withdrawal` option, `withdraw/2`'s summary and
+`EhSurveys.Policy.Withdrawal`'s moduledoc each promised it for `M17`, which
+shipped `withdraw_submission/2` as the `:plain` half only. They now say the
+host keeps it, which is what the guide's fourth criterion rests on. The
+moduledoc's claim that a digest "is not usefully personal data", which ADR
+0022 corrected for the tombstone, is left as it is: it was not asked for.
+
 **Still owed before this file can say `done`:** `/code-review` and CodeRabbit
 over the range, and CI on the branch, read job by job.

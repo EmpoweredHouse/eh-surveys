@@ -119,7 +119,8 @@ defmodule EhSurveys.Policy do
       `:sealed` up this is the only way a review can know**, because a
       withdrawal there is a separate record rather than a state on this one
       (`withdraw/2`), and a review that was not told would answer that a
-      withdrawn consent still holds. The store supplies it in `M17`.
+      withdrawn consent still holds. No store callback persists it, so it
+      comes from wherever the host kept it.
 
   Raises `ArgumentError` when the definition is not the one the record was made
   against, or when the withdrawal belongs to another record: both would produce
@@ -173,8 +174,10 @@ defmodule EhSurveys.Policy do
 
   Returns `{:ok, {:state_change, submission}}` at `:plain`, where the record
   is ordinary data, and `{:ok, {:new_record, withdrawal}}` from `:sealed` up,
-  where the original cannot be touched. Persisting either is the store's job;
-  what this function decides is which one is correct.
+  where the original cannot be touched. The state change is persisted by
+  `EhSurveys.Store.withdraw_submission/2`; the new record is the host's to
+  keep, since no store callback takes it. What this function decides is which
+  one is correct.
 
   ## Options
 
