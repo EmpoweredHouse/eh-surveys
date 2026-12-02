@@ -1,6 +1,6 @@
 # M52 — A host can resolve the store, and a host whose truth is a log knows what to keep
 
-Phase: 8 · Estimate: 1d · Status: in-progress · Depends on: M17 for the store,
+Phase: 8 · Estimate: 1d · Status: done · Depends on: M17 for the store,
 M20 for erasure, M32 for the guide ladder
 
 > Asked for by a host about to adopt the library: an application whose source
