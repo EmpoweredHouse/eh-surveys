@@ -90,5 +90,6 @@ check runs, so handing it the list protects nothing and shows the list to whoeve
 wrote the script. A pull request gets the structural half; filling the secret
 re-arms the name half on `main` and wherever somebody sets the variable by hand.
 This keeps the list from the script, not from a person who may push a branch here,
-since a branch can change the workflow too. Whoever fills the secret puts it in an
-environment that only `main` may use.
+since a branch can change the workflow too. Holding it from both takes an
+environment that only `main` may use, and a job of its own, on `main` alone, that
+names that environment.
