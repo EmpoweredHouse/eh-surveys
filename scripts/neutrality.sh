@@ -71,7 +71,7 @@ else
   # does not pass by default — and then stayed red in CI for want of a file
   # nobody was going to write, which spends the signal that makes reading CI by
   # job worth doing. `docs/adr/0034` is the decision; the mechanism below is
-  # untouched, so filling the secret re-arms the name half everywhere.
+  # untouched, so filling the secret re-arms the name half on `main`.
   echo "NEUTRALITY: no denylist configured, so not one name was checked." >&2
   echo "  The identifier schemes above are checked on every run regardless." >&2
 fi

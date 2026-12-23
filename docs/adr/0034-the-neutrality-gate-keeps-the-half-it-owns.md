@@ -89,3 +89,6 @@ brings its own copy of `neutrality.sh`, and what it proposes is public before an
 check runs, so handing it the list protects nothing and shows the list to whoever
 wrote the script. A pull request gets the structural half; filling the secret
 re-arms the name half on `main` and wherever somebody sets the variable by hand.
+This keeps the list from the script, not from a person who may push a branch here,
+since a branch can change the workflow too. Whoever fills the secret puts it in an
+environment that only `main` may use.
