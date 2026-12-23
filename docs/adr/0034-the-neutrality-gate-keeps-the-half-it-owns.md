@@ -83,3 +83,9 @@ describes it as a repository-wide content gate, which it still is.
 
 A future engagement needing the name half gets it by writing the file and
 setting the secret. Nothing else has to be rebuilt.
+
+**Since 2026-12-23 the CI job reads the secret on `main` alone.** A pull request
+brings its own copy of `neutrality.sh`, and what it proposes is public before any
+check runs, so handing it the list protects nothing and shows the list to whoever
+wrote the script. A pull request gets the structural half; filling the secret
+re-arms the name half on `main` and wherever somebody sets the variable by hand.

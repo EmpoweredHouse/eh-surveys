@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 env:
   MIX_ENV: test
 
@@ -23,12 +26,12 @@ jobs:
       run:
         working-directory: packages/eh_surveys
     steps:
-      - uses: actions/checkout@v4
-      - uses: erlef/setup-beam@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
         with:
           elixir-version: ${{ matrix.elixir }}
           otp-version: ${{ matrix.otp }}
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             packages/eh_surveys/deps
@@ -48,10 +51,10 @@ jobs:
       run:
         working-directory: packages/eh_surveys
     steps:
-      - uses: actions/checkout@v4
-      - uses: erlef/setup-beam@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
         with: { elixir-version: "1.18", otp-version: "27" }
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: packages/eh_surveys/priv/plts
           key: plt-1.18-27-${{ hashFiles('packages/eh_surveys/mix.lock') }}
@@ -66,8 +69,8 @@ jobs:
     name: core-only
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: erlef/setup-beam@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
         with: { elixir-version: "1.18", otp-version: "27" }
       - run: ./scripts/core-only.sh
 
@@ -77,8 +80,8 @@ jobs:
     name: conformance (both halves green)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: erlef/setup-beam@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
         with: { elixir-version: "1.18", otp-version: "27" }
       - run: cd packages/eh_surveys && mix deps.get
       - run: ./scripts/conformance.sh
@@ -91,25 +94,30 @@ jobs:
     name: neutrality
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       # The denylist of names lives outside this repository, so it is written
       # onto the runner from a secret when there is one. There is none, by
       # decision (`docs/adr/0034`), so the scheme half runs alone and says so —
-      # and the variable is exported only when the file exists, because
-      # pointing at a path nothing creates is what once left this gate green
-      # while it checked no names at all. `printf` supplies the trailing
-      # newline the script would otherwise have to guess at.
-      - name: write the denylist, if the secret carries one
+      # and the variable is set only when the file exists, because pointing at
+      # a path nothing creates is what once left this gate green while it
+      # checked no names at all. `printf` supplies the trailing newline the
+      # script would otherwise have to guess at.
+      #
+      # The secret is read on `main` alone. A pull request brings its own copy
+      # of the script, which could print what it is given, and a name in one is
+      # public before any check runs. The variable is set for this one command,
+      # not for the job.
+      - name: neutrality
         env:
-          DENYLIST: ${{ secrets.NEUTRALITY_DENYLIST }}
+          DENYLIST: ${{ github.event_name == 'push' && secrets.NEUTRALITY_DENYLIST || '' }}
         run: |
           if [ -z "${DENYLIST}" ]; then
-            echo "NEUTRALITY: no denylist secret; the scheme check runs alone."
-            exit 0
+            echo "NEUTRALITY: no denylist here; the scheme check runs alone."
+            exec ./scripts/neutrality.sh
           fi
           printf '%s\n' "$DENYLIST" > "$RUNNER_TEMP/neutrality-denylist.txt"
-          echo "NEUTRALITY_DENYLIST=$RUNNER_TEMP/neutrality-denylist.txt" >> "$GITHUB_ENV"
-      - run: ./scripts/neutrality.sh
+          unset DENYLIST
+          NEUTRALITY_DENYLIST="$RUNNER_TEMP/neutrality-denylist.txt" ./scripts/neutrality.sh
 
   # The third optional package. No database and no server — the router is
   # mounted in a test conn — so this job is the package's own gates and
@@ -118,10 +126,10 @@ jobs:
     name: web
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: erlef/setup-beam@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
         with: { elixir-version: "1.18", otp-version: "27" }
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             packages/eh_surveys_web/deps
@@ -140,7 +148,7 @@ jobs:
       # core's test support is compiled into this package's test build, so it
       # is hashed as well. `deps` and `_build` above keep their prefix restore
       # because mix recompiles what changed; only the PLT cannot.
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: packages/eh_surveys_web/priv/plts
           key: web-plt-27-1.18-${{ hashFiles('packages/eh_surveys_web/mix.lock', 'packages/eh_surveys/lib/**/*.ex', 'packages/eh_surveys/test/support/**/*.ex', 'packages/eh_surveys/mix.exs') }}
@@ -156,10 +164,10 @@ jobs:
     name: tsa
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: erlef/setup-beam@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
         with: { elixir-version: "1.18", otp-version: "27" }
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             packages/eh_surveys_tsa/deps
@@ -173,7 +181,7 @@ jobs:
       # stale PLT that hashing the core's source into the key was added to
       # reject. This package's own test support is compiled into the app, so
       # only this package's sources and the core's are hashed.
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: packages/eh_surveys_tsa/priv/plts
           key: tsa-plt-27-1.18-${{ hashFiles('packages/eh_surveys_tsa/mix.lock', 'packages/eh_surveys/lib/**/*.ex', 'packages/eh_surveys/mix.exs') }}
@@ -204,10 +212,10 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: erlef/setup-beam@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
         with: { elixir-version: "1.18", otp-version: "27" }
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             examples/*/deps
@@ -227,10 +235,10 @@ jobs:
     name: guides
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: erlef/setup-beam@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
         with: { elixir-version: "1.18", otp-version: "27" }
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             packages/eh_surveys/deps
@@ -249,7 +257,7 @@ jobs:
     name: docs
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: ./scripts/docs.sh
       # The ADR index is generated from the records' own headers. An index of
       # thirty-odd files maintained by hand goes stale on the next one, and
@@ -267,8 +275,8 @@ jobs:
     name: adopt
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: erlef/setup-beam@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
         with: { elixir-version: "1.18", otp-version: "27" }
       - run: mix local.hex --force
       - run: ./scripts/adopt.sh
@@ -296,12 +304,12 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: erlef/setup-beam@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
         with:
           elixir-version: ${{ matrix.elixir }}
           otp-version: ${{ matrix.otp }}
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             packages/eh_surveys_postgres/deps
@@ -315,7 +323,7 @@ jobs:
       # core's source into the key only guards against a stale PLT if a miss
       # builds a fresh one; a prefix restore reinstates exactly the PLT the
       # hash was added to reject.
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: packages/eh_surveys_postgres/priv/plts
           key: postgres-plt-${{ matrix.otp }}-${{ matrix.elixir }}-${{ hashFiles('packages/eh_surveys_postgres/mix.lock', 'packages/eh_surveys/lib/**/*.ex', 'packages/eh_surveys/mix.exs') }}
